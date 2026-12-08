@@ -70,7 +70,7 @@ Each entry has an ID, such as `S4`, that stays the same across versions of this 
 | [B1](#b1-objects-deleted-outside-terraform-are-created-again) | Objects deleted outside Terraform are created again | Create |
 | [B2](#b2-requests-are-retried-and-timeout-covers-the-retries) | Requests are retried, and `timeout` covers the retries | None |
 | [B3](#b3-the-provider-checks-the-api-key-on-every-run) | The provider checks the API key on every run | Plan error for a bad key |
-| [B4](#b4-the-provider-block-overrides-environment-variables) | The provider block overrides environment variables | None |
+| [B4](#b4-the-provider-block-overrides-environment-variables) | The provider block overrides environment variables | None, unless an environment variable used to override the block: then Plan error, or Create and in-place update in the block's environment |
 | [B5](#b5-permitio_debug-is-no-longer-read) | `PERMITIO_DEBUG` is no longer read | None |
 | [B6](#b6-errors-show-the-http-status-and-the-apis-message) | Errors show the HTTP status and the API's message | None |
 | [B7](#b7-role-assignment-reads-find-every-assignment) | Role assignment reads find every assignment | None, or Create |
@@ -764,7 +764,7 @@ provider "permitio" {
 
 **Who is affected.** Configurations that set a value in the provider block and rely on its environment variable to override it. That includes the placeholders from the old README, `api_key = "YOUR_API_KEY"` and `api_url = "https://api.permit.io"`, kept in the block while the real values come from the environment. It also includes a block that takes `api_key` or `api_url` from a Terraform variable whose default is `""`, set only in some runs: an empty string in the block is a value, so it wins over the environment variable, and fails with `Missing Permit.io API key` or `Invalid Permit.io API URL`.
 
-**What to do.** Leave an argument out of the provider block to use its environment variable. If the block takes the argument from a variable, give the variable `default = null` instead of `""`: a null value leaves the argument out.
+**What to do.** Before the first plan with 1.0, check which API key and URL the provider block sets in each run, since they now win over the environment variables. Leave an argument out of the provider block to use its environment variable. If the block takes the argument from a variable, give the variable `default = null` instead of `""`: a null value leaves the argument out.
 
 Before (0.0.x), with the key in `PERMITIO_API_KEY`:
 
@@ -795,7 +795,7 @@ provider "permitio" {
 }
 ```
 
-**Plan impact:** None for the state. A placeholder key left in the block fails the plan ([B3](#b3-the-provider-checks-the-api-key-on-every-run)).
+**Plan impact:** None when no environment variable used to override a value in the block, or it held the same value. A placeholder key left in the block fails the plan ([B3](#b3-the-provider-checks-the-api-key-on-every-run)), and so does an empty string. A real key or URL in the block that an environment variable used to override now selects the environment or API that the provider reads and changes. The refresh and the plan then run against that environment, not the one the state came from: the refresh removes from the state the objects missing there, the plan creates them there ([B1](#b1-objects-deleted-outside-terraform-are-created-again)), and it updates the objects that differ there.
 
 ### B5. `PERMITIO_DEBUG` is no longer read
 

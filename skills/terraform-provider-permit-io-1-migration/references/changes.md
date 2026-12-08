@@ -391,7 +391,10 @@ command.
 - Edit: remove a placeholder `api_key`. Move a real key to a sensitive variable or
   `PERMITIO_API_KEY`, and tell the user it has been in the file, so they can decide
   whether to rotate it. Remove `api_url` when runs set `PERMITIO_API_URL` to another URL.
-  Change a `default = ""` of a variable the block reads to `default = null`.
+  Change a `default = ""` of a variable the block reads to `default = null`. Before the
+  first 1.0 plan, ask which environment each run should use: a real key or URL in the
+  block now wins over the environment variables, so a run whose environment variables
+  named another environment now plans creates and updates in the block's environment.
 - Safety: NEEDS-REVIEW.
 - Scanner: NEEDS-REVIEW for a literal `api_key`; INFO for a literal `api_url`.
 
