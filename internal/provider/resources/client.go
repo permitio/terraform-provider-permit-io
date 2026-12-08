@@ -15,23 +15,8 @@ type ResourceClient struct {
 	client *permit.Client
 }
 
-type ResourceMethods interface {
-	ResourceRead(ctx context.Context, data ResourceModel) (ResourceModel, error)
-	ResourceCreate(ctx context.Context, resourcePlan *ResourceModel) error
-	ResourceUpdate(ctx context.Context, resourcePlan *ResourceModel,
-		priorAttributes attributesModel) error
-}
-
 func (d *ResourceClient) ResourceRead(ctx context.Context, data ResourceModel) (ResourceModel, error) {
-	var resourceKeyOrId string
-	if data.Key.IsNull() {
-		resourceKeyOrId = data.Id.ValueString()
-	} else {
-		resourceKeyOrId = data.Key.ValueString()
-	}
-
-	resource, err := d.client.Api.Resources.Get(ctx, resourceKeyOrId)
-
+	resource, err := d.client.Api.Resources.Get(ctx, data.Key.ValueString())
 	if err != nil {
 		return ResourceModel{}, err
 	}

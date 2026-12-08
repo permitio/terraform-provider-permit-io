@@ -228,13 +228,9 @@ func (d *ResourceDataSource) Read(ctx context.Context, request datasource.ReadRe
 
 	state, err := d.ResourceRead(ctx, data)
 	if err != nil {
-		lookup := data.Key.ValueString()
-		if data.Key.IsNull() {
-			lookup = data.Id.ValueString()
-		}
 		response.Diagnostics.AddError(
 			"Unable to Read Resource",
-			common.APIErrorDetail("read", "resource", lookup, err),
+			common.APIErrorDetail("read", "resource", data.Key.ValueString(), err),
 		)
 		return
 	}
