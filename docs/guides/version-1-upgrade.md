@@ -957,11 +957,11 @@ resource "permitio_role" "reviewer" {
 
 ### K1. `object` and `object_array` attribute types
 
-The provider can't read a resource that has an attribute of type `object` or `object_array`, or a user attribute of either type: the Go SDK the provider uses doesn't know these types (PER-16616). Such an object fails to refresh, whether a resource or a data source reads it. The provider's `type` arguments accept `bool`, `number`, `string`, `time`, `array` and `json`. Manage objects that use these types outside Terraform until this is fixed.
+The provider can't read a resource that has an attribute of type `object` or `object_array`, or a user attribute of either type: the Go SDK the provider uses doesn't know these types. Such an object fails to refresh, whether a resource or a data source reads it. The provider's `type` arguments accept `bool`, `number`, `string`, `time`, `array` and `json`. Manage objects that use these types outside Terraform until this is fixed.
 
 ### K2. Headers proxy authentication
 
-`auth_mechanism = "Headers"` fails at plan time ([S7](#s7-headers-proxy-authentication-is-rejected)). The Go SDK sends and reads the proxy secret as a string, and the API wants an object for Headers authentication (PER-16617).
+`auth_mechanism = "Headers"` fails at plan time ([S7](#s7-headers-proxy-authentication-is-rejected)). The Go SDK sends and reads the proxy secret as a string, and the API wants an object for Headers authentication. The provider doesn't support Headers yet; support is planned.
 
 ### K3. Clearing some descriptions
 
@@ -1013,7 +1013,7 @@ Arguments that name another object work reliably only with keys. Permit returns 
 
 ### KP1. Role `permissions` and `extends`
 
-Leaving `permissions` or `extends` out of a `permitio_role` keeps what the role has in Permit, including permissions granted outside Terraform. So removing either argument from the configuration doesn't remove anything. To remove them all, set the argument to `[]` (PER-16624):
+Leaving `permissions` or `extends` out of a `permitio_role` keeps what the role has in Permit, including permissions granted outside Terraform. So removing either argument from the configuration doesn't remove anything. To remove them all, set the argument to `[]`:
 
 ```terraform
 resource "permitio_role" "viewer" {
