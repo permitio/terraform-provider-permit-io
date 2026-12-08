@@ -8,6 +8,11 @@ updates:
       interval: "weekly"
     cooldown:
       default-days: 7
+    # Held until HashiCorp confirms its December 2026 CI incident (HCSEC-2026-64) is
+    # remediated: its release signing keys may have leaked, so a new release can carry
+    # a valid signature and still be malicious.
+    ignore:
+      - dependency-name: "github.com/hashicorp/*"
     groups:
       go-modules:
         patterns:
