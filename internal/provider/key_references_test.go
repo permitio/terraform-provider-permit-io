@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"fmt"
 	"maps"
 	"net/http"
 	"regexp"
@@ -10,6 +11,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/providerserver"
 	"github.com/hashicorp/terraform-plugin-go/tfprotov6"
 	"github.com/hashicorp/terraform-plugin-go/tftypes"
+	"github.com/hashicorp/terraform-plugin-testing/helper/acctest"
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
 	"github.com/permitio/terraform-provider-permit-io/internal/acctest/mockpermit"
 )
@@ -306,5 +308,78 @@ resource "permitio_relation" "parent" {
 	relations := mockSchemaPath + "/resources/file/relations"
 	if got := len(m.Requests(http.MethodPost, relations)); got != 0 {
 		t.Errorf("the apply sent %d relation creates, want none", got)
+	}
+}
+
+// TestAccKeyOnlyArgumentWithKnownID runs keyOnlyArgumentWithKnownIDSteps against
+// the Permit API, to show that the IDs the API returns fail the key-only check.
+func TestAccKeyOnlyArgumentWithKnownID(t *testing.T) {
+	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { testAccPreCheck(t) },
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		CheckDestroy:             testAccCheckDestroy,
+		Steps: keyOnlyArgumentWithKnownIDSteps(
+			acctest.RandomWithPrefix(testAccKeyPrefix)),
+	})
+}
+
+// TestKeyOnlyArgumentWithKnownID runs keyOnlyArgumentWithKnownIDSteps against the
+// mock Permit API, which gives IDs the API's form, and checks that the provider
+// sent no request to create the relation.
+func TestKeyOnlyArgumentWithKnownID(t *testing.T) {
+	m := mockpermit.New(t, mockpermit.Resources, mockpermit.ResourceRelations)
+
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		CheckDestroy:             m.CheckEmpty,
+		Steps:                    keyOnlyArgumentWithKnownIDSteps("offline"),
+	})
+
+	relations := mockSchemaPath + "/resources/offline-file/relations"
+	if got := len(m.Requests(http.MethodPost, relations)); got != 0 {
+		t.Errorf("the provider sent %d relation creates, want none", got)
+	}
+}
+
+// keyOnlyArgumentWithKnownIDSteps creates two resources, whose keys start with
+// keyPrefix, and checks that their IDs have the form the Permit API sends, 32
+// lower-case hex digits. Then it plans a relation that names its subject resource
+// by the id of one of them. The ID is in the state, so it is known at plan, and
+// the plan must fail with the error that names the argument and the ID.
+func keyOnlyArgumentWithKnownIDSteps(keyPrefix string) []resource.TestStep {
+	resources := providerConfig + fmt.Sprintf(`
+resource "permitio_resource" "folder" {
+  key     = "%[1]s-folder"
+  name    = "Folder"
+  actions = { list = { name = "List" } }
+}
+
+resource "permitio_resource" "file" {
+  key     = "%[1]s-file"
+  name    = "File"
+  actions = { read = { name = "Read" } }
+}
+`, keyPrefix)
+	apiIDForm := regexp.MustCompile(`^[0-9a-f]{32}$`)
+	return []resource.TestStep{
+		{
+			Config: resources,
+			Check: resource.ComposeAggregateTestCheckFunc(
+				resource.TestMatchResourceAttr("permitio_resource.folder", "id", apiIDForm),
+				resource.TestMatchResourceAttr("permitio_resource.file", "id", apiIDForm),
+			),
+		},
+		{
+			Config: resources + fmt.Sprintf(`
+resource "permitio_relation" "parent" {
+  key              = "%s-parent"
+  name             = "Parent folder"
+  subject_resource = permitio_resource.folder.id
+  object_resource  = permitio_resource.file.key
+}
+`, keyPrefix),
+			ExpectError: regexp.MustCompile(`Expected a key, got an ID[\s\S]*` +
+				`subject_resource\s+is\s+"[0-9a-f]{32}"`),
+		},
 	}
 }
