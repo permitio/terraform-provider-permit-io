@@ -244,9 +244,10 @@ func (s *Server) StoredKeys() []string {
 }
 
 // DeleteStored removes objects from the fake the way a change outside Terraform
-// would, each written "collection/key" as StoredKeys lists it. It fails the test
-// when it is given nothing or an object that is not stored, so a test cannot pass
-// by deleting nothing.
+// would, each written "collection/key" as StoredKeys lists it. A resource goes
+// with what the API deletes with it, as on a DELETE request; see Resources. It
+// fails the test when it is given nothing or an object that is not stored, so a
+// test cannot pass by deleting nothing.
 func (s *Server) DeleteStored(stored ...string) {
 	s.t.Helper()
 	if len(stored) == 0 {
@@ -256,11 +257,15 @@ func (s *Server) DeleteStored(stored ...string) {
 	defer s.mu.Unlock()
 	for _, name := range stored {
 		collection, key, _ := strings.Cut(name, "/")
-		if _, ok := s.objects[collection][key]; !ok {
+		object, ok := s.objects[collection][key]
+		switch {
+		case !ok:
 			s.t.Errorf("mockpermit: DeleteStored: %s is not stored", name)
-			continue
+		case collection == resourceCollection:
+			s.deleteResourceData(object)
+		default:
+			delete(s.objects[collection], key)
 		}
-		delete(s.objects[collection], key)
 	}
 }
 

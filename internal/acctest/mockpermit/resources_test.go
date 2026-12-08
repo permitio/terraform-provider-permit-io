@@ -413,3 +413,105 @@ func TestAddActionGroup(t *testing.T) {
 	wantFields(t, send(t, m, http.MethodGet, resourcesPath+"/document", "", http.StatusOK),
 		`{"action_groups": {}}`)
 }
+
+// TestResourceDeleteDeletesItsData checks that a resource deleted through the API
+// or with DeleteStored goes with its attributes, its roles, the relations and
+// derivations that name it, and the permissions of top-level roles on it, as the
+// API deletes them, so that a resource created again with the same key has none
+// of them.
+func TestResourceDeleteDeletesItsData(t *testing.T) {
+	tests := []struct {
+		name, deleted string
+		delete        func(t *testing.T, m *Server, key string)
+		wantKept      []string
+		wantAdmin     string
+	}{
+		{
+			name: "subject resource deleted through the API", deleted: "folder",
+			delete: deleteResourceRequest,
+			wantKept: []string{"resource_attributes/file:owner", "resource_roles/file:editor",
+				"resources/file", "roles/admin"},
+			wantAdmin: `{"permissions": ["file:read"]}`,
+		},
+		{
+			name: "object resource deleted through the API", deleted: "file",
+			delete: deleteResourceRequest,
+			wantKept: []string{"resource_attributes/folder:color",
+				"resource_roles/folder:manager", "resources/folder", "roles/admin"},
+			wantAdmin: `{"permissions": ["folder:list"]}`,
+		},
+		{
+			name: "subject resource deleted outside Terraform", deleted: "folder",
+			delete: deleteStoredResource,
+			wantKept: []string{"resource_attributes/file:owner", "resource_roles/file:editor",
+				"resources/file", "roles/admin"},
+			wantAdmin: `{"permissions": ["file:read"]}`,
+		},
+		{
+			name: "object resource deleted outside Terraform", deleted: "file",
+			delete: deleteStoredResource,
+			wantKept: []string{"resource_attributes/folder:color",
+				"resource_roles/folder:manager", "resources/folder", "roles/admin"},
+			wantAdmin: `{"permissions": ["folder:list"]}`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := New(t, Resources, ResourceAttributes, Roles, ResourceRoles, ResourceRelations,
+				ImplicitGrants)
+			resources := map[string]string{
+				"folder": `{"key": "folder", "name": "Folder", "actions": {"list": {"name": "L"}}}`,
+				"file":   `{"key": "file", "name": "File", "actions": {"read": {"name": "R"}}}`,
+			}
+			for _, key := range []string{"folder", "file"} {
+				send(t, m, http.MethodPost, resourcesPath, resources[key], http.StatusOK)
+			}
+			send(t, m, http.MethodPost, resourcesPath+"/folder/attributes",
+				`{"key": "color", "type": "string"}`, http.StatusOK)
+			send(t, m, http.MethodPost, resourcesPath+"/file/attributes",
+				`{"key": "owner", "type": "string"}`, http.StatusOK)
+			send(t, m, http.MethodPost, resourcesPath+"/folder/roles",
+				`{"key": "manager", "name": "M", "permissions": ["list"]}`, http.StatusOK)
+			send(t, m, http.MethodPost, resourcesPath+"/file/roles",
+				`{"key": "editor", "name": "E", "permissions": ["read"]}`, http.StatusOK)
+			send(t, m, http.MethodPost, resourcesPath+"/file/relations",
+				`{"key": "parent", "name": "P", "subject_resource": "folder"}`, http.StatusOK)
+			send(t, m, http.MethodPost, resourcesPath+"/file/roles/editor/implicit_grants",
+				`{"role": "manager", "on_resource": "folder", "linked_by_relation": "parent"}`,
+				http.StatusOK)
+			send(t, m, http.MethodPost, rolesPath, `{"key": "admin", "name": "A",
+				"permissions": ["file:read", "folder:list"]}`, http.StatusOK)
+
+			tt.delete(t, m, tt.deleted)
+
+			wantStoredKeys(t, m, tt.wantKept...)
+			wantFields(t, send(t, m, http.MethodGet, rolesPath+"/admin", "", http.StatusOK),
+				tt.wantAdmin)
+			send(t, m, http.MethodPost, resourcesPath, resources[tt.deleted], http.StatusOK)
+			deletedPath := resourcesPath + "/" + tt.deleted
+			wantFields(t, send(t, m, http.MethodGet, deletedPath, "", http.StatusOK),
+				`{"attributes": {}, "action_groups": {}}`)
+			send(t, m, http.MethodGet, resourcesPath+"/file/relations/parent", "",
+				http.StatusNotFound)
+			role := map[string]string{"folder": "manager", "file": "editor"}[tt.deleted]
+			send(t, m, http.MethodGet, deletedPath+"/roles/"+role, "", http.StatusNotFound)
+			created := send(t, m, http.MethodPost, deletedPath+"/roles",
+				`{"key": "`+role+`", "name": "N"}`, http.StatusOK)
+			wantFields(t, created, `{"permissions": [], "granted_to": {"id": "`+
+				str(created, "id")+`", "users_with_role": [],
+				"when": {"no_direct_roles_on_object": false}}}`)
+		})
+	}
+}
+
+// deleteResourceRequest deletes the resource with this key through the API.
+func deleteResourceRequest(t *testing.T, m *Server, key string) {
+	t.Helper()
+	send(t, m, http.MethodDelete, resourcesPath+"/"+key, "", http.StatusNoContent)
+}
+
+// deleteStoredResource deletes the resource with this key as a change outside
+// Terraform would.
+func deleteStoredResource(_ *testing.T, m *Server, key string) {
+	m.DeleteStored("resources/" + key)
+}

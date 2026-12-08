@@ -6,6 +6,7 @@ import (
 	"maps"
 	"net/http"
 	"slices"
+	"strings"
 )
 
 const (
@@ -32,7 +33,10 @@ type blocks = map[string]map[string]any
 // get, update and delete by key or ID. The fake keeps a resource's actions and
 // action groups in the resource and its attributes as resource attributes, and
 // returns them all in the resource the way the API does. The provider manages no
-// action groups, so a test adds them with AddActionGroup.
+// action groups, so a test adds them with AddActionGroup. A delete takes with it
+// the resource's attributes and roles, the relations and derivations that name it,
+// and the permissions of top-level roles on it, as the API does, so a resource
+// created again with the same key starts without them.
 var Resources = Routes{
 	{"POST " + resourcesPattern, "Resources.Create", (*Server).createResource},
 	{"GET " + resourcePattern, "Resources.Get", (*Server).getResource},
@@ -153,11 +157,10 @@ func (s *Server) updateResource(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, http.StatusOK, s.resourceRead(resource))
 }
 
-// deleteResource deletes a resource with its actions and attributes. The API also
-// deletes the roles, relations and derivations on it; the fake keeps them, so a
-// test that deletes a resource before them sees them in StoredKeys. It keeps the
-// resource sets and instances on it too, and fails the test on a request for one;
-// see ConditionSets and ResourceInstances.
+// deleteResource deletes a resource with what the API deletes with it; see
+// deleteResourceData. It keeps the resource sets and instances on it, and fails
+// the test on a request for one, since whether the API deletes them too is
+// unconfirmed; see ConditionSets and ResourceInstances.
 func (s *Server) deleteResource(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -166,9 +169,36 @@ func (s *Server) deleteResource(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, http.StatusNotFound, "NOT_FOUND", "resource not found")
 		return
 	}
-	s.deleteAttributes(resource)
-	delete(s.collection(resourceCollection), str(resource, "key"))
+	s.deleteResourceData(resource)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// deleteResourceData deletes a resource with what the API deletes with it: its
+// actions, attributes and roles, the relations and derivations that name it, and
+// the permissions of top-level roles on its actions and action groups. A resource
+// created again with the same key has none of them. The caller holds s.mu.
+func (s *Server) deleteResourceData(resource map[string]any) {
+	key := str(resource, "key")
+	s.deleteAttributes(resource)
+	maps.DeleteFunc(s.collection(resourceRoleCollection),
+		func(_ string, role map[string]any) bool { return role["resource"] == key })
+	maps.DeleteFunc(s.collection(relationCollection),
+		func(_ string, relation map[string]any) bool {
+			return relation["object_resource"] == key || relation["subject_resource"] == key
+		})
+	maps.DeleteFunc(s.collection(implicitGrantCollection),
+		func(_ string, grant map[string]any) bool {
+			rule, _ := grant["rule"].(map[string]any)
+			return grant["resource"] == key || rule["on_resource"] == key
+		})
+	for _, role := range s.collection(roleCollection) {
+		permissions, _ := role["permissions"].([]any)
+		role["permissions"] = slices.DeleteFunc(slices.Clone(permissions), func(p any) bool {
+			permission, _ := p.(string)
+			return strings.HasPrefix(permission, key+":")
+		})
+	}
+	delete(s.collection(resourceCollection), key)
 }
 
 func (s *Server) createAttribute(w http.ResponseWriter, r *http.Request) {
