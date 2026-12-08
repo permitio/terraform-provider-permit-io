@@ -807,6 +807,9 @@ jobs:
           - terraform: '1.4.*'
             version: '1.4.7'
             sha256: 247c75658065b8691e19455f79969f583029f905a37026489f22c56a8830b8b2
+    defaults:
+      run:
+        shell: bash
     steps:
       - name: Explain skipped acceptance tests
         if: env.HAS_PERMIT_SECRETS != 'true'
@@ -844,46 +847,100 @@ jobs:
           "$RUNNER_TEMP/terraform/terraform" version
       - run: go mod download
         if: env.HAS_PERMIT_SECRETS == 'true'
+      # checkgotest fails a test step in which a test fails or skips, such as every
+      # acceptance test when TF_ACC is not set, or in which no test runs. No test in
+      # internal/provider skips on Terraform 1.0 to 1.4.
+      - name: Build checkgotest
+        if: env.HAS_PERMIT_SECRETS == 'true'
+        run: go build -o "$RUNNER_TEMP/checkgotest" ./internal/acctest/checkgotest
 
+      # Each leg runs the one step below whose if matches its label: its id starts
+      # with tests- and it passes the leg's own API key.
       - name: Run tests with Terraform 1.0
+        id: tests-1-0
         if: env.HAS_PERMIT_SECRETS == 'true' && matrix.terraform == '1.0.*'
         env:
           TF_ACC: "1"
           PERMITIO_API_KEY: ${{ secrets.PERMITIO_API_KEY_1_0 }}
           PERMITIO_TIMEOUT: 20
-        run: go test -count=1 -v -cover -coverpkg=./... ./internal/provider/
+        run: >-
+          go test -count=1 -json -cover -coverpkg=./... ./internal/provider/ |
+          "$RUNNER_TEMP/checkgotest"
 
       - name: Run tests with Terraform 1.1
+        id: tests-1-1
         if: env.HAS_PERMIT_SECRETS == 'true' && matrix.terraform == '1.1.*'
         env:
           TF_ACC: "1"
           PERMITIO_API_KEY: ${{ secrets.PERMITIO_API_KEY_1_1 }}
           PERMITIO_TIMEOUT: 20
-        run: go test -count=1 -v -cover -coverpkg=./... ./internal/provider/
+        run: >-
+          go test -count=1 -json -cover -coverpkg=./... ./internal/provider/ |
+          "$RUNNER_TEMP/checkgotest"
 
       - name: Run tests with Terraform 1.2
+        id: tests-1-2
         if: env.HAS_PERMIT_SECRETS == 'true' && matrix.terraform == '1.2.*'
         env:
           TF_ACC: "1"
           PERMITIO_API_KEY: ${{ secrets.PERMITIO_API_KEY_1_2 }}
           PERMITIO_TIMEOUT: 20
-        run: go test -count=1 -v -cover -coverpkg=./... ./internal/provider/
+        run: >-
+          go test -count=1 -json -cover -coverpkg=./... ./internal/provider/ |
+          "$RUNNER_TEMP/checkgotest"
 
       - name: Run tests with Terraform 1.3
+        id: tests-1-3
         if: env.HAS_PERMIT_SECRETS == 'true' && matrix.terraform == '1.3.*'
         env:
           TF_ACC: "1"
           PERMITIO_API_KEY: ${{ secrets.PERMITIO_API_KEY_1_3 }}
           PERMITIO_TIMEOUT: 20
-        run: go test -count=1 -v -cover -coverpkg=./... ./internal/provider/
+        run: >-
+          go test -count=1 -json -cover -coverpkg=./... ./internal/provider/ |
+          "$RUNNER_TEMP/checkgotest"
 
       - name: Run tests with Terraform 1.4
+        id: tests-1-4
         if: env.HAS_PERMIT_SECRETS == 'true' && matrix.terraform == '1.4.*'
         env:
           TF_ACC: "1"
           PERMITIO_API_KEY: ${{ secrets.PERMITIO_API_KEY_1_4 }}
           PERMITIO_TIMEOUT: 20
-        run: go test -count=1 -v -cover -coverpkg=./... ./internal/provider/
+        run: >-
+          go test -count=1 -json -cover -coverpkg=./... ./internal/provider/ |
+          "$RUNNER_TEMP/checkgotest"
+
+      # A leg whose label no test step matches would pass without a test. Exits 2 when
+      # no step whose id starts with tests- ran, and 1 when more than one did.
+      - name: Check that one test step ran
+        if: env.HAS_PERMIT_SECRETS == 'true'
+        env:
+          LABEL: ${{ matrix.terraform }}
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          if ! succeeded=$(jq -r '[to_entries[] | select(.key | startswith("tests-")) |
+            select(.value.outcome == "success") | .key] | join(" ")' <<<"$STEPS"); then
+            echo "::error title=Acceptance tests::Could not read the step outcomes."
+            exit 2
+          fi
+          read -ra ran <<<"$succeeded"
+          case ${#ran[@]} in
+            1)
+              echo "Terraform ${LABEL} ran its tests in step ${ran[0]}."
+              ;;
+            0)
+              echo "::error title=Acceptance tests::No test step ran for Terraform" \
+                "${LABEL}. Give the leg a step with an id that starts with tests- and an" \
+                "if that matches its label."
+              exit 2
+              ;;
+            *)
+              echo "::error title=Acceptance tests::Test steps ${ran[*]} all ran for" \
+                "Terraform ${LABEL}; give each label one step."
+              exit 1
+              ;;
+          esac
 
   # The one check to require. It runs whatever happened to the jobs it needs, since
   # a skipped required check counts as passing, and fails unless each of them
