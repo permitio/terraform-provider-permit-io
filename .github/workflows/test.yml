@@ -14,6 +14,8 @@ on:
 # Nothing by default: each job grants what it uses.
 permissions: {}
 
+# One run at a time across the repository: the acceptance tests share the Permit test environments
+# (one API key per Terraform version). A newly queued run cancels the pending one; re-run that.
 concurrency: ${{ github.workflow }}
 
 jobs:
