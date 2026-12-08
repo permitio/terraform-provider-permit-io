@@ -112,8 +112,8 @@ jobs:
   # and Windows; the acceptance tests (TestAcc*) need the Permit API and run in the test
   # job. The legs cover the Terraform floor (1.5.7) and the pinned 1.17 release
   # (TERRAFORM_VERSION), a pinned OpenTofu 1.11, 1.12 and 1.13 release, and the pinned
-  # Terraform on macOS arm64 and Windows amd64; the other published platforms are
-  # cross-compiled, not tested.
+  # Terraform on macOS arm64 and Windows amd64; the goreleaser job cross-compiles the
+  # other published platforms, untested.
   # Each checksum is the leg's line of the release's SHA256SUMS, whose signature
   # (HashiCorp's or OpenTofu's) was verified when the version was pinned; the
   # Terraform zips were also checked as described at TERRAFORM_SHA256.
@@ -640,9 +640,13 @@ jobs:
 
   # On pull requests that change how a release is made (.goreleaser.yml, the
   # GoReleaser version or install script, the release workflow or its files check)
-  # or what it compiles (go.mod, go.sum), checks .goreleaser.yml, builds a snapshot
-  # release for every platform, unsigned and unpublished, and checks its files as the
-  # release workflow does. Other runs skip the steps and pass, so CI can need this job.
+  # or what it compiles (any Go file but a test, go.mod, go.sum), checks
+  # .goreleaser.yml, builds a snapshot release for every platform, unsigned and
+  # unpublished, and checks its files as the release workflow does. Every other job
+  # builds the Go code for linux/amd64, darwin/arm64 or windows/amd64 only, so a change
+  # that breaks another platform, such as a constant that overflows a 32-bit int,
+  # fails here and not at the tag. Other runs skip the steps and pass, so CI can need
+  # this job.
   goreleaser:
     name: goreleaser
     runs-on: ubuntu-24.04
@@ -659,19 +663,19 @@ jobs:
           # The pull request's merge commit and its first parent, the base branch.
           fetch-depth: 2
           persist-credentials: false
-      - name: Check whether the release or Go module files changed
+      - name: Check whether the release files or the Go code changed
         id: changes
         if: github.event_name == 'pull_request'
         shell: bash
         run: |
           changed=$(git diff --name-only HEAD^1 HEAD -- .goreleaser.yml .tool-versions \
             .github/workflows/release.yml .github/scripts/check-release-artifacts.sh \
-            .github/scripts/install-goreleaser.sh go.mod go.sum)
+            .github/scripts/install-goreleaser.sh go.mod go.sum '*.go' ':!*_test.go')
           if [[ -n $changed ]]; then
-            echo "Release or Go module files changed: ${changed//$'\n'/, }"
+            echo "Release files or Go code changed: ${changed//$'\n'/, }"
             echo "release=true" >>"$GITHUB_OUTPUT"
           else
-            echo "::notice title=goreleaser skipped::No release or Go module file changed."
+            echo "::notice title=goreleaser skipped::No release file or Go code changed."
             echo "release=false" >>"$GITHUB_OUTPUT"
           fi
       # No module cache: the release workflow builds without one too.
