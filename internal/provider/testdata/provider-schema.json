@@ -12,9 +12,9 @@
       "api_url": {
         "type": "string",
         "optional": true,
-        "description": "The base URL of the Permit.io API, an absolute `http` or `https` URL. Defaults to `https://api.permit.io`. Can also be set with the `PERMITIO_API_URL` environment variable; a value set here takes precedence.",
+        "description": "The base URL of the Permit.io API: an `http` or `https` URL with a host, an optional port and nothing after them but an optional trailing `/`. Defaults to `https://api.permit.io`. Can also be set with the `PERMITIO_API_URL` environment variable; a value set here takes precedence.",
         "validators": [
-          "value must be an absolute http or https URL"
+          "value must be an http or https URL with a host and nothing after the host but an optional trailing /"
         ]
       },
       "timeout": {

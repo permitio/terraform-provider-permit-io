@@ -83,9 +83,11 @@ func (p *PermitProvider) Schema(ctx context.Context, req provider.SchemaRequest,
 		Attributes: map[string]schema.Attribute{
 			"api_url": schema.StringAttribute{
 				Optional: true,
-				MarkdownDescription: "The base URL of the Permit.io API, an absolute `http` or " +
-					"`https` URL. Defaults to `" + DefaultApiUrl + "`. Can also be set with the `" +
-					apiURLEnvVar + "` environment variable; a value set here takes precedence.",
+				MarkdownDescription: "The base URL of the Permit.io API: an `http` or `https` " +
+					"URL with a host, an optional port and nothing after them but an optional " +
+					"trailing `/`. Defaults to `" + DefaultApiUrl + "`. Can also be set with " +
+					"the `" + apiURLEnvVar + "` environment variable; a value set here takes " +
+					"precedence.",
 				Validators: []validator.String{apiURLValidator{}},
 			},
 			"api_key": schema.StringAttribute{
@@ -229,18 +231,25 @@ func resolveSettings(config PermitProviderModel) (providerSettings, diag.Diagnos
 				" environment variable. Neither may be empty.")
 	}
 
+	rawURL, urlSetting := DefaultApiUrl, "api_url"
 	if !config.ApiUrl.IsNull() {
-		settings.apiURL = config.ApiUrl.ValueString()
+		rawURL = config.ApiUrl.ValueString()
 	} else if value := os.Getenv(apiURLEnvVar); value != "" {
-		if isAbsoluteHTTPURL(value) {
-			settings.apiURL = value
-		} else {
-			// An API key put in the wrong variable is not shown.
-			diags.AddError("Invalid "+apiURLEnvVar+" environment variable",
-				fmt.Sprintf("%s is %q, which is not an absolute http or https URL such as %s. "+
-					"It sets api_url when the provider block leaves api_url out.",
-					apiURLEnvVar, common.RedactCredentials(value, settings.apiKey), DefaultApiUrl))
-		}
+		rawURL, urlSetting = value, apiURLEnvVar
+	}
+	apiURL, problem := parseAPIURL(rawURL)
+	switch {
+	case problem == "":
+		settings.apiURL = apiURL
+	case urlSetting == apiURLEnvVar:
+		// An API key put in the wrong variable is not shown.
+		diags.AddError("Invalid "+apiURLEnvVar+" environment variable",
+			apiURLErrorDetail(apiURLEnvVar, rawURL, settings.apiKey, problem)+
+				" It sets api_url when the provider block leaves api_url out.")
+	default:
+		// The validator rejects such an api_url before Configure runs.
+		diags.AddAttributeError(path.Root("api_url"), "Invalid Permit.io API URL",
+			apiURLErrorDetail("api_url", rawURL, settings.apiKey, problem))
 	}
 
 	if !config.Timeout.IsNull() {
@@ -260,18 +269,49 @@ func resolveSettings(config PermitProviderModel) (providerSettings, diag.Diagnos
 	return settings, diags
 }
 
-// isAbsoluteHTTPURL reports whether value is an absolute http or https URL.
-func isAbsoluteHTTPURL(value string) bool {
+// parseAPIURL returns value as the SDK and the provider's own requests need the API
+// URL: its scheme in lower case, "://" and its host, with nothing after the host.
+// The SDK takes only a lower-case "https" prefix for https and puts everything after
+// "://" in the host of each request, so it cannot use user information, a path, a
+// query or a fragment. A trailing "/" is dropped. When value is not an http or https
+// URL with a host and nothing else but a trailing "/", parseAPIURL returns instead
+// what is wrong with value, as words that follow "which".
+func parseAPIURL(value string) (apiURL, problem string) {
 	parsed, err := url.Parse(value)
-	return err == nil && (parsed.Scheme == "http" || parsed.Scheme == "https") &&
-		parsed.Host != ""
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") ||
+		parsed.Host == "" {
+		return "", "is not an absolute http or https URL such as " + DefaultApiUrl
+	}
+	const onlySchemeAndHost = ". The provider needs only the scheme and host of the API, " +
+		"such as " + DefaultApiUrl + ", with an optional trailing \"/\""
+	switch {
+	case parsed.User != nil:
+		return "", "has user information" + onlySchemeAndHost
+	case parsed.Path != "" && parsed.Path != "/":
+		return "", "has a path" + onlySchemeAndHost
+	case parsed.RawQuery != "" || parsed.ForceQuery:
+		return "", "has a query" + onlySchemeAndHost
+	case strings.Contains(value, "#"):
+		return "", "has a fragment" + onlySchemeAndHost
+	}
+	// url.Parse read the scheme from the start of value and lowered its case.
+	return parsed.Scheme + strings.TrimSuffix(value[len(parsed.Scheme):], "/"), ""
 }
 
-// apiURLValidator rejects an api_url that is not an absolute http or https URL.
+// apiURLErrorDetail returns the detail of the error about value, the API URL that
+// setting sets, when parseAPIURL finds problem in it. apiKey, and any value that
+// starts with permit_key_, is redacted from value.
+func apiURLErrorDetail(setting, value, apiKey, problem string) string {
+	return fmt.Sprintf("%s is %q, which %s.", setting, common.RedactCredentials(value, apiKey),
+		problem)
+}
+
+// apiURLValidator rejects an api_url that parseAPIURL does not accept.
 type apiURLValidator struct{}
 
 func (apiURLValidator) Description(context.Context) string {
-	return "value must be an absolute http or https URL"
+	return "value must be an http or https URL with a host and nothing after the host " +
+		"but an optional trailing /"
 }
 
 func (v apiURLValidator) MarkdownDescription(ctx context.Context) string {
@@ -284,13 +324,13 @@ func (apiURLValidator) ValidateString(
 	if req.ConfigValue.IsNull() || req.ConfigValue.IsUnknown() {
 		return
 	}
-	if value := req.ConfigValue.ValueString(); !isAbsoluteHTTPURL(value) {
+	value := req.ConfigValue.ValueString()
+	if _, problem := parseAPIURL(value); problem != "" {
 		// An API key put in api_url by mistake is not shown. The validator does not
 		// know the provider's API key, so only values that start with permit_key_
 		// are redacted.
 		resp.Diagnostics.AddAttributeError(req.Path, "Invalid Permit.io API URL",
-			fmt.Sprintf("api_url is %q, which is not an absolute http or https URL such as %s.",
-				common.RedactCredentials(value, ""), DefaultApiUrl))
+			apiURLErrorDetail("api_url", value, "", problem))
 	}
 }
 

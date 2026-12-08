@@ -106,6 +106,19 @@ func TestProviderSettingsPrecedence(t *testing.T) {
 				timeout: time.Duration(maxTimeoutSeconds) * time.Second},
 		},
 		{
+			name: "trailing slash and upper-case scheme in the block", block: PermitProviderModel{
+				ApiKey:  types.StringValue(blockKey),
+				ApiUrl:  types.StringValue("HTTPS://block.example.com/"),
+				Timeout: types.Int64Null(),
+			},
+			want: providerSettings{apiKey: blockKey, apiURL: blockURL, timeout: DefaultTimeout},
+		},
+		{
+			name: "trailing slash and mixed-case scheme in the environment", block: keyOnly,
+			env:  map[string]string{"PERMITIO_API_URL": "Http://env.example.com:8080/"},
+			want: providerSettings{apiKey: blockKey, apiURL: envURL, timeout: DefaultTimeout},
+		},
+		{
 			name:  "invalid environment variables are ignored when the block sets them",
 			block: block,
 			env: map[string]string{"PERMITIO_API_URL": "not a URL",
@@ -150,6 +163,10 @@ func TestProviderSettingsErrors(t *testing.T) {
 	}
 	missingKey := []string{"Missing Permit.io API key", "api_key", "PERMITIO_API_KEY"}
 	badURL := []string{"PERMITIO_API_URL", "api_url", "absolute http or https URL"}
+	urlWith := func(part string) []string {
+		return []string{"PERMITIO_API_URL", "api_url", "which has " + part + ".",
+			"only the scheme and host of the API"}
+	}
 	badTimeout := []string{"PERMITIO_TIMEOUT", "timeout", "from 1 to 9223372036"}
 	tests := []struct {
 		name  string
@@ -177,6 +194,48 @@ func TestProviderSettingsErrors(t *testing.T) {
 		{
 			name: "PERMITIO_API_URL without a host", block: keyOnly,
 			env: map[string]string{"PERMITIO_API_URL": "https://"}, want: badURL,
+		},
+		{
+			name: "PERMITIO_API_URL with a path", block: keyOnly,
+			env:  map[string]string{"PERMITIO_API_URL": "https://proxy.example.com/permit"},
+			want: urlWith("a path"),
+		},
+		{
+			name: "PERMITIO_API_URL with two trailing slashes", block: keyOnly,
+			env:  map[string]string{"PERMITIO_API_URL": "https://api.permit.io//"},
+			want: urlWith("a path"),
+		},
+		{
+			name: "PERMITIO_API_URL with a query", block: keyOnly,
+			env:  map[string]string{"PERMITIO_API_URL": "https://api.permit.io?region=eu"},
+			want: urlWith("a query"),
+		},
+		{
+			name: "PERMITIO_API_URL with an empty query", block: keyOnly,
+			env:  map[string]string{"PERMITIO_API_URL": "https://api.permit.io/?"},
+			want: urlWith("a query"),
+		},
+		{
+			name: "PERMITIO_API_URL with a fragment", block: keyOnly,
+			env:  map[string]string{"PERMITIO_API_URL": "https://api.permit.io#top"},
+			want: urlWith("a fragment"),
+		},
+		{
+			name: "PERMITIO_API_URL with an empty fragment", block: keyOnly,
+			env:  map[string]string{"PERMITIO_API_URL": "https://api.permit.io/#"},
+			want: urlWith("a fragment"),
+		},
+		{
+			name: "PERMITIO_API_URL with user information", block: keyOnly,
+			env:  map[string]string{"PERMITIO_API_URL": "https://user:pass@api.permit.io"},
+			want: urlWith("user information"),
+		},
+		{
+			name: "api_url with a path in the block", block: PermitProviderModel{
+				ApiKey: types.StringValue("block-key"), ApiUrl: types.StringValue("https://h/base"),
+				Timeout: types.Int64Null(),
+			},
+			want: []string{"Invalid Permit.io API URL", "api_url", "which has a path."},
 		},
 		{
 			name: "PERMITIO_TIMEOUT of 0", block: keyOnly,
@@ -262,6 +321,19 @@ func TestAPIURLErrorsRedactAPIKeys(t *testing.T) {
 			errors: blockURLErrors(permitKey),
 			key:    permitKey,
 			want:   `api_url is "[REDACTED]", which is not an absolute http`,
+		},
+		{
+			name:   "permit_key_ value in the path of api_url",
+			errors: blockURLErrors("https://api.permit.io/" + permitKey),
+			key:    permitKey,
+			want:   `api_url is "https://api.permit.io/[REDACTED]", which has a path.`,
+		},
+		{
+			name: "the provider's API key in the query of PERMITIO_API_URL",
+			errors: envURLErrors(mockpermit.APIKey,
+				"https://api.permit.io?key="+mockpermit.APIKey),
+			key:  mockpermit.APIKey,
+			want: `PERMITIO_API_URL is "https://api.permit.io?key=[REDACTED]", which has a query.`,
 		},
 		{
 			name:   "permit_key_ value in a URL without a scheme in api_url",
@@ -420,6 +492,18 @@ resource "permitio_tenant" "test" {
 		{
 			name: "api_url with another scheme", argument: `api_url = "ftp://api.permit.io"`,
 			want: regexp.MustCompile(`Invalid Permit\.io API URL`),
+		},
+		{
+			name: "api_url with a path", argument: `api_url = "https://api.permit.io/v2"`,
+			want: regexp.MustCompile(`(?s)Invalid Permit\.io API URL.*has\s+a\s+path`),
+		},
+		{
+			name: "api_url with a query", argument: `api_url = "https://api.permit.io?a=b"`,
+			want: regexp.MustCompile(`(?s)Invalid Permit\.io API URL.*has\s+a\s+query`),
+		},
+		{
+			name: "api_url with a fragment", argument: `api_url = "https://api.permit.io#a"`,
+			want: regexp.MustCompile(`(?s)Invalid Permit\.io API URL.*has\s+a\s+fragment`),
 		},
 		{name: "timeout of 0", argument: `timeout = 0`, want: badTimeout},
 		{

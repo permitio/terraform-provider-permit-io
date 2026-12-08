@@ -6,6 +6,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -18,6 +19,7 @@ import (
 	"github.com/permitio/permit-golang/pkg/models"
 	"github.com/permitio/permit-golang/pkg/permit"
 	"github.com/permitio/terraform-provider-permit-io/internal/acctest/mockpermit"
+	globalconfig "github.com/permitio/terraform-provider-permit-io/internal/provider/config"
 )
 
 // configure runs the provider's Configure with an empty provider block, so the
@@ -113,7 +115,36 @@ func TestConfigureResolvesScopeOnce(t *testing.T) {
 func scopeServer(t *testing.T, replies ...func(w http.ResponseWriter)) *atomic.Int32 {
 	t.Helper()
 	var count atomic.Int32
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := httptest.NewServer(scopeHandler(t, &count, replies))
+	t.Cleanup(server.Close)
+	t.Setenv("PERMITIO_API_URL", server.URL)
+	t.Setenv("PERMITIO_API_KEY", "fake-key")
+	return &count
+}
+
+// tlsScopeServer is scopeServer over https. Until the test ends, it replaces
+// http.DefaultTransport, which the provider's requests go through, with a transport
+// that trusts the server's certificate.
+func tlsScopeServer(t *testing.T) *atomic.Int32 {
+	t.Helper()
+	var count atomic.Int32
+	server := httptest.NewTLSServer(scopeHandler(t, &count, nil))
+	t.Cleanup(server.Close)
+	defaultTransport := http.DefaultTransport
+	http.DefaultTransport = server.Client().Transport
+	t.Cleanup(func() { http.DefaultTransport = defaultTransport })
+	t.Setenv("PERMITIO_API_URL", server.URL)
+	t.Setenv("PERMITIO_API_KEY", "fake-key")
+	return &count
+}
+
+// scopeHandler serves the API key scope as scopeServer describes, counting the
+// requests in count.
+func scopeHandler(
+	t *testing.T, count *atomic.Int32, replies []func(w http.ResponseWriter),
+) http.Handler {
+	t.Helper()
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != apiKeyScopePath {
 			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
 			w.WriteHeader(http.StatusNotFound)
@@ -126,11 +157,7 @@ func scopeServer(t *testing.T, replies ...func(w http.ResponseWriter)) *atomic.I
 			return
 		}
 		_, _ = io.WriteString(w, fakeScopeJSON)
-	}))
-	t.Cleanup(server.Close)
-	t.Setenv("PERMITIO_API_URL", server.URL)
-	t.Setenv("PERMITIO_API_KEY", "fake-key")
-	return &count
+	})
 }
 
 // configureError runs Configure, checks that it failed without handing resources a
@@ -138,7 +165,14 @@ func scopeServer(t *testing.T, replies ...func(w http.ResponseWriter)) *atomic.I
 // string in want and not the SDK's ContextError.
 func configureError(t *testing.T, want ...string) string {
 	t.Helper()
-	resp := configure(t)
+	return configureBlockError(t, nil, want...)
+}
+
+// configureBlockError is configureError with a provider block that sets the
+// attributes in block.
+func configureBlockError(t *testing.T, block map[string]tftypes.Value, want ...string) string {
+	t.Helper()
+	resp := configureBlock(t, block)
 	if !resp.Diagnostics.HasError() {
 		t.Fatal("Configure() has no error, want one")
 	}
@@ -239,8 +273,6 @@ func TestConfigureFailsWithScopeError(t *testing.T) {
 // the API's answer, in its message, or in the text of an error without an answer,
 // and that an answer without a message is shown as the SDK redacts its own errors.
 func TestConfigureRedactsCredentialsInTheScopeError(t *testing.T) {
-	closed := httptest.NewServer(http.NotFoundHandler())
-	closed.Close()
 	tests := []struct {
 		name string
 		// setup points the provider at an API that fails the scope read.
@@ -269,9 +301,11 @@ func TestConfigureRedactsCredentialsInTheScopeError(t *testing.T) {
 			want: []string{"403 Forbidden: The key [REDACTED] is not [REDACTED]"},
 		},
 		{
-			name: "error without an answer, about a URL that holds an API key",
+			name: "error without an answer, about a host name that holds an API key",
 			setup: func(t *testing.T) {
-				t.Setenv("PERMITIO_API_URL", closed.URL+"/permit_key_FAKEleaked0123")
+				// Names in the .invalid domain never resolve, so the request gets no
+				// answer. The API URL can have nothing but a host after the scheme.
+				t.Setenv("PERMITIO_API_URL", "https://permit_key_FAKEleaked0123.invalid")
 			},
 			want: []string{apiKeyScopePath, "[REDACTED]"},
 		},
@@ -333,6 +367,113 @@ func TestConfigureRejectsKeysWithoutEnvironment(t *testing.T) {
 				t.Errorf("scope requests = %d, want 1", got)
 			}
 		})
+	}
+}
+
+// TestConfigureNormalizesAPIURL checks that Configure accepts an http or https API
+// URL with a trailing "/" or a scheme in any letter case, from the provider block
+// or from PERMITIO_API_URL: the SDK reads the API key scope from the server, and
+// the provider's own requests get the URL with a lower-case scheme and no
+// trailing "/".
+func TestConfigureNormalizesAPIURL(t *testing.T) {
+	tests := []struct {
+		name  string
+		https bool
+		// form returns the server's URL as the user writes it.
+		form func(serverURL string) string
+	}{
+		{
+			name: "http with a trailing slash",
+			form: func(u string) string { return u + "/" },
+		},
+		{
+			name: "upper-case HTTP with a trailing slash",
+			form: func(u string) string { return "HTTP" + strings.TrimPrefix(u, "http") + "/" },
+		},
+		{
+			name: "https with a trailing slash", https: true,
+			form: func(u string) string { return u + "/" },
+		},
+		{
+			name: "upper-case HTTPS", https: true,
+			form: func(u string) string { return "HTTPS" + strings.TrimPrefix(u, "https") },
+		},
+		{
+			name: "mixed-case Https with a trailing slash", https: true,
+			form: func(u string) string { return "Https" + strings.TrimPrefix(u, "https") + "/" },
+		},
+	}
+	for _, tt := range tests {
+		for _, setting := range []string{"api_url", "PERMITIO_API_URL"} {
+			t.Run(tt.name+" in "+setting, func(t *testing.T) {
+				var count *atomic.Int32
+				if tt.https {
+					count = tlsScopeServer(t)
+				} else {
+					count = scopeServer(t)
+				}
+				serverURL := os.Getenv("PERMITIO_API_URL")
+				var block map[string]tftypes.Value
+				if setting == "api_url" {
+					block = map[string]tftypes.Value{
+						"api_url": tftypes.NewValue(tftypes.String, tt.form(serverURL)),
+					}
+				} else {
+					t.Setenv("PERMITIO_API_URL", tt.form(serverURL))
+				}
+
+				resp := configureBlock(t, block)
+
+				if resp.Diagnostics.HasError() {
+					t.Fatalf("Configure() diagnostics = %v, want none", resp.Diagnostics)
+				}
+				if got := count.Load(); got != 1 {
+					t.Errorf("scope requests = %d, want 1", got)
+				}
+				if got := globalconfig.GetAPI().URL; got != serverURL {
+					t.Errorf("API URL of the provider's own requests = %q, want %q", got, serverURL)
+				}
+			})
+		}
+	}
+}
+
+// TestConfigureRejectsAPIURLParts checks that Configure fails, without sending a
+// request, when api_url or PERMITIO_API_URL has a part after the host that the SDK
+// cannot use, or user information.
+func TestConfigureRejectsAPIURLParts(t *testing.T) {
+	tests := []struct {
+		name string
+		// form returns the server's URL with the part added.
+		form func(serverURL string) string
+		want string
+	}{
+		{"path", func(u string) string { return u + "/permit" }, "which has a path."},
+		{"query", func(u string) string { return u + "?region=eu" }, "which has a query."},
+		{"fragment", func(u string) string { return u + "/#top" }, "which has a fragment."},
+		{
+			"user information",
+			func(u string) string { return "http://user@" + strings.TrimPrefix(u, "http://") },
+			"which has user information.",
+		},
+	}
+	for _, tt := range tests {
+		for _, setting := range []string{"api_url", "PERMITIO_API_URL"} {
+			t.Run(tt.name+" in "+setting, func(t *testing.T) {
+				setProviderEnv(t, map[string]string{"PERMITIO_API_KEY": "fake-key"})
+				value := tt.form(unusedAPI(t))
+				var block map[string]tftypes.Value
+				if setting == "api_url" {
+					block = map[string]tftypes.Value{
+						"api_url": tftypes.NewValue(tftypes.String, value),
+					}
+				} else {
+					t.Setenv("PERMITIO_API_URL", value)
+				}
+
+				configureBlockError(t, block, setting+" is ", tt.want)
+			})
+		}
 	}
 }
 
