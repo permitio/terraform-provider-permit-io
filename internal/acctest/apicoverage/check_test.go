@@ -142,6 +142,18 @@ func wantResult(t *testing.T, r *runResult, code int, want ...string) {
 	}
 }
 
+// blueSpec is the test spec with a color the SDK's model rejects.
+var blueSpec = strings.Replace(testSpec, `["red", "green"]`, `["red", "green", "blue"]`, 1)
+
+// knownBlue is the known decode failure of blueSpec.
+const knownBlue = "{variant: Color=blue, models: ['*main.testThing'], " +
+	"error: blue is not a valid Color, note: Blue is new.}"
+
+// knownFailures returns the test triage with these known decode failures.
+func knownFailures(entries ...string) string {
+	return testTriage + "known_decode_failures:\n  - " + strings.Join(entries, "\n  - ") + "\n"
+}
+
 // addOperation returns the test spec with one more operation.
 func addOperation(operation string) string {
 	return strings.Replace(testSpec, `"/v2/beta":`, operation+`, "/v2/beta":`, 1)
@@ -304,18 +316,105 @@ func TestCheck(t *testing.T) {
 			},
 		},
 		{
-			name: "a known decode failure",
-			spec: strings.Replace(testSpec, `["red", "green"]`, `["red", "green", "blue"]`, 1),
-			triage: testTriage + "known_decode_failures:\n" +
-				"  - {variant: Color=blue, note: Test ticket pending.}\n",
-			code: exitClean,
+			name:   "a known decode failure",
+			spec:   blueSpec,
+			triage: knownFailures(knownBlue),
+			code:   exitClean,
 		},
 		{
-			name: "a known decode failure that no longer fails",
-			triage: testTriage + "known_decode_failures:\n" +
-				"  - {variant: Color=blue, note: Test ticket pending.}\n",
+			name:   "a known decode failure that no longer fails",
+			triage: knownFailures(knownBlue),
+			code:   exitFindings,
+			want: []string{"stale: the known decode failure Color=blue of *main.testThing " +
+				`no longer fails with an error containing "blue is not a valid Color"`},
+		},
+		{
+			name: "a known decode failure of another model",
+			spec: blueSpec,
+			triage: knownFailures(strings.Replace(knownBlue, "*main.testThing",
+				"*main.otherThing", 1)),
 			code: exitFindings,
-			want: []string{"stale: the known decode failure Color=blue no longer fails"},
+			want: []string{
+				"decode: *main.testThing Color=blue (at color): blue is not a valid Color",
+				"stale: the known decode failure Color=blue of *main.otherThing no longer fails",
+			},
+		},
+		{
+			name: "a known decode failure with another error",
+			spec: blueSpec,
+			triage: knownFailures(strings.Replace(knownBlue, "error: blue is not a valid Color",
+				"error: blue is not a known Color", 1)),
+			code: exitFindings,
+			want: []string{
+				"decode: *main.testThing Color=blue (at color): blue is not a valid Color",
+				"stale: the known decode failure Color=blue of *main.testThing no longer fails " +
+					`with an error containing "blue is not a known Color"`,
+			},
+		},
+		{
+			name: "a known decode failure without a variant did not run",
+			spec: blueSpec,
+			triage: knownFailures("{models: ['*main.testThing'], error: blue, " +
+				"note: A failure of the base fixture.}"),
+			code: exitDidNotRun,
+			want: []string{"known decode failure 1 () needs a variant, models, an error and " +
+				"a note"},
+		},
+		{
+			name:   "a known decode failure without a note did not run",
+			spec:   blueSpec,
+			triage: knownFailures(strings.Replace(knownBlue, ", note: Blue is new.", "", 1)),
+			code:   exitDidNotRun,
+			want: []string{"known decode failure 1 (Color=blue) needs a variant, models, an " +
+				"error and a note"},
+		},
+		{
+			name:   "a known decode failure with a blank note did not run",
+			spec:   blueSpec,
+			triage: knownFailures(strings.Replace(knownBlue, "note: Blue is new.", `note: " "`, 1)),
+			code:   exitDidNotRun,
+			want:   []string{"known decode failure 1 (Color=blue) needs a variant"},
+		},
+		{
+			name: "a known decode failure without models did not run",
+			spec: blueSpec,
+			triage: knownFailures(strings.Replace(knownBlue, "models: ['*main.testThing'], ",
+				"", 1)),
+			code: exitDidNotRun,
+			want: []string{"known decode failure 1 (Color=blue) needs a variant"},
+		},
+		{
+			name: "a known decode failure with a blank model did not run",
+			spec: blueSpec,
+			triage: knownFailures(strings.Replace(knownBlue, "'*main.testThing'",
+				"'*main.testThing', ''", 1)),
+			code: exitDidNotRun,
+			want: []string{"known decode failure 1 (Color=blue) needs a variant"},
+		},
+		{
+			name: "a known decode failure without an error did not run",
+			spec: blueSpec,
+			triage: knownFailures(strings.Replace(knownBlue, "error: blue is not a valid Color, ",
+				"", 1)),
+			code: exitDidNotRun,
+			want: []string{"known decode failure 1 (Color=blue) needs a variant"},
+		},
+		{
+			name:   "a known decode failure listed twice did not run",
+			spec:   blueSpec,
+			triage: knownFailures(knownBlue, knownBlue),
+			code:   exitDidNotRun,
+			want: []string{"the known decode failure Color=blue of *main.testThing is " +
+				"listed twice"},
+		},
+		{
+			name: "a model listed twice in a known decode failure did not run",
+			spec: blueSpec,
+			triage: knownFailures(strings.Replace(knownBlue, "'*main.testThing'",
+				"'*main.testThing', '*main.testThing'", 1)),
+			code: exitDidNotRun,
+			want: []string{"the known decode failure Color=blue of *main.testThing is " +
+				"listed twice"},
 		},
 		{
 			name: "the problems of the walk are findings",

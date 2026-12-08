@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -66,9 +67,11 @@ type decodeCheck struct {
 }
 
 // checkDecoding decodes fixtures of every response model of the covered
-// operations, and returns the failures, with the known ones marked allowed. A
-// failure that is not known, and a known failure that no longer fails, are
-// findings.
+// operations, and returns the failures, with the known ones marked allowed: those
+// of a variant and model a known failure lists, with an error that contains its
+// error text. A failure that is not known, and a known failure that no longer
+// fails so, are findings. parseTriage has checked that every known failure has a
+// variant, models and an error.
 func checkDecoding(s *spec, covered []string, models map[string]reflect.Type,
 	known []knownFailure,
 ) decodeCheck {
@@ -97,16 +100,13 @@ func checkDecoding(s *spec, covered []string, models map[string]reflect.Type,
 		unit.operations = append(unit.operations, id)
 	}
 
-	allowed := map[string]string{}
+	allowed := map[knownKey]knownFailure{}
 	for _, entry := range known {
-		if entry.Variant == "" || entry.Note == "" {
-			check.findings = append(check.findings, "a known decode failure needs a variant and "+
-				"a note")
-			continue
+		for _, model := range entry.Models {
+			allowed[knownKey{variant: entry.Variant, model: model}] = entry
 		}
-		allowed[entry.Variant] = entry.Note
 	}
-	failing := map[string]bool{}
+	matched := map[knownKey]bool{}
 	for _, unit := range check.units {
 		results := checkUnit(s.schemas, unit)
 		check.fixtures += len(results)
@@ -114,8 +114,13 @@ func checkDecoding(s *spec, covered []string, models map[string]reflect.Type,
 			if result.err == nil {
 				continue
 			}
-			failure := decodeFailure{unit: unit, result: result, allowed: allowed[result.label]}
-			failing[result.label] = true
+			failure := decodeFailure{unit: unit, result: result}
+			key := knownKey{variant: result.label, model: unit.model}
+			if entry, listed := allowed[key]; listed &&
+				strings.Contains(result.err.Error(), entry.Error) {
+				failure.allowed = entry.Note
+				matched[key] = true
+			}
 			check.failures = append(check.failures, failure)
 			if failure.allowed == "" {
 				check.findings = append(check.findings, fmt.Sprintf("decode: %s %s: %v",
@@ -123,13 +128,22 @@ func checkDecoding(s *spec, covered []string, models map[string]reflect.Type,
 			}
 		}
 	}
-	for _, label := range slices.Sorted(maps.Keys(allowed)) {
-		if !failing[label] {
+	keys := slices.SortedFunc(maps.Keys(allowed), func(a, b knownKey) int {
+		return cmp.Or(strings.Compare(a.variant, b.variant), strings.Compare(a.model, b.model))
+	})
+	for _, key := range keys {
+		if !matched[key] {
 			check.findings = append(check.findings, fmt.Sprintf("stale: the known decode failure "+
-				"%s no longer fails; remove it from operations.yaml", label))
+				"%s of %s no longer fails with an error containing %q; fix or remove it in "+
+				"operations.yaml", key.variant, key.model, allowed[key].Error))
 		}
 	}
 	return check
+}
+
+// knownKey is a variant of a model that a known decode failure lists.
+type knownKey struct {
+	variant, model string
 }
 
 func variantName(result variantResult) string {

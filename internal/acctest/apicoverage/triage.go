@@ -78,15 +78,20 @@ type triageEntry struct {
 	Note string `yaml:"note"`
 }
 
-// knownFailure allows the decode failures of one fixture variant, named by the
-// label the report gives it, such as AttributeType=object.
+// knownFailure allows the decode failure of one fixture variant, named by the
+// label the report gives it, such as AttributeType=object, in each of the models
+// it lists, named as the report names them, such as *models.ResourceRead, when the
+// error contains the error text.
 type knownFailure struct {
-	Variant string `yaml:"variant"`
-	Note    string `yaml:"note"`
+	Variant string   `yaml:"variant"`
+	Models  []string `yaml:"models"`
+	Error   string   `yaml:"error"`
+	Note    string   `yaml:"note"`
 }
 
-// parseTriage parses the triage file. Unknown keys, a key given twice and a file
-// with no operations are errors.
+// parseTriage parses the triage file. Unknown keys, a key given twice, a file
+// with no operations and a known decode failure that validateKnownFailures
+// rejects are errors.
 func parseTriage(data []byte) (triageFile, error) {
 	decoder := yaml.NewDecoder(bytes.NewReader(data))
 	decoder.KnownFields(true)
@@ -100,7 +105,40 @@ func parseTriage(data []byte) (triageFile, error) {
 	if len(file.Operations) == 0 {
 		return file, errors.New("the triage file has no operations")
 	}
-	return file, nil
+	return file, validateKnownFailures(file.KnownDecodeFailures)
+}
+
+// validateKnownFailures returns an error unless every known decode failure has a
+// variant, models, an error and a note, none of them blank, and no variant of a
+// model is listed twice. Without its variant, an entry would name the base
+// fixture's failures; without its model or error, it would allow failures it
+// was not written for.
+func validateKnownFailures(known []knownFailure) error {
+	listed := map[[2]string]bool{}
+	for i, entry := range known {
+		complete := !blank(entry.Variant) && len(entry.Models) > 0 && !blank(entry.Error) &&
+			!blank(entry.Note)
+		for _, model := range entry.Models {
+			complete = complete && !blank(model)
+		}
+		if !complete {
+			return fmt.Errorf("known decode failure %d (%s) needs a variant, models, an error "+
+				"and a note", i+1, entry.Variant)
+		}
+		for _, model := range entry.Models {
+			key := [2]string{entry.Variant, model}
+			if listed[key] {
+				return fmt.Errorf("the known decode failure %s of %s is listed twice",
+					entry.Variant, model)
+			}
+			listed[key] = true
+		}
+	}
+	return nil
+}
+
+func blank(text string) bool {
+	return strings.TrimSpace(text) == ""
 }
 
 // validate returns the problems of one entry that do not depend on the provider
@@ -150,7 +188,7 @@ func (e triageEntry) validate() []string {
 
 // hasNote reports whether the entry has a note that is not blank.
 func (e triageEntry) hasNote() bool {
-	return strings.TrimSpace(e.Note) != ""
+	return !blank(e.Note)
 }
 
 // splitSurface splits a surface into the Terraform type it names, "data.permitio_x"

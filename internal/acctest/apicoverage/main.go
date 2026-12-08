@@ -52,9 +52,11 @@
 //	   or a known one no longer fails, or the live spec drifted
 //	2  the check did not run: the spec is unreadable, truncated, not the one the
 //	   lock file pins or not in the vendored form, the triage file cannot be
-//	   read, the packages do not load, or a sentinel fails (fewer than 250
-//	   operations or 40 tags in the spec, 50 SDK call sites, 150 generated client
-//	   operations, 14 resources or 5 data sources)
+//	   read or lists a known decode failure without its variant, models, error
+//	   or note, or a variant of a model twice, the packages do not load, or a
+//	   sentinel fails (fewer than 250 operations or 40 tags in the spec, 50 SDK
+//	   call sites, 150 generated client operations, 14 resources or 5 data
+//	   sources)
 //
 // Run it from the root of the checkout it was built from: it reads the call sites
 // and the SDK's source there, and the provider's surfaces and the SDK's models
