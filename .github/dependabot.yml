@@ -36,13 +36,6 @@ updates:
         update-types:
           - "minor"
           - "patch"
-    ignore:
-      # Held until HashiCorp confirms remediation of HCSEC-2026-64 (see gomod above); then
-      # remove it. The SHA pin keeps setup-terraform at v4.0.1, released before the incident;
-      # Dependabot would move the pin to the next release, which leaked CI credentials could
-      # have tagged. Security-fix pull requests are held too, so a Dependabot or zizmor alert
-      # on a hashicorp action needs a manual bump to a release HashiCorp has announced.
-      - dependency-name: "hashicorp/*"
   # The hook revs in .pre-commit-config.yaml, pinned by commit SHA with the release in a
   # `# frozen:` comment; Dependabot updates both.
   - package-ecosystem: "pre-commit"
