@@ -234,10 +234,10 @@ jobs:
           unzip -q cli.zip -d cli
       # checkgotest exits 1 when a test fails or skips, and 2 when no test runs or a
       # required test never runs: the tenant test against the mock, the upgrade test
-      # from v0.0.25, the consumer fixtures test, or the test that validates every
+      # from v0.0.27, the consumer fixtures test, or the test that validates every
       # example, which a rename would otherwise drop without notice. The upgrade test
-      # downloads v0.0.25 for the runner's platform from the Terraform registry;
-      # v0.0.25 was published for every leg's platform, so the test is required on
+      # downloads v0.0.27 for the runner's platform from the Terraform registry;
+      # v0.0.27 was published for every leg's platform, so the test is required on
       # every leg. checkgotest is built first because go run turns every non-zero
       # exit into 1. OpenTofu reads a provider source without a hostname as
       # registry.opentofu.org, so its legs attach this build there. The skip pattern
@@ -253,7 +253,7 @@ jobs:
             TestTenantCreateUpdateDestroy
           REQUIRED_UPGRADE_TEST: >-
             github.com/permitio/terraform-provider-permit-io/internal/provider
-            TestUpgradeFromV0025
+            TestUpgradeFromV0027
           REQUIRED_CONSUMER_TEST: >-
             github.com/permitio/terraform-provider-permit-io
             TestConsumerFixtures

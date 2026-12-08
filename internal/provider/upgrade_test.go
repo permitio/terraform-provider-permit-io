@@ -29,9 +29,10 @@ import (
 	"github.com/permitio/terraform-provider-permit-io/internal/provider"
 )
 
-// The release an upgrade starts from, and where Terraform installs it from.
+// The release an upgrade starts from, the newest 0.0.x release, and where Terraform
+// installs it from.
 const (
-	upgradeFromVersion    = "0.0.25"
+	upgradeFromVersion    = "0.0.27"
 	upgradeRegistryHost   = "registry.terraform.io"
 	upgradeNamespace      = "permitio"
 	upgradeProviderType   = "permit-io"
@@ -40,13 +41,14 @@ const (
 		upgradeProviderType
 )
 
-// upgradeSumsPath is the SHA256SUMS file of the v0.0.25 release, byte for byte as
-// published, so the release's detached signature still verifies against it. The
-// test trusts only the checksums in this file, not the registry or the download.
+// upgradeSumsPath is the SHA256SUMS file of the v0.0.27 release, byte for byte as
+// published, so the release's detached signature, by the key SECURITY.md lists,
+// still verifies against it. The test trusts only the checksums in this file, not
+// the registry or the download.
 const upgradeSumsPath = "testdata/upgrade/terraform-provider-permit-io_" +
 	upgradeFromVersion + "_SHA256SUMS"
 
-// upgradeExpectation is what this build must plan for one object that v0.0.25
+// upgradeExpectation is what this build must plan for one object that v0.0.27
 // created from upgradeConfig.
 type upgradeExpectation struct {
 	// action is the planned action.
@@ -59,7 +61,7 @@ type upgradeExpectation struct {
 	// why is the documented reason for a planned change or an exclusion, with its
 	// ticket. It is empty for a no-op.
 	why string
-	// excluded marks an object left out of upgradeConfig because v0.0.25 cannot
+	// excluded marks an object left out of upgradeConfig because v0.0.27 cannot
 	// manage it against the mock; why names the bug.
 	excluded bool
 }
@@ -69,9 +71,9 @@ var noChange = upgradeExpectation{action: plancheck.ResourceActionNoop}
 
 // upgradeExpectations has an entry for every object in upgradeConfig, by address,
 // and at least one for every resource type of the provider. A change that makes an
-// upgrade from v0.0.25 plan something for an object replaces its noChange with the
+// upgrade from v0.0.27 plan something for an object replaces its noChange with the
 // action, the changed attributes and the reason, as the upgrade guide documents
-// them. An object v0.0.25 cannot manage against the mock is excluded with the bug
+// them. An object v0.0.27 cannot manage against the mock is excluded with the bug
 // in why, never skipped.
 var upgradeExpectations = map[string]upgradeExpectation{
 	"permitio_condition_set_rule.reviewers_read_drafts":           noChange,
@@ -102,22 +104,22 @@ var upgradeExpectations = map[string]upgradeExpectation{
 	"permitio_user_set.staff":                                     noChange,
 }
 
-// TestUpgradeFromV0025 applies upgradeConfig with the published v0.0.25 against the
+// TestUpgradeFromV0027 applies upgradeConfig with the published v0.0.27 against the
 // mock Permit API, then plans the same configuration with this build, which must
 // plan what upgradeExpectations says for each object: nothing, until a change is
 // documented. It then applies with this build, which must leave nothing to plan,
-// and destroys with it. v0.0.25 comes from the Terraform registry and must match
+// and destroys with it. v0.0.27 comes from the Terraform registry and must match
 // the checksum in upgradeSumsPath; when it cannot be fetched or does not match, the
 // test fails.
-func TestUpgradeFromV0025(t *testing.T) {
+func TestUpgradeFromV0027(t *testing.T) {
 	checkUpgradeExpectations(t)
 	t.Setenv("TF_CLI_CONFIG_FILE", upgradeMirrorConfig(t))
-	// This build must serve the address v0.0.25 wrote into the state, so the
+	// This build must serve the address v0.0.27 wrote into the state, so the
 	// testing framework reattaches it as registry.terraform.io/permitio/permit-io,
 	// also in the OpenTofu lanes, which set registry.opentofu.org for other tests.
-	// Step 2 also excludes v0.0.25 by its version constraint, which Terraform
+	// Step 2 also excludes v0.0.27 by its version constraint, which Terraform
 	// ignores for a reattached provider: if this build is not reattached at that
-	// address, terraform init fails instead of installing v0.0.25 from the mirror
+	// address, terraform init fails instead of installing v0.0.27 from the mirror
 	// and comparing the release with itself.
 	t.Setenv("TF_ACC_PROVIDER_HOST", upgradeRegistryHost)
 	t.Setenv("TF_ACC_PROVIDER_NAMESPACE", upgradeNamespace)
@@ -201,8 +203,8 @@ func checkUpgradeExpectations(t *testing.T) {
 
 // upgradeConfig returns objects of every resource type, with the provider source
 // and the version constraint. The first object of a type sets its optional
-// attributes, so the state v0.0.25 writes holds them; a second object of some types
-// leaves them out or takes another branch, so the state holds what v0.0.25 stores
+// attributes, so the state v0.0.27 writes holds them; a second object of some types
+// leaves them out or takes another branch, so the state holds what v0.0.27 stores
 // for an unset attribute. The two user role assignments use different users and
 // roles, so the result does not depend on how role_assignment Read treats
 // instance-level rows.
@@ -692,7 +694,7 @@ func render(value, sensitive any) string {
 	return string(encoded)
 }
 
-// upgradeMirrorConfig downloads this platform's build of v0.0.25 from the Terraform
+// upgradeMirrorConfig downloads this platform's build of v0.0.27 from the Terraform
 // registry into a filesystem mirror, after checking it against upgradeSumsPath, and
 // returns a Terraform CLI configuration that installs the provider only from that
 // mirror. It fails the test when the build cannot be fetched or does not match.
@@ -737,7 +739,7 @@ type upgradeArchive struct {
 	data []byte
 }
 
-// fetchUpgradeArchive asks the registry where the v0.0.25 zip for the platform is,
+// fetchUpgradeArchive asks the registry where the v0.0.27 zip for the platform is,
 // downloads it, and returns it only if its SHA-256 is the one in upgradeSumsPath.
 func fetchUpgradeArchive(ctx context.Context, platform string) (upgradeArchive, error) {
 	name := "terraform-provider-" + upgradeProviderType + "_" + upgradeFromVersion + "_" +
