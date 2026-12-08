@@ -38,7 +38,12 @@ updates:
       # --provider-name terraform-provider-permit-io (as main.go passes), generation
       # fails, and with "permitio" every page loses its permitio_ prefix, which would
       # change the registry doc URLs. Revisit together with a decision on those URLs.
-      # It stays when the hashicorp hold above is removed.
+      # It stays when the hashicorp hold above is removed, and like that hold it holds
+      # security-fix pull requests too: Dependabot opens none for an advisory fixed only in
+      # 0.17 or later. vulnscan still reports such an advisory: bump tfplugindocs by hand
+      # (`go get github.com/hashicorp/terraform-plugin-docs@<version>`) and settle the page
+      # names, or accept the finding in .github/vulnscan-accept.txt with the reason:
+      # tfplugindocs only generates the docs and is not built into the provider.
       - dependency-name: "github.com/hashicorp/terraform-plugin-docs"
         versions:
           - ">= 0.17.0"
