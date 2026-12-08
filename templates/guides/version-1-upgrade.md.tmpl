@@ -25,7 +25,7 @@ Each entry has an ID, such as `S4`, that stays the same across versions of this 
 
 ## Upgrade steps
 
-1. Check the compatibility entries: Terraform 1.5.7 or later, or OpenTofu 1.11 or later ([C1](#c1-terraform-157-or-later), [C2](#c2-opentofu-111-or-later)), and macOS 12 or later on a Mac ([C3](#c3-macos-12-or-later-and-the-published-platforms)).
+1. Check the compatibility entries: Terraform 1.5.7 through 1.17, or OpenTofu 1.11 through 1.13 ([C1](#c1-terraform-157-through-117), [C2](#c2-opentofu-111-through-113)), and macOS 12 or later on a Mac ([C3](#c3-macos-12-or-later-and-the-published-platforms)).
 2. Change the version constraint to `~> 1.0` ([P1](#p1-the-version-constraint-selects-10)) and run `terraform init -upgrade`.
 3. Fix everything that fails the plan in 1.0. These entries have the plan impact **Plan error**:
    - `resource` on `permitio_user_set` ([S4](#s4-permitio_user_setresource-is-removed)) and any `updated_at` ([S5](#s5-updated_at-is-read-only)): remove them.
@@ -44,8 +44,8 @@ Each entry has an ID, such as `S4`, that stays the same across versions of this 
 | ID | Change | Plan impact |
 |----|--------|-------------|
 | [P1](#p1-the-version-constraint-selects-10) | The version constraint selects 1.0 | None |
-| [C1](#c1-terraform-157-or-later) | Terraform 1.5.7 or later | None |
-| [C2](#c2-opentofu-111-or-later) | OpenTofu 1.11 or later | None |
+| [C1](#c1-terraform-157-through-117) | Terraform 1.5.7 through 1.17 | None |
+| [C2](#c2-opentofu-111-through-113) | OpenTofu 1.11 through 1.13 | None |
 | [C3](#c3-macos-12-or-later-and-the-published-platforms) | macOS 12 or later; the published platforms | None |
 | [S1](#s1-changing-key-replaces-the-object) | Changing `key` replaces the object | Replacement, when a key changes |
 | [S2](#s2-changing-a-relations-name-or-description-replaces-it) | Changing a relation's `name` or `description` replaces it | Replacement, when they change |
@@ -127,13 +127,13 @@ terraform {
 
 ## C: Compatibility
 
-### C1. Terraform 1.5.7 or later
+### C1. Terraform 1.5.7 through 1.17
 
-**What changed.** 1.0 supports Terraform 1.5.7 or later. The README used to say Terraform 1.0 or later. The offline tests, against a mock of the Permit API, run on Terraform 1.5.7 and 1.17.
+**What changed.** 1.0 supports Terraform 1.5.7 through 1.17. The README used to say Terraform 1.0 or later. The offline tests, against a mock of the Permit API, run on Terraform 1.5.7 and 1.17.
 
-**Who is affected.** Anyone who runs Terraform older than 1.5.7 with this provider.
+**Who is affected.** Anyone who runs Terraform older than 1.5.7, or newer than 1.17, with this provider.
 
-**What to do.** Upgrade Terraform to 1.5.7 or later. Optionally, state the floor in the configuration so an older Terraform stops with a clear message:
+**What to do.** Use Terraform 1.5.7 through 1.17. Optionally, state the floor in the configuration so an older Terraform stops with a clear message:
 
 ```terraform
 terraform {
@@ -143,13 +143,13 @@ terraform {
 
 **Plan impact:** None.
 
-### C2. OpenTofu 1.11 or later
+### C2. OpenTofu 1.11 through 1.13
 
-**What changed.** 1.0 declares support for OpenTofu 1.11 or later. The offline tests run on OpenTofu 1.11, 1.12 and 1.13.
+**What changed.** 1.0 declares support for OpenTofu 1.11 through 1.13. The offline tests run on OpenTofu 1.11, 1.12 and 1.13.
 
 **Who is affected.** OpenTofu users. 0.0.x declared no OpenTofu support.
 
-**What to do.** Use OpenTofu 1.11 or later. The provider source stays `permitio/permit-io`.
+**What to do.** Use OpenTofu 1.11 through 1.13. The provider source stays `permitio/permit-io`.
 
 **Plan impact:** None.
 

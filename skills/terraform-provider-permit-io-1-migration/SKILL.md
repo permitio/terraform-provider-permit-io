@@ -47,9 +47,9 @@ Work in the root module directory, the one where the user runs `terraform plan`.
    first line names the CLI and its version. `terraform` can be OpenTofu under another
    name, so read the name, not the command.
 
-   **STOP if it is Terraform below 1.5.7 or OpenTofu below 1.11** ([C1, C2](references/changes.md#c1-terraform-157-or-later)).
-   Edit nothing. Explain that 1.0 supports Terraform 1.5.7 or later and OpenTofu 1.11 or
-   later, and offer the two ways forward: upgrade the CLI, or stay on 0.0.x
+   **STOP if it is Terraform below 1.5.7 or OpenTofu below 1.11** ([C1, C2](references/changes.md#c1-terraform-157-through-117)).
+   Edit nothing. Explain that 1.0 supports Terraform 1.5.7 through 1.17 and OpenTofu 1.11
+   through 1.13, and offer the two ways forward: upgrade the CLI, or stay on 0.0.x
    ([Staying on 0.0.x](#staying-on-00x)). Continue only when the version command shows a
    supported version; don't continue on an older one even if asked.
 
@@ -70,7 +70,7 @@ Work in the root module directory, the one where the user runs `terraform plan`.
 4. **Backend.** The scan's `summary.backends` lists each `backend "<type>"` and `cloud`
    block; none means a local `terraform.tfstate`. The plan in step 6 needs the backend's
    credentials. With `cloud`, or `backend "remote"` with remote execution, the plan runs in
-   the workspace on the workspace's Terraform version, which must be 1.5.7 or later too.
+   the workspace on the workspace's Terraform version, which must be 1.5.7 through 1.17 too.
 
 5. **Working tree.** Run `git status`. Recommend working on a branch so the user can review
    the diff.

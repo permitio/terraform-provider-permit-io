@@ -357,6 +357,51 @@ jobs:
             exit 1
           fi
           echo "The Terraform legs run ${versions//$'\n'/ and }."
+      # The provider supports the versions the offline job tests: Terraform from its
+      # lowest leg to the line of its highest (1.5.7 through 1.17), and OpenTofu from
+      # the line of its lowest leg to that of its highest (1.11 through 1.13). Each file
+      # in DECLARING must state both ranges in those words. Exits 1 when a file does
+      # not, and 2 when no legs of a CLI are read.
+      - name: Check that the docs declare the tested versions
+        shell: bash
+        env:
+          WORKFLOW: .github/workflows/test.yml
+          DECLARING: >-
+            README.md templates/index.md.tmpl templates/guides/version-1-upgrade.md.tmpl
+            skills/terraform-provider-permit-io-1-migration/SKILL.md
+            skills/terraform-provider-permit-io-1-migration/references/changes.md
+        run: |
+          versions() {
+            yq ".jobs.offline.strategy.matrix.include[] | select(.cli == \"$1\") | .version" \
+              "$WORKFLOW" | sort -uV
+          }
+          terraform=$(versions terraform)
+          tofu=$(versions tofu)
+          if [[ -z $terraform || -z $tofu ]]; then
+            echo "::error title=Declared versions::No Terraform or OpenTofu legs read from" \
+              "$WORKFLOW."
+            exit 2
+          fi
+          tf_low=$(head -n 1 <<<"$terraform")
+          tf_high=$(tail -n 1 <<<"$terraform")
+          tofu_low=$(head -n 1 <<<"$tofu")
+          tofu_high=$(tail -n 1 <<<"$tofu")
+          ranges=("$tf_low through ${tf_high%.*}" "${tofu_low%.*} through ${tofu_high%.*}")
+          missing=""
+          for file in $DECLARING; do
+            text=$(tr -s ' \n' ' ' <"$file")
+            for range in "${ranges[@]}"; do
+              if [[ $text != *"$range"* ]]; then
+                missing+="$file ($range), "
+              fi
+            done
+          done
+          if [[ -n $missing ]]; then
+            echo "::error title=Declared versions::These files must declare the tested" \
+              "versions: ${missing%, }."
+            exit 1
+          fi
+          echo "Every file declares Terraform ${ranges[0]} and OpenTofu ${ranges[1]}."
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
         id: go
         with:

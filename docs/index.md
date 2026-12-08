@@ -16,8 +16,8 @@ To upgrade from 0.0.x, follow the [version 1 upgrade guide](https://registry.ter
 
 The provider needs one of:
 
-- Terraform 1.5.7 or later. The offline tests, against a mock of the Permit API, run on 1.5.7 and 1.17.
-- OpenTofu 1.11 or later. The offline tests run on 1.11, 1.12 and 1.13.
+- Terraform 1.5.7 through 1.17. The offline tests, against a mock of the Permit API, run on 1.5.7 and 1.17.
+- OpenTofu 1.11 through 1.13. The offline tests run on 1.11, 1.12 and 1.13.
 
 Each release is published for 13 platforms: `darwin_amd64`, `darwin_arm64`, `freebsd_386`, `freebsd_amd64`, `freebsd_arm`, `freebsd_arm64`, `linux_386`, `linux_amd64`, `linux_arm`, `linux_arm64`, `windows_386`, `windows_amd64` and `windows_arm64`. The offline tests run on `linux_amd64` with each of those Terraform and OpenTofu versions, and on `darwin_arm64` and `windows_amd64` with Terraform 1.17; the other platforms are cross-compiled and not tested. On macOS the provider needs macOS 12 (Monterey) or later, because it is built with Go 1.26.
 

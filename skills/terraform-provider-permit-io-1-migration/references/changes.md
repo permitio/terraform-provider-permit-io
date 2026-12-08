@@ -40,9 +40,9 @@ command.
 
 ## C: Compatibility
 
-### C1. Terraform 1.5.7 or later
+### C1. Terraform 1.5.7 through 1.17
 
-[Guide: C1](https://registry.terraform.io/providers/permitio/permit-io/latest/docs/guides/version-1-upgrade#c1-terraform-157-or-later)
+[Guide: C1](https://registry.terraform.io/providers/permitio/permit-io/latest/docs/guides/version-1-upgrade#c1-terraform-157-through-117)
 
 - Detect: `terraform version` wherever the configuration runs (SKILL.md, step 1); a
   `required_version` that allows versions below 1.5.7; Terraform pins in
@@ -55,9 +55,9 @@ command.
   Where Terraform is below 1.5.7, stop (SKILL.md, step 1).
 - Scanner: NEEDS-REVIEW for each pin and `required_version` below 1.5.7.
 
-### C2. OpenTofu 1.11 or later
+### C2. OpenTofu 1.11 through 1.13
 
-[Guide: C2](https://registry.terraform.io/providers/permitio/permit-io/latest/docs/guides/version-1-upgrade#c2-opentofu-111-or-later)
+[Guide: C2](https://registry.terraform.io/providers/permitio/permit-io/latest/docs/guides/version-1-upgrade#c2-opentofu-111-through-113)
 
 - Detect: `tofu version` wherever the configuration runs; OpenTofu pins in
   `.opentofu-version`, `.tool-versions` (`opentofu`), CI workflows (`tofu_version:`) and
