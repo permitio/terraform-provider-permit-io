@@ -164,9 +164,11 @@ To compile the provider, run `go install`. This will build the provider and put 
 
 To generate or update documentation, run `go generate`.
 
-In order to run the full suite of Acceptance tests, run `make testacc`.
+To run the full test suite, acceptance tests included, set `PERMITIO_API_KEY` to the API key
+of a Permit.io environment kept for testing and run `make testacc`; the acceptance tests fail
+without it.
 
-_Note:_ Acceptance tests create real resources, and often cost money to run.
+_Note:_ Acceptance tests create and delete real objects in that Permit.io environment.
 
 ```shell
 make testacc
