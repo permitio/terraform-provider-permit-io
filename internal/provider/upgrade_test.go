@@ -49,7 +49,7 @@ const upgradeSumsPath = "testdata/upgrade/terraform-provider-permit-io_" +
 	upgradeFromVersion + "_SHA256SUMS"
 
 // upgradeExpectation is what this build must plan for one object that v0.0.27
-// created from upgradeConfig.
+// created.
 type upgradeExpectation struct {
 	// action is the planned action.
 	action plancheck.ResourceActionType
@@ -58,11 +58,11 @@ type upgradeExpectation struct {
 	// only unknown until apply, such as a timestamp during an update, is left out.
 	// It is empty for a no-op.
 	changed []string
-	// why is the documented reason for a planned change or an exclusion, with its
-	// ticket. It is empty for a no-op.
+	// why is the upgrade guide entry, such as S9, that documents a planned change,
+	// or the bug that excludes the object. It is empty for a no-op.
 	why string
-	// excluded marks an object left out of upgradeConfig because v0.0.27 cannot
-	// manage it against the mock; why names the bug.
+	// excluded marks an object left out of the configuration because v0.0.27
+	// cannot manage it against the mock; why names the bug.
 	excluded bool
 }
 
@@ -72,9 +72,9 @@ var noChange = upgradeExpectation{action: plancheck.ResourceActionNoop}
 // upgradeExpectations has an entry for every object in upgradeConfig, by address,
 // and at least one for every resource type of the provider. A change that makes an
 // upgrade from v0.0.27 plan something for an object replaces its noChange with the
-// action, the changed attributes and the reason, as the upgrade guide documents
-// them. An object v0.0.27 cannot manage against the mock is excluded with the bug
-// in why, never skipped.
+// action, the changed attributes and the upgrade guide entry that documents them.
+// An object v0.0.27 cannot manage against the mock is excluded with the bug in why,
+// never skipped.
 var upgradeExpectations = map[string]upgradeExpectation{
 	"permitio_condition_set_rule.reviewers_read_drafts":           noChange,
 	"permitio_group_resource_instance_role_assignment.developers": noChange,
@@ -104,26 +104,31 @@ var upgradeExpectations = map[string]upgradeExpectation{
 	"permitio_user_set.staff":                                     noChange,
 }
 
-// TestUpgradeFromV0027 applies upgradeConfig with the published v0.0.27 against the
-// mock Permit API, then plans the same configuration with this build, which must
-// plan what upgradeExpectations says for each object: nothing, until a change is
-// documented. It then applies with this build, which must leave nothing to plan,
-// and destroys with it. v0.0.27 comes from the Terraform registry and must match
-// the checksum in upgradeSumsPath; when it cannot be fetched or does not match, the
-// test fails.
+// TestUpgradeFromV0027 upgrades states that the published v0.0.27 wrote against the
+// mock Permit API to this build. Its subtests share one download of v0.0.27 from
+// the Terraform registry, which must match the checksum in upgradeSumsPath; when it
+// cannot be fetched or does not match, the test fails.
 func TestUpgradeFromV0027(t *testing.T) {
 	checkUpgradeExpectations(t)
 	t.Setenv("TF_CLI_CONFIG_FILE", upgradeMirrorConfig(t))
 	// This build must serve the address v0.0.27 wrote into the state, so the
 	// testing framework reattaches it as registry.terraform.io/permitio/permit-io,
 	// also in the OpenTofu lanes, which set registry.opentofu.org for other tests.
-	// Step 2 also excludes v0.0.27 by its version constraint, which Terraform
-	// ignores for a reattached provider: if this build is not reattached at that
-	// address, terraform init fails instead of installing v0.0.27 from the mirror
-	// and comparing the release with itself.
+	// The steps that run this build also exclude v0.0.27 by their version
+	// constraint, which Terraform ignores for a reattached provider: if this build
+	// is not reattached at that address, terraform init fails instead of installing
+	// v0.0.27 from the mirror and comparing the release with itself.
 	t.Setenv("TF_ACC_PROVIDER_HOST", upgradeRegistryHost)
 	t.Setenv("TF_ACC_PROVIDER_NAMESPACE", upgradeNamespace)
+	t.Run("same configuration", testUpgradeSameConfiguration)
+	t.Run("documented changes", testUpgradeDocumentedChanges)
+}
 
+// testUpgradeSameConfiguration applies upgradeConfig with v0.0.27, then plans the
+// same configuration with this build, which must plan what upgradeExpectations
+// says for each object: nothing, until a change is documented. It then applies with
+// this build, which must leave nothing to plan, and destroys with it.
+func testUpgradeSameConfiguration(t *testing.T) {
 	m := mockpermit.New(t, mockpermit.Resources, mockpermit.ResourceAttributes,
 		mockpermit.Roles, mockpermit.ResourceRoles, mockpermit.ResourceRelations,
 		mockpermit.ImplicitGrants, mockpermit.ConditionSets, mockpermit.ConditionSetRules,
@@ -137,31 +142,43 @@ func TestUpgradeFromV0027(t *testing.T) {
 		CheckDestroy: m.CheckStored("groups/developers", "users/alice", "users/bob"),
 		Steps: []resource.TestStep{
 			{
-				ExternalProviders: map[string]resource.ExternalProvider{
-					upgradeProviderLocal: {
-						Source:            upgradeProviderSource,
-						VersionConstraint: upgradeFromVersion,
-					},
-				},
-				Config: upgradeConfig(upgradeFromVersion),
+				ExternalProviders: upgradeFromProvider(),
+				Config:            upgradeConfig(upgradeFromVersion),
 			},
 			{
-				ProtoV6ProviderFactories: map[string]func() (tfprotov6.ProviderServer, error){
-					upgradeProviderType: providerserver.NewProtocol6WithError(
-						provider.New("test")()),
-				},
-				Config: upgradeConfig("!= " + upgradeFromVersion),
+				ProtoV6ProviderFactories: upgradeToProvider(),
+				Config:                   upgradeConfig("!= " + upgradeFromVersion),
 				ConfigPlanChecks: resource.ConfigPlanChecks{
-					PreApply: []plancheck.PlanCheck{expectUpgradePlan{}},
+					PreApply: []plancheck.PlanCheck{expectUpgradePlan{
+						table: "upgradeExpectations",
+						want:  upgradeExpectations,
+					}},
 				},
 			},
 		},
 	})
 }
 
+// upgradeFromProvider is v0.0.27, which the first step of an upgrade test runs.
+func upgradeFromProvider() map[string]resource.ExternalProvider {
+	return map[string]resource.ExternalProvider{
+		upgradeProviderLocal: {
+			Source:            upgradeProviderSource,
+			VersionConstraint: upgradeFromVersion,
+		},
+	}
+}
+
+// upgradeToProvider is this build, which the later steps of an upgrade test run.
+func upgradeToProvider() map[string]func() (tfprotov6.ProviderServer, error) {
+	return map[string]func() (tfprotov6.ProviderServer, error){
+		upgradeProviderType: providerserver.NewProtocol6WithError(provider.New("test")()),
+	}
+}
+
 // checkUpgradeExpectations fails the test unless upgradeExpectations names an
-// object of every resource type the provider serves and of no other type, and
-// every entry that is not a no-op says why.
+// object of every resource type the provider serves, and both expectation tables
+// pass checkExpectationTable.
 func checkUpgradeExpectations(t *testing.T) {
 	t.Helper()
 	snapshot, err := providerschema.Build(t.Context(), provider.New("test")())
@@ -171,24 +188,13 @@ func checkUpgradeExpectations(t *testing.T) {
 	if len(snapshot.Resources) == 0 {
 		t.Fatal("DID NOT RUN: the provider serves no resource types")
 	}
+	checkExpectationTable(t, snapshot.Resources, "upgradeExpectations", upgradeExpectations)
+	checkExpectationTable(t, snapshot.Resources, "upgradeChangeExpectations",
+		upgradeChangeExpectations)
 	covered := map[string]bool{}
-	for address, want := range upgradeExpectations {
+	for address := range upgradeExpectations {
 		resourceType, _, _ := strings.Cut(address, ".")
 		covered[resourceType] = true
-		if _, ok := snapshot.Resources[resourceType]; !ok {
-			t.Errorf("upgradeExpectations names %s, but the provider serves no %s",
-				address, resourceType)
-		}
-		noOp := want.action == plancheck.ResourceActionNoop && len(want.changed) == 0 &&
-			!want.excluded
-		if !noOp && want.why == "" {
-			t.Errorf("upgradeExpectations[%s] plans a change or excludes the object "+
-				"without saying why", address)
-		}
-		if !slices.IsSorted(want.changed) {
-			t.Errorf("upgradeExpectations[%s].changed is not sorted: %q", address,
-				want.changed)
-		}
 	}
 	for resourceType := range snapshot.Resources {
 		if !covered[resourceType] {
@@ -201,6 +207,46 @@ func checkUpgradeExpectations(t *testing.T) {
 	}
 }
 
+// checkExpectationTable fails the test for each entry of the table that names a
+// resource type the provider does not serve, plans a change or excludes the object
+// without saying why, or lists its changed attributes out of order.
+func checkExpectationTable(t *testing.T, resourceTypes map[string]providerschema.Schema,
+	table string, expectations map[string]upgradeExpectation,
+) {
+	t.Helper()
+	for address, want := range expectations {
+		resourceType, _, _ := strings.Cut(address, ".")
+		if _, ok := resourceTypes[resourceType]; !ok {
+			t.Errorf("%s names %s, but the provider serves no %s", table, address,
+				resourceType)
+		}
+		noOp := want.action == plancheck.ResourceActionNoop && len(want.changed) == 0 &&
+			!want.excluded
+		if !noOp && want.why == "" {
+			t.Errorf("%s[%s] plans a change or excludes the object without saying why",
+				table, address)
+		}
+		if !slices.IsSorted(want.changed) {
+			t.Errorf("%s[%s].changed is not sorted: %q", table, address, want.changed)
+		}
+	}
+}
+
+// upgradeTerraformBlock returns the terraform block of an upgrade test step, which
+// requires the provider from its registry source at the version constraint.
+func upgradeTerraformBlock(version string) string {
+	return fmt.Sprintf(`
+terraform {
+  required_providers {
+    %s = {
+      source  = %q
+      version = %q
+    }
+  }
+}
+`, upgradeProviderLocal, upgradeProviderSource, version)
+}
+
 // upgradeConfig returns objects of every resource type, with the provider source
 // and the version constraint. The first object of a type sets its optional
 // attributes, so the state v0.0.27 writes holds them; a second object of some types
@@ -209,16 +255,7 @@ func checkUpgradeExpectations(t *testing.T) {
 // roles, so the result does not depend on how role_assignment Read treats
 // instance-level rows.
 func upgradeConfig(version string) string {
-	constraint := fmt.Sprintf("\n      version = %q", version)
-	return fmt.Sprintf(`
-terraform {
-  required_providers {
-    %s = {
-      source  = %q%s
-    }
-  }
-}
-`, upgradeProviderLocal, upgradeProviderSource, constraint) + `
+	return upgradeTerraformBlock(version) + `
 resource "permitio_resource" "folder" {
   key         = "folder"
   name        = "Folder"
@@ -319,6 +356,7 @@ resource "permitio_user_set" "reviewers" {
   key         = "reviewers"
   name        = "Reviewers"
   description = "Users who review documents"
+  parent_id   = permitio_user_set.staff.id
   conditions = jsonencode({
     allOf = [{ allOf = [{ "subject.team" = { equals = "review" } }] }]
   })
@@ -337,6 +375,7 @@ resource "permitio_resource_set" "drafts" {
   name        = "Drafts"
   description = "Documents not yet published"
   resource    = permitio_resource.document.key
+  parent_id   = permitio_resource_set.all_documents.id
   conditions = jsonencode({
     allOf = [{ allOf = [{ "resource.status" = { equals = "draft" } }] }]
   })
@@ -496,28 +535,31 @@ func actionMatches(got, want plancheck.ResourceActionType) bool {
 	return got == want
 }
 
-// expectUpgradePlan fails unless the plan does what upgradeExpectations says for
-// every object, and has every object the table does not exclude. Its error lists
-// each changed attribute of an unexpected change, so a failure reads as a plan
-// diff.
-type expectUpgradePlan struct{}
+// expectUpgradePlan fails unless the plan does what its table says for every
+// object, and has every object the table does not exclude. Its error lists each
+// changed attribute of an unexpected change, so a failure reads as a plan diff.
+type expectUpgradePlan struct {
+	// table is the name of the variable that holds want, for the error messages.
+	table string
+	want  map[string]upgradeExpectation
+}
 
-func (expectUpgradePlan) CheckPlan(_ context.Context, req plancheck.CheckPlanRequest,
+func (e expectUpgradePlan) CheckPlan(_ context.Context, req plancheck.CheckPlanRequest,
 	resp *plancheck.CheckPlanResponse,
 ) {
 	var errs []error
 	planned := map[string]bool{}
 	for _, rc := range req.Plan.ResourceChanges {
 		planned[rc.Address] = true
-		want, ok := upgradeExpectations[rc.Address]
+		want, ok := e.want[rc.Address]
 		if !ok {
-			errs = append(errs, fmt.Errorf("%s is not in upgradeExpectations; add it with "+
-				"noChange or with its documented upgrade plan", rc.Address))
+			errs = append(errs, fmt.Errorf("%s is not in %s; add it with noChange or with "+
+				"its documented upgrade plan", rc.Address, e.table))
 			continue
 		}
 		if want.excluded {
-			errs = append(errs, fmt.Errorf("upgradeExpectations excludes %s (%s), but "+
-				"upgradeConfig has it", rc.Address, want.why))
+			errs = append(errs, fmt.Errorf("%s excludes %s (%s), but the configuration "+
+				"has it", e.table, rc.Address, want.why))
 			continue
 		}
 		change := plannedChange{
@@ -538,13 +580,13 @@ func (expectUpgradePlan) CheckPlan(_ context.Context, req plancheck.CheckPlanReq
 			expected += " (" + want.why + ")"
 		}
 		errs = append(errs, fmt.Errorf("%s: this build plans %s, changing %q; "+
-			"upgradeExpectations wants %s, changing %q\n%s",
-			rc.Address, got, changed, expected, want.changed, diff))
+			"%s wants %s, changing %q\n%s",
+			rc.Address, got, changed, e.table, expected, want.changed, diff))
 	}
-	for address, want := range upgradeExpectations {
+	for address, want := range e.want {
 		if !want.excluded && !planned[address] {
-			errs = append(errs, fmt.Errorf("upgradeConfig has no %s; add it, or exclude it "+
-				"in upgradeExpectations with the reason", address))
+			errs = append(errs, fmt.Errorf("the configuration has no %s; add it, or "+
+				"exclude it in %s with the reason", address, e.table))
 		}
 	}
 	resp.Error = errors.Join(errs...)
