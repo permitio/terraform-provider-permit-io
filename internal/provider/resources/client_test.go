@@ -79,3 +79,39 @@ func TestResourceCreateFailsWhenTheAnswerHasNoActions(t *testing.T) {
 		t.Errorf("ResourceCreate = %v, want an error that the answer has no actions", err)
 	}
 }
+
+// TestResourceUpdateFailsWhenTheAnswerHasNoActions answers the update of a resource
+// with a resource that has no actions, and checks that Update reports it, as Create
+// does, instead of keeping the planned actions, whose IDs can be unknown, in the
+// state.
+func TestResourceUpdateFailsWhenTheAnswerHasNoActions(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.Method + " " + r.URL.Path {
+		case "GET /v2/api-key/scope":
+			_, _ = io.WriteString(w,
+				`{"organization_id":"org","project_id":"proj","environment_id":"env"}`)
+		case "PATCH /v2/schema/proj/env/resources/document":
+			_, _ = io.WriteString(w, `{"key":"document","id":"res-1","name":"Document"}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	sdkConfig := config.NewConfigBuilder("test-key").WithApiUrl(server.URL).Build()
+	client := ResourceClient{client: permit.NewPermit(sdkConfig)}
+	plan := ResourceModel{
+		Key:  types.StringValue("document"),
+		Name: types.StringValue("Document"),
+		Actions: map[string]actionsModel{
+			"read":  {Id: types.StringValue("act-1"), Name: types.StringValue("Read")},
+			"write": {Id: types.StringUnknown(), Name: types.StringValue("Write")},
+		},
+	}
+
+	err := client.ResourceUpdate(t.Context(), &plan, nil)
+
+	if err == nil || !strings.Contains(err.Error(), `update of resource "document" with no actions`) {
+		t.Errorf("ResourceUpdate = %v, want an error that the answer has no actions", err)
+	}
+}

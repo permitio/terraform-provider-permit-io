@@ -123,14 +123,16 @@ func (r *ResourceClient) ResourceUpdate(ctx context.Context, resourcePlan *Resou
 	if err != nil {
 		return err
 	}
+	if resourceRead.Actions == nil {
+		return fmt.Errorf("the API answered the update of resource %q with no actions",
+			resourcePlan.Key.ValueString())
+	}
 
 	resourcePlan.Attributes = newAttributesModelsFromSDKWithPlan(resourceRead.Attributes, resourcePlan.Attributes)
 	resourcePlan.Name = types.StringValue(resourceRead.Name)
 	resourcePlan.Description = types.StringPointerValue(resourceRead.Description)
 	resourcePlan.Urn = types.StringPointerValue(resourceRead.Urn)
-	if resourceRead.Actions != nil {
-		resourcePlan.Actions = actionsFromSDK(*resourceRead.Actions)
-	}
+	resourcePlan.Actions = actionsFromSDK(*resourceRead.Actions)
 	resourcePlan.UpdatedAt = types.StringValue(resourceRead.UpdatedAt.String())
 	resourcePlan.CreatedAt = types.StringValue(resourceRead.CreatedAt.String())
 	resourcePlan.EnvironmentId = types.StringValue(resourceRead.EnvironmentId)
