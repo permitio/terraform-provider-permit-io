@@ -127,33 +127,55 @@ func TestConfigureResolvesScopeOnce(t *testing.T) {
 func scopeServer(t *testing.T, replies ...func(w http.ResponseWriter)) *atomic.Int32 {
 	t.Helper()
 	var count atomic.Int32
-	server := httptest.NewServer(scopeHandler(t, &count, replies))
-	t.Cleanup(server.Close)
-	t.Setenv("PERMITIO_API_URL", server.URL)
-	t.Setenv("PERMITIO_API_KEY", "fake-key")
+	startScopeServer(t, httptest.NewServer(scopeHandler(t, &count,
+		func(w http.ResponseWriter, n int) {
+			if n <= len(replies) {
+				replies[n-1](w)
+				return
+			}
+			writeScope(w)
+		})))
 	return &count
 }
 
-// tlsScopeServer is scopeServer over https. Until the test ends, it replaces
-// http.DefaultTransport, which the provider's requests go through, with a transport
-// that trusts the server's certificate.
+// failingScopeServer is scopeServer that answers every scope request with reply,
+// however many times the provider retries it.
+func failingScopeServer(t *testing.T, reply func(w http.ResponseWriter)) *atomic.Int32 {
+	t.Helper()
+	var count atomic.Int32
+	startScopeServer(t, httptest.NewServer(scopeHandler(t, &count,
+		func(w http.ResponseWriter, _ int) { reply(w) })))
+	return &count
+}
+
+// tlsScopeServer is scopeServer without replies, over https. Until the test ends,
+// it replaces http.DefaultTransport, which the provider's requests go through,
+// with a transport that trusts the server's certificate.
 func tlsScopeServer(t *testing.T) *atomic.Int32 {
 	t.Helper()
 	var count atomic.Int32
-	server := httptest.NewTLSServer(scopeHandler(t, &count, nil))
-	t.Cleanup(server.Close)
+	server := httptest.NewTLSServer(scopeHandler(t, &count,
+		func(w http.ResponseWriter, _ int) { writeScope(w) }))
+	startScopeServer(t, server)
 	defaultTransport := http.DefaultTransport
 	http.DefaultTransport = server.Client().Transport
 	t.Cleanup(func() { http.DefaultTransport = defaultTransport })
-	t.Setenv("PERMITIO_API_URL", server.URL)
-	t.Setenv("PERMITIO_API_KEY", "fake-key")
 	return &count
 }
 
-// scopeHandler serves the API key scope as scopeServer describes, counting the
-// requests in count.
+// startScopeServer points the provider at server, with a fake API key, and closes
+// server when the test ends.
+func startScopeServer(t *testing.T, server *httptest.Server) {
+	t.Helper()
+	t.Cleanup(server.Close)
+	t.Setenv("PERMITIO_API_URL", server.URL)
+	t.Setenv("PERMITIO_API_KEY", "fake-key")
+}
+
+// scopeHandler serves only the API key scope: it answers the nth scope request,
+// counted in count, with answer, and fails the test on any other request.
 func scopeHandler(
-	t *testing.T, count *atomic.Int32, replies []func(w http.ResponseWriter),
+	t *testing.T, count *atomic.Int32, answer func(w http.ResponseWriter, n int),
 ) http.Handler {
 	t.Helper()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -162,14 +184,14 @@ func scopeHandler(
 			w.WriteHeader(http.StatusNotFound)
 			return
 		}
-		n := int(count.Add(1))
 		w.Header().Set("Content-Type", "application/json")
-		if n <= len(replies) {
-			replies[n-1](w)
-			return
-		}
-		_, _ = io.WriteString(w, fakeScopeJSON)
+		answer(w, int(count.Add(1)))
 	})
+}
+
+// writeScope answers with the API key scope of an environment-level key.
+func writeScope(w http.ResponseWriter) {
+	_, _ = io.WriteString(w, fakeScopeJSON)
 }
 
 // configureError runs Configure, checks that it failed without handing resources a
@@ -215,8 +237,12 @@ func TestConfigureFailsWithScopeError(t *testing.T) {
 	largePage := "<html><body>" + strings.Repeat("<p>Bad gateway</p>", 200) + endOfPage +
 		"</body></html>"
 	tests := []struct {
-		name    string
-		reply   func(w http.ResponseWriter)
+		name  string
+		reply func(w http.ResponseWriter)
+		// retried is true for an answer that the provider sends the request again
+		// for while the timeout leaves time, so that the number of requests depends
+		// on the timeout and the retry delays.
+		retried bool
 		want    []string
 		notWant []string
 	}{
@@ -240,11 +266,31 @@ func TestConfigureFailsWithScopeError(t *testing.T) {
 				"rejected the API key"},
 		},
 		{
+			name: "error with an empty body",
+			reply: func(w http.ResponseWriter) {
+				w.WriteHeader(http.StatusUnauthorized)
+			},
+			want: []string{apiKeyScopePath, "401 Unauthorized", "(empty response body)",
+				"rejected the API key"},
+		},
+		{
+			name: "rate-limited API",
+			reply: func(w http.ResponseWriter) {
+				w.WriteHeader(http.StatusTooManyRequests)
+				_, _ = io.WriteString(w, `{"message":"Too many requests"}`)
+			},
+			retried: true,
+			want: []string{apiKeyScopePath, "429 Too Many Requests", "Too many requests",
+				"busy or unavailable", "PERMITIO_TIMEOUT"},
+			notWant: []string{"rejected the API key"},
+		},
+		{
 			name: "unavailable API",
 			reply: func(w http.ResponseWriter) {
 				w.WriteHeader(http.StatusServiceUnavailable)
 				_, _ = io.WriteString(w, "down for maintenance")
 			},
+			retried: true,
 			want: []string{apiKeyScopePath, "503 Service Unavailable",
 				"down for maintenance", "busy or unavailable", "PERMITIO_TIMEOUT"},
 			notWant: []string{"rejected the API key"},
@@ -256,6 +302,7 @@ func TestConfigureFailsWithScopeError(t *testing.T) {
 				w.WriteHeader(http.StatusBadGateway)
 				_, _ = io.WriteString(w, largePage)
 			},
+			retried: true,
 			want: []string{apiKeyScopePath, "502 Bad Gateway", "<p>Bad gateway</p>",
 				"... (truncated)"},
 			notWant: []string{endOfPage},
@@ -269,7 +316,7 @@ func TestConfigureFailsWithScopeError(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			count := scopeServer(t, tt.reply)
+			count := failingScopeServer(t, tt.reply)
 			t.Setenv("PERMITIO_TIMEOUT", "1")
 
 			detail := configureError(t, tt.want...)
@@ -279,8 +326,9 @@ func TestConfigureFailsWithScopeError(t *testing.T) {
 					t.Errorf("error detail = %q, want no %q", detail, notWant)
 				}
 			}
-			if got := count.Load(); got != 1 {
-				t.Errorf("scope requests = %d, want 1 (the answer is not retried)", got)
+			if got := count.Load(); !tt.retried && got != 1 {
+				t.Errorf("scope requests = %d, want 1: the provider does not retry this "+
+					"answer", got)
 			}
 		})
 	}
