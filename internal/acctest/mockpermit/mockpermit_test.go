@@ -398,14 +398,14 @@ func TestTenantState(t *testing.T) {
 		}
 	}
 	created := map[string]any{
-		"id": "00000000-0000-4000-8000-000000000001", "key": "acme", "name": "Acme",
+		"id": ObjectID(1), "key": "acme", "name": "Acme",
 		"description": "d", "organization_id": OrganizationID, "project_id": ProjectID,
 		"environment_id": EnvironmentID, "created_at": timestamp, "last_action_at": timestamp,
 		"attributes": map[string]any{},
 	}
 
 	other := map[string]any{
-		"id": "00000000-0000-4000-8000-000000000002", "key": "beta", "name": "Beta",
+		"id": ObjectID(2), "key": "beta", "name": "Beta",
 	}
 
 	check(http.MethodPost, tenantsPath, `{"key":"acme","name":"Acme","description":"d"}`,

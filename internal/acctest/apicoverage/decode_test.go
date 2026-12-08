@@ -119,7 +119,7 @@ func TestFixtures(t *testing.T) {
 	}
 	want := map[string]any{
 		"key":        "x",
-		"tags":       []any{"00000000-0000-4000-8000-000000000000"},
+		"tags":       []any{"00000000000040008000000000000000"},
 		"labels":     map[string]any{mapKey: 1},
 		"settings":   map[string]any{mapKey: "x"},
 		"kind":       map[string]any{"mode": "a", unknownField: "x"},

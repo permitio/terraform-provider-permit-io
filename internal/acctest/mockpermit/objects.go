@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -22,6 +23,18 @@ func (s *Server) newObject() map[string]any {
 	}
 }
 
+// idForm matches a value that has the form of a Permit ID: a UUID with or without
+// its dashes, in any case.
+var idForm = regexp.MustCompile(`^(?:[0-9a-fA-F]{32}|` +
+	`[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$`)
+
+// sameID reports whether value names id, an ID in the form the fake sends it (see
+// ObjectID). The API takes an ID with or without the dashes of a UUID, in any case,
+// in a path, a query or a body, so value may have either form.
+func sameID(id any, value string) bool {
+	return idForm.MatchString(value) && id == strings.ToLower(strings.ReplaceAll(value, "-", ""))
+}
+
 // find returns the object in a collection whose key or ID is keyOrID, since the
 // API takes either in a path. The caller holds s.mu.
 func (s *Server) find(collection, keyOrID string) (map[string]any, bool) {
@@ -30,7 +43,7 @@ func (s *Server) find(collection, keyOrID string) (map[string]any, bool) {
 		return object, true
 	}
 	for _, object := range objects {
-		if object["id"] == keyOrID {
+		if sameID(object["id"], keyOrID) {
 			return object, true
 		}
 	}
@@ -49,7 +62,7 @@ func (s *Server) findKey(w http.ResponseWriter, r *http.Request, collection, key
 		return object, true
 	}
 	for _, object := range objects {
-		if object["id"] == key {
+		if sameID(object["id"], key) {
 			s.refuseUnconfirmed(w, r, "the body names the "+what+" "+key+" by ID")
 			return nil, false
 		}
@@ -74,7 +87,7 @@ func (s *Server) findChild(collection, parentKey, keyOrID string) (string, map[s
 		return childKey(parentKey, keyOrID), object, true
 	}
 	for storedKey, object := range objects {
-		if strings.HasPrefix(storedKey, childKey(parentKey, "")) && object["id"] == keyOrID {
+		if strings.HasPrefix(storedKey, childKey(parentKey, "")) && sameID(object["id"], keyOrID) {
 			return storedKey, object, true
 		}
 	}

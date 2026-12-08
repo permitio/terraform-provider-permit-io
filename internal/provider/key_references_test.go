@@ -294,7 +294,7 @@ resource "permitio_relation" "parent" {
 }
 `,
 				ExpectError: regexp.MustCompile(`Expected a key, got an ID[\s\S]*` +
-					`subject_resource\s+is\s+"[0-9a-f-]{36}"`),
+					`subject_resource\s+is\s+"[0-9a-f]{32}"`),
 			},
 		},
 	})

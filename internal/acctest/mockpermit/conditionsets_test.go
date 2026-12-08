@@ -63,6 +63,9 @@ func TestUserSetState(t *testing.T) {
 	wantFields(t, updated, wantUpdated)
 	wantFields(t, send(t, m, http.MethodGet, conditionSetsPath+"/admins", "", http.StatusOK),
 		wantUpdated)
+	wantFields(t, send(t, m, http.MethodPatch, conditionSetsPath+"/admins",
+		`{"parent_id": "`+strings.ToUpper(dashedID(ObjectID(1)))+`"}`, http.StatusOK),
+		`{"parent_id": "`+ObjectID(1)+`"}`)
 	send(t, m, http.MethodPatch, conditionSetsPath+"/admins", `{"name": "Staff"}`,
 		http.StatusConflict)
 	wantFields(t, send(t, m, http.MethodPatch, conditionSetsPath+"/"+ObjectID(1),

@@ -22,7 +22,7 @@ const (
 // attributes. It exists in every environment, so the fake serves it as the parent
 // of attributes without storing it.
 const (
-	UserResourceID  = "00000000-0000-4000-9000-000000000001"
+	UserResourceID  = "00000000000040009000000000000001"
 	userResourceKey = "__user"
 )
 
@@ -318,7 +318,7 @@ func (s *Server) pathResource(w http.ResponseWriter, r *http.Request) (map[strin
 // parentResource returns the resource with this key or ID, or writes a 404 and
 // returns false. It knows the built-in __user resource. The caller holds s.mu.
 func (s *Server) parentResource(w http.ResponseWriter, keyOrID string) (map[string]any, bool) {
-	if keyOrID == userResourceKey || keyOrID == UserResourceID {
+	if keyOrID == userResourceKey || sameID(UserResourceID, keyOrID) {
 		return map[string]any{"key": userResourceKey, "id": UserResourceID}, true
 	}
 	resource, ok := s.find(resourceCollection, keyOrID)

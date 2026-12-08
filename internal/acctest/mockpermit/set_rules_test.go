@@ -96,6 +96,10 @@ func TestSetRuleState(t *testing.T) {
 			want: []any{rule},
 		},
 		{name: "action ID", query: []string{"permission", ObjectID(3)}, want: []any{writeRule}},
+		{
+			name:  "action ID with dashes",
+			query: []string{"permission", dashedID(ObjectID(3))}, want: []any{writeRule},
+		},
 		{name: "resource:action", query: []string{"permission", "document:read"}, want: []any{}},
 		{name: "another user set", query: []string{"user_set", "admins"}, want: []any{}},
 		{name: "another resource set", query: []string{"resource_set", "folders"}, want: []any{}},
@@ -114,7 +118,7 @@ func TestSetRuleState(t *testing.T) {
 		"resources/folder", "set_rules/reviewers,document:write,drafts")
 	send(t, m, http.MethodDelete, setRulesPath, readRule, http.StatusNoContent)
 	send(t, m, http.MethodDelete, setRulesPath, `{"user_set": "reviewers",
-		"permission": "`+ObjectID(3)+`", "resource_set": "drafts"}`, http.StatusNoContent)
+		"permission": "`+dashedID(ObjectID(3))+`", "resource_set": "drafts"}`, http.StatusNoContent)
 	wantStoredKeys(t, m, "condition_sets/drafts", "condition_sets/reviewers", "resources/document",
 		"resources/folder")
 }
@@ -218,8 +222,19 @@ func TestSetRuleUnconfirmedBehaviour(t *testing.T) {
 				"resource_set": "` + ObjectID(6) + `"}`,
 		},
 		{
+			name: "user set by ID with dashes", method: http.MethodPost,
+			wantError: "names the user set " + dashedID(ObjectID(5)) + " by ID",
+			body: `{"user_set": "` + dashedID(ObjectID(5)) + `", "permission": "document:write",
+				"resource_set": "drafts"}`,
+		},
+		{
 			name: "list by user set ID", method: http.MethodGet,
 			path: ruleQuery("user_set", ObjectID(5)), wantError: "names the user_set by ID",
+		},
+		{
+			name: "list by user set ID with dashes", method: http.MethodGet,
+			path:      ruleQuery("user_set", dashedID(ObjectID(5))),
+			wantError: "names the user_set by ID",
 		},
 		{
 			name: "list by resource set ID", method: http.MethodGet,

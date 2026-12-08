@@ -314,6 +314,11 @@ func TestRoleReferenceErrors(t *testing.T) {
 			body: `{"key": "e", "name": "E", "permissions": ["` + ObjectID(2) + `"]}`,
 		},
 		{
+			name: "resource role naming the action by ID with dashes", method: http.MethodPost,
+			path: documentRoles, wantUnconfirmed: dashedID(ObjectID(2)),
+			body: `{"key": "e", "name": "E", "permissions": ["` + dashedID(ObjectID(2)) + `"]}`,
+		},
+		{
 			name: "extends naming the role by ID", method: http.MethodPost, path: rolesPath,
 			wantUnconfirmed: ObjectID(6),
 			body:            `{"key": "e", "name": "E", "extends": ["` + ObjectID(6) + `"]}`,

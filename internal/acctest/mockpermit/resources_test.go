@@ -345,6 +345,9 @@ func TestUserAttributeState(t *testing.T) {
 		wantAttribute)
 	byID := resourcesPath + "/" + UserResourceID + "/attributes/" + ObjectID(1)
 	wantFields(t, send(t, m, http.MethodGet, byID, "", http.StatusOK), wantAttribute)
+	byDashedID := resourcesPath + "/" + dashedID(UserResourceID) + "/attributes/" +
+		dashedID(ObjectID(1))
+	wantFields(t, send(t, m, http.MethodGet, byDashedID, "", http.StatusOK), wantAttribute)
 	send(t, m, http.MethodPost, userAttributesPath, `{"key": "department", "type": "bool"}`,
 		http.StatusConflict)
 	send(t, m, http.MethodPost, userAttributesPath, `{"key": "team"}`,

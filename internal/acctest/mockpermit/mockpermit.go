@@ -24,14 +24,14 @@ import (
 	"testing"
 )
 
-// The API key the provider sends and the scope the fake reports for it. The SDK
-// asks for the scope before its first call and puts the project and environment
-// IDs into every later path.
+// The API key the provider sends and the scope the fake reports for it, with IDs
+// in the API's form (see ObjectID). The SDK asks for the scope before its first
+// call and puts the project and environment IDs into every later path.
 const (
 	APIKey         = "mockpermit-test-key"
-	OrganizationID = "mock-org"
-	ProjectID      = "mock-project"
-	EnvironmentID  = "mock-env"
+	OrganizationID = "0000000000004000a000000000000001"
+	ProjectID      = "0000000000004000a000000000000002"
+	EnvironmentID  = "0000000000004000a000000000000003"
 )
 
 // timestamp is the creation, update and last-action time of every object, so
@@ -478,10 +478,12 @@ func (s *Server) collection(name string) map[string]map[string]any {
 	return objects
 }
 
-// ObjectID returns the ID, in UUID form, that the fake gives the nth object it
-// creates. Nested objects, such as a resource's actions, get IDs too.
+// ObjectID returns the ID that the fake gives the nth object it creates. Nested
+// objects, such as a resource's actions, get IDs too. Like every ID the Permit API
+// sends, it is a UUID written as 32 lower-case hex digits, without dashes; the
+// fake takes it with dashes too, as the API does (see sameID).
 func ObjectID(n int) string {
-	return fmt.Sprintf("00000000-0000-4000-8000-%012d", n)
+	return fmt.Sprintf("00000000000040008000%012d", n)
 }
 
 // newID returns a fresh object ID. The caller holds s.mu.

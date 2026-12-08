@@ -298,7 +298,7 @@ func (s *Server) permissionProblem(resource map[string]any, permission string) (
 		return "", false
 	}
 	for _, action := range actions {
-		if action["id"] == key {
+		if sameID(action["id"], key) {
 			return "names its action by ID", true
 		}
 	}

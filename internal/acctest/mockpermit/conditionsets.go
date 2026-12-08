@@ -194,9 +194,10 @@ func (s *Server) resourceDeleted(object map[string]any) bool {
 	return !exists
 }
 
-// setParent sets the parent_id of set to the ID in value, or writes an error and
-// returns false. The parent must be another set of the same type and, for a
-// resource set, on the same resource. The caller holds s.mu.
+// setParent sets the parent_id of set to the ID in value, in the form the fake
+// sends IDs, or writes an error and returns false. The parent must be another set
+// of the same type and, for a resource set, on the same resource. The caller holds
+// s.mu.
 func (s *Server) setParent(w http.ResponseWriter, r *http.Request, set map[string]any,
 	value any,
 ) bool {
@@ -213,7 +214,7 @@ func (s *Server) setParent(w http.ResponseWriter, r *http.Request, set map[strin
 	sets := s.collection(conditionSetCollection)
 	var parent map[string]any
 	for _, candidate := range sets {
-		if candidate["id"] == parentID {
+		if sameID(candidate["id"], parentID) {
 			parent = candidate
 		}
 	}
@@ -230,7 +231,7 @@ func (s *Server) setParent(w http.ResponseWriter, r *http.Request, set map[strin
 			"or resource")
 		return false
 	}
-	set["parent_id"] = parentID
+	set["parent_id"] = parent["id"]
 	return true
 }
 

@@ -17,7 +17,7 @@ import (
 // maskedProxyConfig is the billing proxy config as the Permit API returns it to
 // an API key that may not update it: with the secret masked.
 const maskedProxyConfig = `{
-	"id": "00000000-0000-4000-8000-000000000001", "key": "billing", "name": "Billing API",
+	"id": "00000000000040008000000000000001", "key": "billing", "name": "Billing API",
 	"organization_id": "org", "project_id": "project", "environment_id": "env",
 	"auth_mechanism": "Bearer", "secret": "********", "created_by": "api",
 	"mapping_rules": [{"url": "https://billing.example.com/v1/invoices",
@@ -55,7 +55,7 @@ func TestReadKeepsAMaskedSecretOutOfTheState(t *testing.T) {
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
 			state := proxyConfigState(t, proxyConfigModel{
-				Id:  types.StringValue("00000000-0000-4000-8000-000000000001"),
+				Id:  types.StringValue("00000000000040008000000000000001"),
 				Key: types.StringValue("billing"), AuthSecret: tt.secret,
 			})
 			response := resource.ReadResponse{State: state}

@@ -469,7 +469,7 @@ func (g *fixtureGen) object(m map[string]any, at location) map[string]any {
 }
 
 // stringOfFormat returns a string in the format, or "x" for a format it does not
-// know.
+// know. A uuid is written as the API sends it: 32 hex digits, without dashes.
 func stringOfFormat(format string) string {
 	switch format {
 	case "date-time":
@@ -477,7 +477,7 @@ func stringOfFormat(format string) string {
 	case "date":
 		return "2026-01-01"
 	case "uuid":
-		return "00000000-0000-4000-8000-000000000000"
+		return "00000000000040008000000000000000"
 	case "email":
 		return "user@example.com"
 	case "uri", "url":

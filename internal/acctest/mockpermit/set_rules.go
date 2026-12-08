@@ -155,7 +155,7 @@ func (s *Server) permissionFilterMatches(rule map[string]any, filter string) boo
 		return false
 	}
 	actions, _ := resource["actions"].(blocks)
-	return filter != "" && actions[actionKey]["id"] == filter
+	return sameID(actions[actionKey]["id"], filter)
 }
 
 // withSetRule reads the rule a set rule body describes and calls do with it,
@@ -227,7 +227,7 @@ func (s *Server) resourceSetAction(resourceSet map[string]any, permission string
 		return resourceKey, actionKey, exists && permissionResource == resourceKey
 	}
 	for actionKey, action := range actions {
-		if action["id"] == permission {
+		if sameID(action["id"], permission) {
 			return resourceKey, actionKey, true
 		}
 	}
