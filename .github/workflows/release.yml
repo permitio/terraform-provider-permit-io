@@ -1,9 +1,9 @@
 # Publishes a provider release when a version tag is pushed. Each job needs the one
-# before it: the tag is checked, the tests run, the release is built without being
-# published, its binaries are scanned for vulnerabilities, its files are checked,
-# and only then, once a reviewer approves the release environment's deployment, is
-# it built again, signed and published. The second build must match the checked
-# one file for file.
+# before it: the tag is checked to be a version on a commit of main, the tests run,
+# the release is built without being published, its binaries are scanned for
+# vulnerabilities, its files are checked, and only then, once a reviewer approves
+# the release environment's deployment, is it built again, signed and published.
+# The second build must match the checked one file for file.
 name: Release
 
 on:
@@ -27,6 +27,8 @@ jobs:
     name: Check the tag
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
     steps:
       - name: Check that the tag is a version
         shell: bash
@@ -38,6 +40,26 @@ jobs:
             exit 1
           fi
           echo "Releasing $TAG."
+      # Every branch's history, so origin/main is there to compare with.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # Stops a tag pushed by mistake on a commit that is not on main, such as one of
+      # an unmerged branch, before anything is built. It does not stop a tag pushed on
+      # purpose: the workflow runs from the tagged commit, which can change this check.
+      - name: Check that the tagged commit is on main
+        shell: bash
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          commit=$(git rev-parse HEAD)
+          if ! git merge-base --is-ancestor "$commit" origin/main; then
+            echo "::error title=Release tag::$TAG is on $commit, which is not on main." \
+              "Tag a commit of main."
+            exit 1
+          fi
+          echo "$TAG is on $commit, which is on main."
 
   # A called workflow's jobs get at most what this job grants, and GitHub refuses
   # the whole run when one asks for more, even a job that will be skipped. So this
