@@ -184,6 +184,40 @@ func TestResourceRequestErrors(t *testing.T) {
 			name: "update with an action not an object", method: http.MethodPatch,
 			body: `{"actions": {"read": "Read"}}`,
 		},
+		{name: "create without name", method: http.MethodPost, body: `{"key": "d", "actions": {}}`},
+		{
+			name: "create with an unknown field", method: http.MethodPost,
+			body: `{"key": "d", "name": "D", "actions": {}, "tier": "gold"}`,
+		},
+		{
+			name: "create with an unknown action field", method: http.MethodPost,
+			body: `{"key": "d", "name": "D", "actions": {"read": {"name": "R", "bogus": 1}}}`,
+		},
+		{
+			name: "create with an unknown attribute field", method: http.MethodPost,
+			body: `{"key": "d", "name": "D", "actions": {},
+				"attributes": {"a": {"type": "string", "default": "x"}}}`,
+		},
+		{
+			name: "create with an attribute of an unknown type", method: http.MethodPost,
+			body: `{"key": "d", "name": "D", "actions": {},
+				"attributes": {"pages": {"type": "integer"}}}`,
+		},
+		{
+			name: "create with an attribute without a type", method: http.MethodPost,
+			body: `{"key": "d", "name": "D", "actions": {},
+				"attributes": {"pages": {"description": "p"}}}`,
+		},
+		{
+			name: "create with type_attributes not an object", method: http.MethodPost,
+			body: `{"key": "d", "name": "D", "actions": {}, "type_attributes": []}`,
+		},
+		{name: "update with a key", method: http.MethodPatch, body: `{"key": "renamed"}`},
+		{name: "update with an unknown field", method: http.MethodPatch, body: `{"tier": "gold"}`},
+		{
+			name: "update with an attribute of an unknown type", method: http.MethodPatch,
+			body: `{"attributes": {"pages": {"type": "integer"}}}`,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -333,6 +367,94 @@ func TestUserAttributeState(t *testing.T) {
 	send(t, m, http.MethodPatch, userAttributesPath+"/department", `{"type": "bool"}`,
 		http.StatusNotFound)
 	send(t, m, http.MethodDelete, userAttributesPath+"/department", "", http.StatusNotFound)
+}
+
+func TestUserAttributeRequestErrors(t *testing.T) {
+	tests := []struct {
+		name   string
+		method string
+		body   string
+	}{
+		{
+			name: "create with an unknown field", method: http.MethodPost,
+			body: `{"key": "team", "type": "string", "default": "x"}`,
+		},
+		{
+			name: "create with an unknown type", method: http.MethodPost,
+			body: `{"key": "team", "type": "integer"}`,
+		},
+		{name: "update with a key", method: http.MethodPatch, body: `{"key": "dept"}`},
+		{name: "update with an unknown field", method: http.MethodPatch, body: `{"default": "x"}`},
+		{name: "update with an unknown type", method: http.MethodPatch, body: `{"type": "integer"}`},
+		{name: "update with a null type", method: http.MethodPatch, body: `{"type": null}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := New(t, ResourceAttributes)
+			before := send(t, m, http.MethodPost, userAttributesPath,
+				`{"key": "department", "type": "string"}`, http.StatusOK)
+			path := userAttributesPath
+			if tt.method == http.MethodPatch {
+				path += "/department"
+			}
+
+			send(t, m, tt.method, path, tt.body, http.StatusUnprocessableEntity)
+
+			wantStoredKeys(t, m, "resource_attributes/__user:department")
+			after := send(t, m, http.MethodGet, userAttributesPath+"/department", "",
+				http.StatusOK)
+			if !reflect.DeepEqual(after, before) {
+				t.Errorf("attribute after the rejected request = %v, want it unchanged: %v",
+					after, before)
+			}
+		})
+	}
+}
+
+// TestUnmodelledBodyFields checks that the fake fails the test, rather than guess,
+// on a body that sets a field of the API's request model that it does not model.
+func TestUnmodelledBodyFields(t *testing.T) {
+	documentRoles := resourcesPath + "/document/roles"
+	tests := []struct {
+		name, method, path, body, field string
+	}{
+		{
+			name: "resource create with roles", method: http.MethodPost, path: resourcesPath,
+			body: `{"key": "folder", "name": "F", "actions": {}, "roles": {}}`, field: "roles",
+		},
+		{
+			name: "resource update with relations", method: http.MethodPatch,
+			path: resourcesPath + "/document", body: `{"relations": {}}`, field: "relations",
+		},
+		{
+			name: "role create with granted_to", method: http.MethodPost, path: rolesPath,
+			body: `{"key": "editor", "name": "E", "granted_to": {}}`, field: "granted_to",
+		},
+		{
+			name: "role create with v1compat_is_built_in", method: http.MethodPost,
+			path: rolesPath, body: `{"key": "editor", "name": "E", "v1compat_is_built_in": false}`,
+			field: "v1compat_is_built_in",
+		},
+		{
+			name: "resource role update with granted_to", method: http.MethodPatch,
+			path: documentRoles + "/reader", body: `{"granted_to": {}}`, field: "granted_to",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := &errorRecorder{TB: t}
+			m := New(rec, Resources, Roles, ResourceRoles)
+			send(t, m, http.MethodPost, resourcesPath, `{"key": "document", "name": "Document",
+				"actions": {"read": {"name": "Read"}}}`, http.StatusOK)
+			send(t, m, http.MethodPost, documentRoles, `{"key": "reader", "name": "Reader"}`,
+				http.StatusOK)
+
+			send(t, m, tt.method, tt.path, tt.body, http.StatusNotImplemented)
+
+			wantUnconfirmed(t, rec, "the body sets "+tt.field)
+			wantStoredKeys(t, m, "resource_roles/document:reader", "resources/document")
+		})
+	}
 }
 
 // TestAttributesOfAResource checks that the attributes a resource defines and the

@@ -29,6 +29,26 @@ const (
 // blocks are a resource's actions or attribute definitions by key.
 type blocks = map[string]map[string]any
 
+// resourceFields are the fields of the API's ResourceUpdate request model, which
+// with key are those of ResourceCreate. The fake fails the test on roles and
+// relations, which create roles and relations it does not model.
+var resourceFields = []string{
+	"name", "urn", "description", "actions", "type_attributes", "attributes", "roles",
+	"relations", "v1compat_path", "v1compat_type", "v1compat_name",
+}
+
+// blockFields are the fields of the API's ActionBlockEditable and
+// AttributeBlockEditable request models, by the resource field that holds them.
+var blockFields = map[string][]string{
+	"actions":    {"name", "description", "attributes", "v1compat_name", "v1compat_path"},
+	"attributes": {"type", "description"},
+}
+
+// attributeTypes are the values of the API's AttributeType.
+var attributeTypes = []string{
+	"bool", "number", "string", "time", "array", "json", "object", "object_array",
+}
+
 // Resources serves the resource operations permitio_resource calls: create, and
 // get, update and delete by key or ID. The fake keeps a resource's actions and
 // action groups in the resource and its attributes as resource attributes, and
@@ -56,7 +76,9 @@ var ResourceAttributes = Routes{
 
 func (s *Server) createResource(w http.ResponseWriter, r *http.Request) {
 	body, ok := s.decodeObject(w, r)
-	if !ok {
+	if !ok || !s.knownFieldsOnly(w, body, append([]string{"key"}, resourceFields...)...) ||
+		!s.unmodelledFieldsUnset(w, r, body, "roles", "relations") ||
+		!s.objectIfGiven(w, body, "type_attributes") {
 		return
 	}
 	key := str(body, "key")
@@ -66,9 +88,9 @@ func (s *Server) createResource(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, http.StatusUnprocessableEntity, "UNPROCESSABLE_ENTITY", err.Error())
 		return
 	}
-	if key == "" || actions == nil {
+	if key == "" || str(body, "name") == "" || actions == nil {
 		s.writeError(w, http.StatusUnprocessableEntity, "UNPROCESSABLE_ENTITY",
-			"key and actions are required")
+			"key, name and actions are required")
 		return
 	}
 	s.mu.Lock()
@@ -107,7 +129,9 @@ func (s *Server) getResource(w http.ResponseWriter, r *http.Request) {
 // keeps them.
 func (s *Server) updateResource(w http.ResponseWriter, r *http.Request) {
 	body, ok := s.decodeObject(w, r)
-	if !ok {
+	if !ok || !s.knownFieldsOnly(w, body, resourceFields...) ||
+		!s.unmodelledFieldsUnset(w, r, body, "roles", "relations") ||
+		!s.objectIfGiven(w, body, "type_attributes") {
 		return
 	}
 	actionsValue, patchesActions := body["actions"]
@@ -203,13 +227,17 @@ func (s *Server) deleteResourceData(resource map[string]any) {
 
 func (s *Server) createAttribute(w http.ResponseWriter, r *http.Request) {
 	body, ok := s.decodeObject(w, r)
-	if !ok {
+	if !ok || !s.knownFieldsOnly(w, body, "key", "type", "description") {
 		return
 	}
 	key := str(body, "key")
 	if key == "" || body["type"] == nil {
 		s.writeError(w, http.StatusUnprocessableEntity, "UNPROCESSABLE_ENTITY",
 			"key and type are required")
+		return
+	}
+	if err := checkAttributeType(body["type"]); err != nil {
+		s.writeError(w, http.StatusUnprocessableEntity, "UNPROCESSABLE_ENTITY", err.Error())
 		return
 	}
 	s.mu.Lock()
@@ -237,8 +265,14 @@ func (s *Server) getAttribute(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) updateAttribute(w http.ResponseWriter, r *http.Request) {
 	body, ok := s.decodeObject(w, r)
-	if !ok {
+	if !ok || !s.knownFieldsOnly(w, body, "type", "description") {
 		return
+	}
+	if attributeType, given := body["type"]; given {
+		if err := checkAttributeType(attributeType); err != nil {
+			s.writeError(w, http.StatusUnprocessableEntity, "UNPROCESSABLE_ENTITY", err.Error())
+			return
+		}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -395,7 +429,9 @@ func (s *Server) deleteAttributes(resource map[string]any) {
 }
 
 // readBlocks reads a resource's actions or attributes from a request body: an
-// object of objects by key. It returns nil for a field that is missing or null.
+// object of objects by key, each with only the fields of its request model in
+// blockFields, and for an attribute a type of the API's. It returns nil for a
+// field that is missing or null.
 func readBlocks(field string, value any) (blocks, error) {
 	if value == nil {
 		return nil, nil
@@ -405,14 +441,33 @@ func readBlocks(field string, value any) (blocks, error) {
 		return nil, fmt.Errorf("%s is not an object", field)
 	}
 	result := blocks{}
-	for key, blockValue := range object {
-		block, ok := blockValue.(map[string]any)
+	for _, key := range slices.Sorted(maps.Keys(object)) {
+		block, ok := object[key].(map[string]any)
 		if !ok {
 			return nil, fmt.Errorf("%s.%s is not an object", field, key)
+		}
+		for _, name := range slices.Sorted(maps.Keys(block)) {
+			if !slices.Contains(blockFields[field], name) {
+				return nil, fmt.Errorf("%s.%s has the unknown field %s", field, key, name)
+			}
+		}
+		if field == "attributes" {
+			if err := checkAttributeType(block["type"]); err != nil {
+				return nil, fmt.Errorf("%s.%s: %w", field, key, err)
+			}
 		}
 		result[key] = block
 	}
 	return result, nil
+}
+
+// checkAttributeType returns an error unless value, an attribute's type, is one of
+// the API's attribute types.
+func checkAttributeType(value any) error {
+	if name, ok := value.(string); ok && slices.Contains(attributeTypes, name) {
+		return nil
+	}
+	return fmt.Errorf("type is %v, want one of %q", value, attributeTypes)
 }
 
 // leftOut lists what a PATCH that provides a resource's actions or attributes

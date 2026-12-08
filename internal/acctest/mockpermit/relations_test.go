@@ -39,6 +39,11 @@ func TestRelationState(t *testing.T) {
 		`{"key": "parent", "name": "Again", "subject_resource": "folder"}`, http.StatusConflict)
 	send(t, m, http.MethodPost, fileRelations, `{"key": "child", "name": "Child"}`,
 		http.StatusUnprocessableEntity)
+	send(t, m, http.MethodPost, fileRelations, `{"key": "child", "subject_resource": "folder"}`,
+		http.StatusUnprocessableEntity)
+	send(t, m, http.MethodPost, fileRelations,
+		`{"key": "child", "name": "Child", "subject_resource": "folder", "type": "parent"}`,
+		http.StatusUnprocessableEntity)
 	wantStoredKeys(t, m, "relations/file:parent", "resources/file", "resources/folder")
 
 	send(t, m, http.MethodDelete, fileRelations+"/parent", "", http.StatusNoContent)

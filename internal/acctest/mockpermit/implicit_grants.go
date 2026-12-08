@@ -49,13 +49,18 @@ func (s *Server) deleteImplicitGrant(w http.ResponseWriter, r *http.Request) {
 
 // withGrant resolves the implicit grant a create or delete request describes and
 // calls do, holding s.mu, with the key the grant is stored under and the grant. It
-// writes a 422 or 404 instead when the body is incomplete or names an object that
-// does not exist.
+// writes a 422 or 404 instead when the body is not a DerivedRoleRuleCreate, is
+// incomplete or names an object that does not exist.
 func (s *Server) withGrant(w http.ResponseWriter, r *http.Request,
 	do func(storedKey string, grant map[string]any),
 ) {
 	body, ok := s.decodeObject(w, r)
-	if !ok {
+	if !ok || !s.knownFieldsOnly(w, body, "role", "on_resource", "linked_by_relation", "when") ||
+		!s.objectIfGiven(w, body, "when") {
+		return
+	}
+	if when, given := body["when"].(map[string]any); given &&
+		!s.knownFieldsOnly(w, when, "no_direct_roles_on_object") {
 		return
 	}
 	if str(body, "role") == "" || str(body, "on_resource") == "" ||

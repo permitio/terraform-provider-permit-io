@@ -54,12 +54,15 @@ var ResourceRoles = Routes{
 
 func (s *Server) createRole(w http.ResponseWriter, r *http.Request) {
 	body, ok := s.decodeObject(w, r)
-	if !ok {
+	if !ok || !s.knownFieldsOnly(w, body, roleModelFields(r, true)...) ||
+		!s.unmodelledFieldsUnset(w, r, body, "granted_to", "v1compat_is_built_in") ||
+		!s.objectIfGiven(w, body, "attributes") {
 		return
 	}
 	key := str(body, "key")
-	if key == "" {
-		s.writeError(w, http.StatusUnprocessableEntity, "UNPROCESSABLE_ENTITY", "key is required")
+	if key == "" || str(body, "name") == "" {
+		s.writeError(w, http.StatusUnprocessableEntity, "UNPROCESSABLE_ENTITY",
+			"key and name are required")
 		return
 	}
 	s.mu.Lock()
@@ -96,7 +99,9 @@ func (s *Server) getRole(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) updateRole(w http.ResponseWriter, r *http.Request) {
 	body, ok := s.decodeObject(w, r)
-	if !ok {
+	if !ok || !s.knownFieldsOnly(w, body, roleModelFields(r, false)...) ||
+		!s.unmodelledFieldsUnset(w, r, body, "granted_to") ||
+		!s.objectIfGiven(w, body, "attributes") {
 		return
 	}
 	s.mu.Lock()
@@ -150,7 +155,7 @@ func (s *Server) changePermissions(w http.ResponseWriter, r *http.Request,
 	change func(current []any, permissions []string) []any,
 ) {
 	body, ok := s.decodeObject(w, r)
-	if !ok {
+	if !ok || !s.knownFieldsOnly(w, body, "permissions") {
 		return
 	}
 	permissions, ok := stringList(body["permissions"])
@@ -168,6 +173,27 @@ func (s *Server) changePermissions(w http.ResponseWriter, r *http.Request,
 	current, _ := role["permissions"].([]any)
 	role["permissions"] = change(slices.Clone(current), permissions)
 	s.writeJSON(w, http.StatusOK, s.roleRead(resource, role))
+}
+
+// roleModelFields returns the fields of the API's request model for a create of
+// the role the request path names, or for an update when create is false:
+// RoleCreate or RoleUpdate for a top-level role, ResourceRoleCreate or
+// ResourceRoleUpdate for a role of a resource. The fake fails the test on
+// granted_to, which creates derivations it does not model, and on
+// v1compat_is_built_in, which the API does not return.
+func roleModelFields(r *http.Request, create bool) []string {
+	topLevel := r.PathValue("resource_id") == ""
+	fields := []string{"name", "description", "permissions", "attributes", "extends", "granted_to"}
+	if create {
+		fields = append(fields, "key")
+	}
+	if create || topLevel {
+		fields = append(fields, "v1compat_attributes", "v1compat_settings")
+	}
+	if create && topLevel {
+		fields = append(fields, "v1compat_is_built_in")
+	}
+	return fields
 }
 
 // roleParent returns the resource whose roles the request is about, or nil for a

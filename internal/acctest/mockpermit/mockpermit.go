@@ -443,6 +443,21 @@ func (s *Server) objectIfGiven(w http.ResponseWriter, body map[string]any, field
 	return false
 }
 
+// unmodelledFieldsUnset fails the test, answers 501 and returns false when the
+// request body sets one of fields, which its request model has but the fake does
+// not model; see refuseUnconfirmed.
+func (s *Server) unmodelledFieldsUnset(w http.ResponseWriter, r *http.Request,
+	body map[string]any, fields ...string,
+) bool {
+	for _, field := range fields {
+		if _, given := body[field]; given {
+			s.refuseUnconfirmed(w, r, "the body sets "+field)
+			return false
+		}
+	}
+	return true
+}
+
 // refuseUnconfirmed fails the test and answers 501 for a request whose effect on
 // the API is unconfirmed, so that the fake does not guess it. what says what the
 // request does.

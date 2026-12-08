@@ -126,3 +126,30 @@ func TestImplicitGrantErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestImplicitGrantBodyErrors(t *testing.T) {
+	const fields = `"role": "manager", "on_resource": "folder", "linked_by_relation": "parent"`
+	tests := []struct {
+		name, body string
+	}{
+		{name: "unknown field", body: `{` + fields + `, "role_id": "x"}`},
+		{name: "when not an object", body: `{` + fields + `, "when": true}`},
+		{
+			name: "unknown field in when",
+			body: `{` + fields + `, "when": {"no_direct_roles_on_object": false, "extra": 1}}`,
+		},
+	}
+	for _, tt := range tests {
+		for _, method := range []string{http.MethodPost, http.MethodDelete} {
+			t.Run(tt.name+" "+method, func(t *testing.T) {
+				m := newFilesAndFolders(t)
+
+				send(t, m, method, resourcesPath+"/file/roles/editor/implicit_grants", tt.body,
+					http.StatusUnprocessableEntity)
+
+				wantStoredKeys(t, m, "relations/file:parent", "resource_roles/file:editor",
+					"resource_roles/folder:manager", "resources/file", "resources/folder")
+			})
+		}
+	}
+}

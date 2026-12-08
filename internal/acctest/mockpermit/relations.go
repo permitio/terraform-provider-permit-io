@@ -23,13 +23,13 @@ var ResourceRelations = Routes{
 
 func (s *Server) createRelation(w http.ResponseWriter, r *http.Request) {
 	body, ok := s.decodeObject(w, r)
-	if !ok {
+	if !ok || !s.knownFieldsOnly(w, body, "key", "name", "description", "subject_resource") {
 		return
 	}
 	key := str(body, "key")
-	if key == "" || str(body, "subject_resource") == "" {
+	if key == "" || str(body, "name") == "" || str(body, "subject_resource") == "" {
 		s.writeError(w, http.StatusUnprocessableEntity, "UNPROCESSABLE_ENTITY",
-			"key and subject_resource are required")
+			"key, name and subject_resource are required")
 		return
 	}
 	s.mu.Lock()
