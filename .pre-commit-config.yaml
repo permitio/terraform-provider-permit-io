@@ -1,10 +1,45 @@
-# Hooks run by prek (https://prek.j178.dev): `prek install` once per clone runs them on every
-# commit, and the prek job in .github/workflows/test.yml runs them on every file for each pull
-# request. Each rev is a release's commit SHA and its `# frozen:` comment names the tag;
-# Dependabot updates both. To move them by hand: `prek update --freeze --cooldown-days 7`.
+# Every lint, format, vulnerability and unit-test check, run by prek (https://prek.j178.dev).
+# `prek install` once per clone runs them on every commit, and the prek job in
+# .github/workflows/test.yml runs them on every file for each pull request, so a commit that
+# passes locally passes in CI. Each rev is a release's commit SHA and its `# frozen:` comment
+# names the tag; Dependabot updates both. To move them by hand:
+# `prek update --freeze --cooldown-days 7`. The local hooks need Go on PATH (go.mod's toolchain).
 minimum_prek_version: "0.5.4"
 
 repos:
+  # The golangci-lint version is set only here: CI lints through these hooks.
+  - repo: https://github.com/golangci/golangci-lint
+    rev: 25c5369a93aacb8cccea0d46e1569ca4a194564d  # frozen: v2.15.0
+    hooks:
+      - id: golangci-lint-config-verify
+      - id: golangci-lint-fmt
+      - id: golangci-lint-full
+
+  - repo: local
+    hooks:
+      - id: go-mod-tidy
+        name: go mod tidy -diff
+        entry: go mod tidy -diff
+        language: system
+        files: (^|/)go\.(mod|sum)$|\.go$
+        pass_filenames: false
+
+      # Unit tests only: the acceptance tests skip without TF_ACC.
+      - id: go-test
+        name: go test
+        entry: go test ./...
+        language: system
+        files: (^|/)go\.(mod|sum)$|\.go$
+        pass_filenames: false
+
+      # Fails on a vulnerability that the code calls. The release workflow runs the same version.
+      - id: govulncheck
+        name: govulncheck
+        entry: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+        language: system
+        files: (^|/)go\.(mod|sum)$|\.go$
+        pass_filenames: false
+
   # Lints the workflows, and runs shellcheck on each `run:` block when shellcheck is on PATH,
   # as it is on GitHub's Ubuntu runners.
   - repo: https://github.com/rhysd/actionlint

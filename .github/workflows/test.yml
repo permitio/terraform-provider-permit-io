@@ -17,28 +17,6 @@ permissions: {}
 concurrency: ${{ github.workflow }}
 
 jobs:
-  # Ensure project builds before running testing matrix
-  build:
-    name: Build
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
-        with:
-          go-version-file: 'go.mod'
-      - run: go mod download
-      # Unit tests only; acceptance tests skip without TF_ACC.
-      - run: go test ./...
-      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a  # v9.3.0
-        with:
-          version: v2.14.0
-      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.8.0 ./...
-
   generate:
     runs-on: ubuntu-latest
     permissions:
@@ -63,7 +41,7 @@ jobs:
   # Run acceptance tests in a matrix with Terraform CLI versions
   test:
     name: Terraform Provider Acceptance Tests (${{ matrix.terraform }})
-    needs: build
+    needs: prek
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -189,14 +167,14 @@ jobs:
           done
           exit 1
 
-  # Runs the hooks in .pre-commit-config.yaml, actionlint and zizmor, on every file; their revs
-  # set the versions. zizmor gets the job's read-only token for its online audits: a GitHub API
+  # Runs every hook in .pre-commit-config.yaml on every file: golangci-lint, go mod tidy, the unit
+  # tests, govulncheck, actionlint and zizmor; their revs set the versions. zizmor gets the job's read-only token for its online audits: a GitHub API
   # outage or rate limit fails the job, and a re-run settles it. PREK_SHA256 is the release's
   # linux x86_64 archive checksum, from the release's .sha256 asset.
   prek:
     name: prek
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     permissions:
       contents: read
     env:
@@ -205,11 +183,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      # prek builds the actionlint hook from source with Go.
+      # The local hooks run Go, and prek builds golangci-lint and actionlint from source with it.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
         with:
           go-version-file: 'go.mod'
-          cache: false
       - name: Install prek
         env:
           PREK_SHA256: 646c2172a9c8e3b4b33ec803fd027d679ee3319db35a20b53dd2a206f8a15763
@@ -227,7 +204,7 @@ jobs:
       - name: Run hooks
         shell: bash
         env:
-          EXPECTED_HOOKS: 2
+          EXPECTED_HOOKS: 8
           GH_TOKEN: ${{ github.token }}
         run: |
           prek run --all-files --show-diff-on-failure --color=never |
@@ -243,7 +220,7 @@ jobs:
   ci:
     name: CI
     if: always()
-    needs: [build, generate, test, prek]
+    needs: [prek, generate, test]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -252,4 +229,4 @@ jobs:
           NEEDS: ${{ toJSON(needs) }}
         run: |
           echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
-          echo "$NEEDS" | jq -e 'length == 4 and all(.[]; .result == "success")' > /dev/null
+          echo "$NEEDS" | jq -e 'length == 3 and all(.[]; .result == "success")' > /dev/null
