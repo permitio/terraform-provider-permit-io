@@ -264,7 +264,7 @@ jobs:
       group: ${{ github.workflow }}-${{ github.ref }}-prek
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     env:
-      PREK_VERSION: 0.5.12
+      PREK_VERSION: 0.6.0
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -358,7 +358,7 @@ jobs:
           go-version-file: 'go.mod'
       - name: Install prek
         env:
-          PREK_SHA256: 646c2172a9c8e3b4b33ec803fd027d679ee3319db35a20b53dd2a206f8a15763
+          PREK_SHA256: 90306caeeb22da633a36fc4c4d9a1f7eda1fe52fc3f980c6697533ed608ec5b5
         run: |
           asset=prek-x86_64-unknown-linux-gnu
           archive="$RUNNER_TEMP/$asset.tar.gz"
