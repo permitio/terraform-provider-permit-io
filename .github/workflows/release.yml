@@ -8,37 +8,71 @@ on:
     tags:
       - 'v*'
 
-# Releases need permissions to read and write the repository contents.
-# GitHub considers creating releases and uploading assets as writing contents.
-permissions:
-  contents: write
+# Nothing by default: each job grants what it uses.
+permissions: {}
 
 jobs:
+  # Kept out of the release job: `go run` builds and runs third-party code, and that job's
+  # runner gets the signing key with the job, where any step can read it with sudo.
+  govulncheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
+        with:
+          go-version-file: 'go.mod'
+          # No module cache: a cache that another workflow run wrote could change what
+          # govulncheck builds and scans.
+          cache: false
+      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+
   goreleaser:
+    # Release only code that passed the vulnerability scan.
+    needs: govulncheck
     runs-on: ubuntu-latest
     # The release environment holds the signing key and its passphrase, waits for
     # a reviewer's approval and deploys only from v* tags. Its secrets take
     # precedence over repository secrets of the same name.
     environment: release
+    # GitHub counts creating a release and uploading its assets as writing contents.
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@c85c95e3d7251135ab7dc9ce3241c5835cc595a9 # v3.5.3
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           # Allow goreleaser to access older tag information.
           fetch-depth: 0
-      - uses: actions/setup-go@fac708d6674e30b6ba41289acaab6d4b75aa0753 # v4.0.1
+          # GoReleaser publishes through the API with GITHUB_TOKEN, not git.
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
         with:
           go-version-file: 'go.mod'
-          cache: true
-      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.8.0 ./...
+          # No module cache: a cache that another workflow run wrote could change what
+          # the release builds.
+          cache: false
       - name: Import GPG key
-        uses: crazy-max/ghaction-import-gpg@72b6676b71ab476b77e676928516f6982eef7a41 # v5.3.0
+        uses: crazy-max/ghaction-import-gpg@2dc316deee8e90f13e1a351ab510b4d5bc0c82cd  # v7.0.0
         id: import_gpg
         with:
           gpg_private_key: ${{ secrets.GPG_PRIVATE_KEY }}
           passphrase: ${{ secrets.PASSPHRASE }}
       - name: Run GoReleaser
-        uses: goreleaser/goreleaser-action@v6
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de  # v7.3.0
         with:
+          # An exact release, not a range, so a new GoReleaser never builds a release
+          # unreviewed. Dependabot can't update this input, so bump it by hand to the newest
+          # GoReleaser release at least 7 days old, the cooldown in dependabot.yml.
+          # The action's own check doesn't stand in for that wait: it compares the download
+          # with checksums.txt from the same release, which catches a corrupt download but not
+          # a tampered release, and goes on with only a warning when checksums.txt fails to
+          # download. It verifies the sigstore signature only when cosign is on PATH, and
+          # cosign isn't installed: that would be more third-party code next to the signing key.
+          version: v2.20.3
           args: release --clean
         env:
           # GitHub sets the GITHUB_TOKEN secret automatically.

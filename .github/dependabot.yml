@@ -8,7 +8,46 @@ updates:
       interval: "weekly"
     cooldown:
       default-days: 7
+    # Held until HashiCorp confirms remediation of its December 2026 CI incident,
+    # HCSEC-2026-64 (https://discuss.hashicorp.com/t/78844); then remove the ignore. Go
+    # modules aren't signed, and go.sum and sum.golang.org pin the content of versions already
+    # published, not who tags the next one: a new tag pushed with leaked CI credentials would
+    # be accepted. The ignore holds security-fix pull requests too, so a Dependabot or
+    # govulncheck alert on a hashicorp module needs a manual bump to a release HashiCorp has
+    # announced.
+    ignore:
+      - dependency-name: "github.com/hashicorp/*"
     groups:
       go-modules:
         patterns:
           - "*"
+  # The actions are pinned by commit SHA with the release in a comment; Dependabot updates
+  # both. Minor and patch updates come in one pull request, each major in its own.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+    groups:
+      github-actions:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
+  # The hook revs in .pre-commit-config.yaml, pinned by commit SHA with the release in a
+  # `# frozen:` comment; Dependabot updates both.
+  - package-ecosystem: "pre-commit"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+    groups:
+      pre-commit-hooks:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
