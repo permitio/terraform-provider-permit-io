@@ -442,6 +442,24 @@ func TestDiff(t *testing.T) {
 				"must contain at least 1 elements"},
 		},
 		{
+			name: "custom types added, changed and removed",
+			change: func(s *Snapshot) {
+				setAttribute(s, "name", func(a *Attribute) { a.CustomType = "jsontypes.NormalizedType" })
+				setAttribute(s, "rules", func(a *Attribute) {
+					a.CustomType = "nested object: example.ruleType"
+				})
+				setBlock(s, "steps", func(b *Block) { b.CustomType = "example.stepsType" })
+			},
+			want: []string{
+				"BREAKING      " + subject + `attribute "name" custom type changed from none ` +
+					`to "jsontypes.NormalizedType"`,
+				"BREAKING      " + subject + `attribute "rules" custom type changed from none ` +
+					`to "nested object: example.ruleType"`,
+				"BREAKING      " + subject + `block "steps" custom type changed from none to ` +
+					`"example.stepsType"`,
+			},
+		},
+		{
 			name: "block removed with its attributes",
 			change: func(s *Snapshot) {
 				delete(thing(s).Blocks, "steps")
@@ -580,7 +598,7 @@ func TestDiffReportsEveryField(t *testing.T) {
 		}
 		checked++
 	}
-	if want := 11 + 7 + 3; checked != want {
+	if want := 12 + 8 + 9; checked != want {
 		t.Fatalf("checked %d fields, want %d; update the count when the format changes",
 			checked, want)
 	}
@@ -606,7 +624,17 @@ func oneFieldChanged[T any](t *testing.T, value T) map[string]T {
 		case reflect.Int64:
 			field.SetInt(field.Int() + 1)
 		case reflect.Slice:
-			field.Set(reflect.Append(field, reflect.ValueOf("changed")))
+			element := reflect.New(field.Type().Elem()).Elem()
+			switch element.Kind() {
+			case reflect.String:
+				element.SetString("changed")
+			case reflect.Int64:
+				element.SetInt(7)
+			default:
+				t.Fatalf("%s.%s is a slice of %s, which this test cannot change",
+					fields.Name(), fields.Field(i).Name, element.Kind())
+			}
+			field.Set(reflect.Append(field, element))
 		default:
 			t.Fatalf("%s.%s has kind %s, which this test cannot change", fields.Name(),
 				fields.Field(i).Name, field.Kind())

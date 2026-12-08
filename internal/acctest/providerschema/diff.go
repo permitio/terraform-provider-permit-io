@@ -31,18 +31,22 @@ func (c Change) String() string {
 // path order.
 //
 // A change is breaking when it removes a resource, data source, attribute or
-// block; adds a required attribute or a block with min_items; changes a type or
-// block nesting; makes an attribute required, no longer settable or no longer
-// computed; flips sensitive or write-only; tightens min_items or max_items; adds
-// a validator, which may reject configurations the base accepted; adds a plan
-// modifier that forces replacement, or one other than the framework's
-// UseStateForUnknown and UseNonNullStateForUnknown, which may fail a plan; or
+// block; adds a required attribute or a block with min_items; changes a type,
+// custom type or block nesting; makes an attribute required, no longer settable
+// or no longer computed; flips sensitive or write-only; tightens min_items or
+// max_items; adds a validator or config validator, or a ValidateConfig method,
+// which may reject configurations the base accepted; adds a ModifyPlan method, a
+// plan modifier that forces replacement, or one other than the framework's
+// UseStateForUnknown and UseNonNullStateForUnknown, which may fail a plan;
 // changes the default of an attribute that forces replacement, or adds an
-// attribute with both, which replaces existing objects that leave it unset. Any
-// other difference, such as an added optional attribute, a deprecation, a changed
-// description, a removed validator or plan modifier, or another changed default,
-// is listed as non-breaking. Attributes and blocks under a removed or added
-// parent are covered by the parent's change and not listed again.
+// attribute with both, which replaces existing objects that leave it unset; or
+// removes an ImportState or MoveState method or a state upgrader, which imports,
+// moved blocks or existing state rely on. A custom type is breaking because it
+// validates values and decides when two values are equal. Any other difference,
+// such as an added optional attribute, a deprecation, a changed description, a
+// removed validator or plan modifier, or another changed default, is listed as
+// non-breaking. Attributes and blocks under a removed or added parent are covered
+// by the parent's change and not listed again.
 func Diff(base, head Snapshot) []Change {
 	d := differ{}
 	d.subject = "provider"
@@ -89,6 +93,9 @@ func (d *differ) schema(base, head Schema) {
 		d.add(false, "description changed")
 	}
 	d.deprecation("", base.DeprecationMessage, head.DeprecationMessage)
+	d.validators("config", base.ConfigValidators, head.ConfigValidators)
+	d.methods(base, head)
+	d.stateUpgraders(base.StateUpgraders, head.StateUpgraders)
 
 	inBase := func(path string) bool { return has(base, path) }
 	inHead := func(path string) bool { return has(head, path) }
@@ -148,6 +155,7 @@ func (d *differ) attribute(what string, base, head Attribute) {
 	if base.Type != head.Type {
 		d.add(true, "%s type changed from %s to %s", what, base.Type, head.Type)
 	}
+	d.customType(what, base.CustomType, head.CustomType)
 	if mode(base) != mode(head) {
 		if reason := modeBreak(base, head); reason != "" {
 			d.add(true, "%s changed from %s to %s: %s", what, mode(base), mode(head), reason)
@@ -183,6 +191,7 @@ func (d *differ) block(what string, base, head Block) {
 	if base.Nesting != head.Nesting {
 		d.add(true, "%s nesting changed from %s to %s", what, base.Nesting, head.Nesting)
 	}
+	d.customType(what, base.CustomType, head.CustomType)
 	if base.MinItems != head.MinItems {
 		d.add(head.MinItems > base.MinItems, "%s min_items changed from %d to %d", what,
 			base.MinItems, head.MinItems)
@@ -198,6 +207,64 @@ func (d *differ) block(what string, base, head Block) {
 	}
 	d.planModifiers(what, base.PlanModifiers, head.PlanModifiers)
 	d.validators(what, base.Validators, head.Validators)
+}
+
+func (d *differ) customType(what, base, head string) {
+	if base != head {
+		d.add(true, "%s custom type changed from %s to %s", what, orNone(base), orNone(head))
+	}
+}
+
+// methods reports each optional framework method a schema gains or loses.
+func (d *differ) methods(base, head Schema) {
+	for _, method := range []struct {
+		name       string
+		base, head bool
+		// Why adding or removing the method is breaking, or "" when it is not.
+		addBreaks, removeBreaks string
+	}{
+		{"ValidateConfig", base.ValidateConfig, head.ValidateConfig,
+			"it may reject configurations the base accepted", ""},
+		{"ModifyPlan", base.ModifyPlan, head.ModifyPlan,
+			"it may fail plans or force replacement", ""},
+		{"ImportState", base.ImportState, head.ImportState,
+			"", "importing existing objects fails"},
+		{"MoveState", base.MoveState, head.MoveState,
+			"", "moved blocks from other resource types fail"},
+	} {
+		switch {
+		case method.head && !method.base:
+			d.addWithReason(method.addBreaks, "%s added", method.name)
+		case method.base && !method.head:
+			d.addWithReason(method.removeBreaks, "%s removed", method.name)
+		}
+	}
+}
+
+// addWithReason adds a change that is breaking, for the reason given, when reason
+// is not empty.
+func (d *differ) addWithReason(reason, format string, args ...any) {
+	if reason == "" {
+		d.add(false, format, args...)
+		return
+	}
+	d.add(true, format+": %s", append(args, reason)...)
+}
+
+// stateUpgraders reports a state upgrader added or removed. Removing one fails
+// state written at its version, which a user who skipped releases still has.
+func (d *differ) stateUpgraders(base, head []int64) {
+	for _, version := range base {
+		if !slices.Contains(head, version) {
+			d.add(true, "state upgrader from version %d removed: state at that version "+
+				"fails to upgrade", version)
+		}
+	}
+	for _, version := range head {
+		if !slices.Contains(base, version) {
+			d.add(false, "state upgrader from version %d added", version)
+		}
+	}
 }
 
 // deprecation reports a deprecation added, removed or reworded. None of these
@@ -235,6 +302,8 @@ func (d *differ) planModifiers(what string, base, head []string) {
 	}
 }
 
+// validators reports validators added, which may reject configurations the base
+// accepted, and validators removed. what is "config" for config validators.
 func (d *differ) validators(what string, base, head []string) {
 	added, removed := listDiff(base, head)
 	for _, validator := range added {

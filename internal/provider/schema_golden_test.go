@@ -25,9 +25,11 @@ var updateSchemaGolden = flag.Bool("update", false,
 	"rewrite "+schemaGoldenPath+" from the provider schema")
 
 // TestProviderSchemaGolden compares the provider schema, including each attribute's
-// plan modifiers, validators and default, with testdata/provider-schema.json, so
-// that every change to what users can configure shows up in review. After an
-// intended change, regenerate the file and review its diff:
+// plan modifiers, validators, default and custom type, and the optional methods of
+// the provider, each resource and each data source, such as ModifyPlan, with
+// testdata/provider-schema.json, so that every change to what users can configure
+// shows up in review. A change inside one of those methods does not; review it in
+// the code. After an intended change, regenerate the file and review its diff:
 //
 //	go test ./internal/provider/ -run TestProviderSchemaGolden -update
 func TestProviderSchemaGolden(t *testing.T) {

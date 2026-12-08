@@ -5,11 +5,18 @@
 // A snapshot holds what Terraform sees in the provider schema (types, required,
 // optional, computed, sensitive, descriptions, deprecation messages) and what it
 // does not: the descriptions of each attribute's and block's plan modifiers,
-// validators and default. A plan modifier is recorded as its Go type and its
-// description, because the framework's RequiresReplaceIf takes any description:
-// the type tells Diff that it can force replacement. Attributes and blocks are
-// keyed by their dotted path, so the attribute "url" inside the nested attribute
-// "mapping_rules" is "mapping_rules.url".
+// validators and default, the Go type of its custom type, and, for the provider,
+// each resource and each data source, the optional framework methods that can
+// reject a configuration, change a plan or read existing state. A plan modifier
+// is recorded as its Go type and its description, because the framework's
+// RequiresReplaceIf takes any description: the type tells Diff that it can force
+// replacement. Attributes and blocks are keyed by their dotted path, so the
+// attribute "url" inside the nested attribute "mapping_rules" is
+// "mapping_rules.url".
+//
+// A snapshot records that a method such as ModifyPlan exists, not what it does: a
+// change inside one does not show in the snapshot. Configure is not recorded,
+// since it only passes the provider's client on.
 //
 // CI decodes the base branch's snapshot file with the head branch's Decode, which
 // rejects unknown fields. A change to the file format may therefore only add
@@ -44,20 +51,33 @@ type Snapshot struct {
 	DataSources map[string]Schema `json:"data_sources"`
 }
 
-// Schema is the schema of the provider itself, of a resource or of a data source.
+// Schema is the schema of the provider itself, of a resource or of a data source,
+// with its optional framework methods. ConfigValidators holds the description of
+// each config validator. The provider and data sources can have only
+// ConfigValidators and ValidateConfig. StateUpgraders holds the prior schema
+// versions that UpgradeState upgrades state from, in order.
 type Schema struct {
 	Version            int64                `json:"version"`
 	Description        string               `json:"description,omitempty"`
 	DeprecationMessage string               `json:"deprecation_message,omitempty"`
+	ConfigValidators   []string             `json:"config_validators,omitempty"`
+	ValidateConfig     bool                 `json:"validate_config,omitempty"`
+	ModifyPlan         bool                 `json:"modify_plan,omitempty"`
+	ImportState        bool                 `json:"import_state,omitempty"`
+	MoveState          bool                 `json:"move_state,omitempty"`
+	StateUpgraders     []int64              `json:"state_upgraders,omitempty"`
 	Attributes         map[string]Attribute `json:"attributes,omitempty"`
 	Blocks             map[string]Block     `json:"blocks,omitempty"`
 }
 
 // Attribute is one attribute, at any nesting depth. Type is a Terraform type such
 // as "set(string)", or "<nesting>_nested" for a nested attribute, whose own
-// attributes are listed under its path.
+// attributes are listed under its path. CustomType is the Go type of the
+// attribute's custom type, such as "jsontypes.NormalizedType", and that of its
+// nested object's after "nested object: ".
 type Attribute struct {
 	Type               string   `json:"type"`
+	CustomType         string   `json:"custom_type,omitempty"`
 	Required           bool     `json:"required,omitempty"`
 	Optional           bool     `json:"optional,omitempty"`
 	Computed           bool     `json:"computed,omitempty"`
@@ -71,9 +91,11 @@ type Attribute struct {
 }
 
 // Block is one nested block, at any nesting depth. Its attributes and blocks are
-// listed under its path. A MaxItems of 0 means no limit.
+// listed under its path. A MaxItems of 0 means no limit. CustomType is recorded
+// as for an Attribute.
 type Block struct {
 	Nesting            string   `json:"nesting"`
+	CustomType         string   `json:"custom_type,omitempty"`
 	MinItems           int64    `json:"min_items,omitempty"`
 	MaxItems           int64    `json:"max_items,omitempty"`
 	Description        string   `json:"description,omitempty"`
@@ -83,8 +105,9 @@ type Block struct {
 }
 
 // Build takes the schema the provider serves over protocol 6, with no Terraform
-// CLI and no network, and adds the plan modifiers, validators and defaults of each
-// attribute and block from the provider's framework schemas.
+// CLI and no network, and adds the plan modifiers, validators, defaults and custom
+// types of each attribute and block from the provider's framework schemas, and
+// the optional methods of the provider, its resources and its data sources.
 func Build(ctx context.Context, p provider.Provider) (Snapshot, error) {
 	server := providerserver.NewProtocol6(p)()
 	resp, err := server.GetProviderSchema(ctx, &tfprotov6.GetProviderSchemaRequest{})
@@ -123,7 +146,7 @@ func Build(ctx context.Context, p provider.Provider) (Snapshot, error) {
 	for name, schema := range resp.DataSourceSchemas {
 		snapshot.DataSources[name] = fromProtocol(schema)
 	}
-	if err := addFrameworkDetails(ctx, p, snapshot); err != nil {
+	if err := addFrameworkDetails(ctx, p, &snapshot); err != nil {
 		return Snapshot{}, err
 	}
 	return snapshot, nil
@@ -238,10 +261,10 @@ func typeString(t tftypes.Type) string {
 	return t.String()
 }
 
-// addFrameworkDetails adds the plan modifiers, validators and defaults that the
-// protocol schema leaves out, taken from the framework schema of the provider and
-// of each resource and data source.
-func addFrameworkDetails(ctx context.Context, p provider.Provider, snapshot Snapshot) error {
+// addFrameworkDetails adds what the protocol schema leaves out: the plan
+// modifiers, validators, defaults and custom types from the framework schema of
+// the provider and of each resource and data source, and their optional methods.
+func addFrameworkDetails(ctx context.Context, p provider.Provider, snapshot *Snapshot) error {
 	var metadata provider.MetadataResponse
 	p.Metadata(ctx, provider.MetadataRequest{}, &metadata)
 
@@ -250,6 +273,7 @@ func addFrameworkDetails(ctx context.Context, p provider.Provider, snapshot Snap
 	if err := addDetails(ctx, snapshot.Provider, providerSchema.Schema); err != nil {
 		return fmt.Errorf("provider: %w", err)
 	}
+	addProviderMethods(ctx, &snapshot.Provider, p)
 
 	for _, newResource := range p.Resources(ctx) {
 		r := newResource()
@@ -264,6 +288,8 @@ func addFrameworkDetails(ctx context.Context, p provider.Provider, snapshot Snap
 		if err := addDetails(ctx, target, schema.Schema); err != nil {
 			return fmt.Errorf("resource %s: %w", name.TypeName, err)
 		}
+		addResourceMethods(ctx, &target, r)
+		snapshot.Resources[name.TypeName] = target
 	}
 
 	for _, newDataSource := range p.DataSources(ctx) {
@@ -279,16 +305,53 @@ func addFrameworkDetails(ctx context.Context, p provider.Provider, snapshot Snap
 		if err := addDetails(ctx, target, schema.Schema); err != nil {
 			return fmt.Errorf("data source %s: %w", name.TypeName, err)
 		}
+		addDataSourceMethods(ctx, &target, d)
+		snapshot.DataSources[name.TypeName] = target
 	}
 	return nil
 }
 
+func addProviderMethods(ctx context.Context, target *Schema, p provider.Provider) {
+	if v, ok := p.(provider.ProviderWithConfigValidators); ok {
+		target.ConfigValidators = describeConfigValidators(ctx, v.ConfigValidators(ctx))
+	}
+	_, target.ValidateConfig = p.(provider.ProviderWithValidateConfig)
+}
+
+func addResourceMethods(ctx context.Context, target *Schema, r resource.Resource) {
+	if v, ok := r.(resource.ResourceWithConfigValidators); ok {
+		target.ConfigValidators = describeConfigValidators(ctx, v.ConfigValidators(ctx))
+	}
+	_, target.ValidateConfig = r.(resource.ResourceWithValidateConfig)
+	_, target.ModifyPlan = r.(resource.ResourceWithModifyPlan)
+	_, target.ImportState = r.(resource.ResourceWithImportState)
+	_, target.MoveState = r.(resource.ResourceWithMoveState)
+	if u, ok := r.(resource.ResourceWithUpgradeState); ok {
+		target.StateUpgraders = slices.Sorted(maps.Keys(u.UpgradeState(ctx)))
+	}
+}
+
+func addDataSourceMethods(ctx context.Context, target *Schema, d datasource.DataSource) {
+	if v, ok := d.(datasource.DataSourceWithConfigValidators); ok {
+		target.ConfigValidators = describeConfigValidators(ctx, v.ConfigValidators(ctx))
+	}
+	_, target.ValidateConfig = d.(datasource.DataSourceWithValidateConfig)
+}
+
+// describeConfigValidators describes each config validator of the provider, a
+// resource or a data source, sorted.
+func describeConfigValidators[V describer](ctx context.Context, validators []V) []string {
+	w := detailWalker{ctx: ctx}
+	return w.describeList(reflect.ValueOf(validators), w.describe)
+}
+
 // addDetails walks a framework schema (the schema.Schema of the provider, a
-// resource or a data source) and fills in the plan modifiers, validators and
-// default of every attribute and block in target. The framework's attribute and
-// block types differ per value type but share the field names PlanModifiers,
-// Validators, Default, NestedObject, Attributes and Blocks, so the walk reads
-// them by name. It fails unless it reaches every attribute and block in target.
+// resource or a data source) and fills in the plan modifiers, validators,
+// default and custom type of every attribute and block in target. The
+// framework's attribute and block types differ per value type but share the
+// field names PlanModifiers, Validators, Default, CustomType, NestedObject,
+// Attributes and Blocks, so the walk reads them by name. It fails unless it
+// reaches every attribute and block in target.
 func addDetails(ctx context.Context, target Schema, frameworkSchema any) error {
 	w := detailWalker{ctx: ctx, target: target}
 	if err := w.walk("", reflect.ValueOf(frameworkSchema)); err != nil {
@@ -317,6 +380,7 @@ func (w *detailWalker) walk(prefix string, container reflect.Value) error {
 		if !ok {
 			return fmt.Errorf("framework attribute %q is not in the protocol schema", path)
 		}
+		attribute.CustomType = customType(value)
 		attribute.PlanModifiers = w.describeAll(value, "PlanModifiers", w.describePlanModifier)
 		attribute.Validators = w.describeAll(value, "Validators", w.describe)
 		attribute.Default = w.describe(fieldByName(value, "Default"))
@@ -333,6 +397,7 @@ func (w *detailWalker) walk(prefix string, container reflect.Value) error {
 		if !ok {
 			return fmt.Errorf("framework block %q is not in the protocol schema", path)
 		}
+		block.CustomType = customType(value)
 		block.PlanModifiers = w.describeAll(value, "PlanModifiers", w.describePlanModifier)
 		block.Validators = w.describeAll(value, "Validators", w.describe)
 		if err := w.walkNested(path, value, &block.PlanModifiers,
@@ -366,8 +431,31 @@ func (w *detailWalker) walkNested(path string, value reflect.Value, planModifier
 	return w.walk(path, value)
 }
 
+// customType returns the Go type of the CustomType of an attribute or block, and
+// that of its nested object's after "nested object: ", or "" when neither has one.
+func customType(value reflect.Value) string {
+	var types []string
+	if own := typeName(fieldByName(value, "CustomType")); own != "" {
+		types = append(types, own)
+	}
+	object := fieldByName(value, "NestedObject")
+	if nested := typeName(fieldByName(object, "CustomType")); nested != "" {
+		types = append(types, "nested object: "+nested)
+	}
+	return strings.Join(types, ", ")
+}
+
+// typeName returns the Go type of the value in an interface field, or "" when
+// the field is missing or nil.
+func typeName(field reflect.Value) string {
+	if !field.IsValid() || (field.Kind() == reflect.Interface && field.IsNil()) {
+		return ""
+	}
+	return fmt.Sprintf("%T", field.Interface())
+}
+
 // describer is the Description method shared by the framework's plan modifiers,
-// validators and defaults.
+// validators, config validators and defaults.
 type describer interface {
 	Description(context.Context) string
 }
@@ -376,7 +464,13 @@ type describer interface {
 // snapshot does not depend on declaration order.
 func (w *detailWalker) describeAll(value reflect.Value, field string,
 	describe func(reflect.Value) string) []string {
-	list := fieldByName(value, field)
+	return w.describeList(fieldByName(value, field), describe)
+}
+
+// describeList describes each element of a slice, sorted, or returns nil for an
+// empty slice or a value that is not one.
+func (w *detailWalker) describeList(list reflect.Value,
+	describe func(reflect.Value) string) []string {
 	if !list.IsValid() || list.Kind() != reflect.Slice || list.Len() == 0 {
 		return nil
 	}
@@ -401,8 +495,9 @@ func (w *detailWalker) describePlanModifier(value reflect.Value) string {
 	return typeName + ": " + description
 }
 
-// describe returns the description of a plan modifier, validator or default, or
-// its Go type when it has no description, and "" for a missing one.
+// describe returns the description of a plan modifier, validator, config
+// validator or default, or its Go type when it has no description, and "" for a
+// missing one.
 func (w *detailWalker) describe(value reflect.Value) string {
 	if !value.IsValid() || (value.Kind() == reflect.Interface && value.IsNil()) {
 		return ""

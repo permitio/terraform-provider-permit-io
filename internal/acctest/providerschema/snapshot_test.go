@@ -2,18 +2,28 @@ package providerschema
 
 import (
 	"context"
+	"go/ast"
+	"go/build"
+	"go/parser"
+	"go/token"
+	"maps"
+	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/hashicorp/terraform-plugin-framework-jsontypes/jsontypes"
 	"github.com/hashicorp/terraform-plugin-framework-validators/int64validator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/listvalidator"
+	"github.com/hashicorp/terraform-plugin-framework-validators/resourcevalidator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	dschema "github.com/hashicorp/terraform-plugin-framework/datasource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/function"
+	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/provider"
 	pschema "github.com/hashicorp/terraform-plugin-framework/provider/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
@@ -26,6 +36,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
+	"github.com/hashicorp/terraform-plugin-framework/types/basetypes"
 	"github.com/hashicorp/terraform-plugin-go/tfprotov6"
 )
 
@@ -106,14 +117,23 @@ func (testDataSource) Schema(_ context.Context, _ datasource.SchemaRequest,
 
 func (testDataSource) Read(context.Context, datasource.ReadRequest, *datasource.ReadResponse) {}
 
-// undescribedCheck is a validator and plan modifier with no description, so the
-// snapshot names its Go type. That name sorts after "nested object: ", which
-// shows whether an attribute's own entries and its nested object's are sorted
-// together.
+// undescribedCheck is a validator, config validator and plan modifier with no
+// description, so the snapshot names its Go type. That name sorts after "nested
+// object: ", which shows whether an attribute's own entries and its nested
+// object's are sorted together.
 type undescribedCheck struct{}
 
 func (undescribedCheck) Description(context.Context) string         { return "" }
 func (undescribedCheck) MarkdownDescription(context.Context) string { return "" }
+func (undescribedCheck) ValidateProvider(context.Context, provider.ValidateConfigRequest,
+	*provider.ValidateConfigResponse) {
+}
+func (undescribedCheck) ValidateResource(context.Context, resource.ValidateConfigRequest,
+	*resource.ValidateConfigResponse) {
+}
+func (undescribedCheck) ValidateDataSource(context.Context, datasource.ValidateConfigRequest,
+	*datasource.ValidateConfigResponse) {
+}
 func (undescribedCheck) ValidateObject(context.Context, validator.ObjectRequest,
 	*validator.ObjectResponse) {
 }
@@ -123,6 +143,13 @@ func (undescribedCheck) ValidateList(context.Context, validator.ListRequest,
 func (undescribedCheck) PlanModifyList(context.Context, planmodifier.ListRequest,
 	*planmodifier.ListResponse) {
 }
+
+// rulesType and ruleType are custom types, which a snapshot records by their Go
+// type.
+type (
+	rulesType struct{ basetypes.ListType }
+	ruleType  struct{ basetypes.ObjectType }
+)
 
 func testResourceSchema() rschema.Schema {
 	return rschema.Schema{
@@ -151,6 +178,7 @@ func testResourceSchema() rschema.Schema {
 			"old":     rschema.StringAttribute{Optional: true, DeprecationMessage: "Use key."},
 			"secret":  rschema.StringAttribute{Optional: true, WriteOnly: true},
 			"payload": rschema.DynamicAttribute{Optional: true},
+			"doc":     rschema.StringAttribute{Optional: true, CustomType: jsontypes.NormalizedType{}},
 			"meta": rschema.MapAttribute{
 				Optional: true,
 				ElementType: types.ObjectType{AttrTypes: map[string]attr.Type{
@@ -160,6 +188,7 @@ func testResourceSchema() rschema.Schema {
 			},
 			"rules": rschema.ListNestedAttribute{
 				Optional:      true,
+				CustomType:    rulesType{},
 				PlanModifiers: []planmodifier.List{undescribedCheck{}},
 				Validators:    []validator.List{undescribedCheck{}},
 				NestedObject: rschema.NestedAttributeObject{
@@ -170,6 +199,7 @@ func testResourceSchema() rschema.Schema {
 							Validators: []validator.Int64{int64validator.AtLeast(0)},
 						},
 					},
+					CustomType:    ruleType{},
 					PlanModifiers: []planmodifier.Object{objectplanmodifier.UseStateForUnknown()},
 					Validators:    []validator.Object{undescribedCheck{}},
 				},
@@ -191,6 +221,7 @@ func testResourceSchema() rschema.Schema {
 				PlanModifiers: []planmodifier.List{listplanmodifier.RequiresReplace()},
 				Validators:    []validator.List{listvalidator.SizeAtLeast(1)},
 				NestedObject: rschema.NestedBlockObject{
+					CustomType: ruleType{},
 					Attributes: map[string]rschema.Attribute{
 						"name": rschema.StringAttribute{Required: true},
 					},
@@ -244,8 +275,10 @@ func TestBuild(t *testing.T) {
 				"old":     {Type: "string", Optional: true, DeprecationMessage: "Use key."},
 				"secret":  {Type: "string", Optional: true, WriteOnly: true},
 				"payload": {Type: "dynamic", Optional: true},
+				"doc":     {Type: "string", CustomType: "jsontypes.NormalizedType", Optional: true},
 				"meta":    {Type: "map(object({a=list(bool), b=number}))", Optional: true},
 				"rules": {Type: "list_nested", Optional: true,
+					CustomType: "providerschema.rulesType, nested object: providerschema.ruleType",
 					PlanModifiers: []string{
 						"nested object: " + objectUseStateForUnknown,
 						"providerschema.undescribedCheck",
@@ -265,7 +298,7 @@ func TestBuild(t *testing.T) {
 			},
 			Blocks: map[string]Block{
 				"timeouts": {Nesting: "single"},
-				"step": {Nesting: "list",
+				"step": {Nesting: "list", CustomType: "nested object: providerschema.ruleType",
 					PlanModifiers: []string{listRequiresReplace},
 					Validators:    []string{"list must contain at least 1 elements"}},
 				"step.input": {Nesting: "set"},
@@ -342,6 +375,307 @@ func TestDescribePlanModifier(t *testing.T) {
 		t.Errorf("describePlanModifier() =\n\t%s\nwant\n\t%s", strings.Join(got, "\n\t"),
 			strings.Join(want, "\n\t"))
 	}
+}
+
+// testProviderWithMethods is testProvider with every optional method that a
+// snapshot records on the provider, its resource and its data source.
+type testProviderWithMethods struct {
+	testProvider
+}
+
+func (testProviderWithMethods) ConfigValidators(context.Context) []provider.ConfigValidator {
+	return []provider.ConfigValidator{undescribedCheck{}}
+}
+
+func (testProviderWithMethods) ValidateConfig(context.Context, provider.ValidateConfigRequest,
+	*provider.ValidateConfigResponse) {
+}
+
+func (p testProviderWithMethods) Resources(context.Context) []func() resource.Resource {
+	return []func() resource.Resource{func() resource.Resource {
+		return testResourceWithMethods{testResource{schema: p.resourceSchema}}
+	}}
+}
+
+func (testProviderWithMethods) DataSources(context.Context) []func() datasource.DataSource {
+	return []func() datasource.DataSource{func() datasource.DataSource {
+		return testDataSourceWithMethods{}
+	}}
+}
+
+type testResourceWithMethods struct {
+	testResource
+}
+
+func (testResourceWithMethods) ConfigValidators(context.Context) []resource.ConfigValidator {
+	return []resource.ConfigValidator{
+		undescribedCheck{},
+		resourcevalidator.Conflicting(path.MatchRoot("key"), path.MatchRoot("old")),
+	}
+}
+
+func (testResourceWithMethods) ValidateConfig(context.Context, resource.ValidateConfigRequest,
+	*resource.ValidateConfigResponse) {
+}
+
+func (testResourceWithMethods) ModifyPlan(context.Context, resource.ModifyPlanRequest,
+	*resource.ModifyPlanResponse) {
+}
+
+func (testResourceWithMethods) ImportState(context.Context, resource.ImportStateRequest,
+	*resource.ImportStateResponse) {
+}
+
+func (testResourceWithMethods) MoveState(context.Context) []resource.StateMover {
+	return nil
+}
+
+func (testResourceWithMethods) UpgradeState(context.Context) map[int64]resource.StateUpgrader {
+	return map[int64]resource.StateUpgrader{1: {}, 0: {}}
+}
+
+type testDataSourceWithMethods struct {
+	testDataSource
+}
+
+func (testDataSourceWithMethods) ConfigValidators(
+	context.Context) []datasource.ConfigValidator {
+	return []datasource.ConfigValidator{undescribedCheck{}}
+}
+
+func (testDataSourceWithMethods) ValidateConfig(context.Context,
+	datasource.ValidateConfigRequest, *datasource.ValidateConfigResponse) {
+}
+
+// TestBuildRecordsMethods builds the same provider without and with every
+// optional method a snapshot records, checks that only those fields differ, and
+// that Diff reports each method added and removed.
+func TestBuildRecordsMethods(t *testing.T) {
+	const conflicting = "These attributes cannot be configured together: [key,old]"
+	without, err := Build(t.Context(), testProvider{resourceSchema: testResourceSchema()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	with, err := Build(t.Context(),
+		testProviderWithMethods{testProvider{resourceSchema: testResourceSchema()}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := without
+	want.Resources = maps.Clone(without.Resources)
+	want.DataSources = maps.Clone(without.DataSources)
+	want.Provider.ConfigValidators = []string{"providerschema.undescribedCheck"}
+	want.Provider.ValidateConfig = true
+	thing := want.Resources["example_thing"]
+	thing.ConfigValidators = []string{conflicting, "providerschema.undescribedCheck"}
+	thing.ValidateConfig = true
+	thing.ModifyPlan = true
+	thing.ImportState = true
+	thing.MoveState = true
+	thing.StateUpgraders = []int64{0, 1}
+	want.Resources["example_thing"] = thing
+	lookup := want.DataSources["example_lookup"]
+	lookup.ConfigValidators = []string{"providerschema.undescribedCheck"}
+	lookup.ValidateConfig = true
+	want.DataSources["example_lookup"] = lookup
+	if !reflect.DeepEqual(with, want) {
+		gotJSON, _ := Encode(with)
+		wantJSON, _ := Encode(want)
+		t.Errorf("Build() =\n%s\nwant\n%s", gotJSON, wantJSON)
+	}
+
+	const (
+		ofProvider = "provider: "
+		ofResource = "resource example_thing: "
+		ofLookup   = "data source example_lookup: "
+		rejects    = ": it may reject configurations the base accepted"
+	)
+	tests := []struct {
+		name       string
+		base, head Snapshot
+		want       []string
+	}{
+		{
+			name: "added",
+			base: without,
+			head: with,
+			want: []string{
+				"BREAKING      " + ofProvider + "config validator added: " +
+					"providerschema.undescribedCheck",
+				"BREAKING      " + ofProvider + "ValidateConfig added" + rejects,
+				"BREAKING      " + ofResource + "config validator added: " + conflicting,
+				"BREAKING      " + ofResource + "config validator added: " +
+					"providerschema.undescribedCheck",
+				"BREAKING      " + ofResource + "ValidateConfig added" + rejects,
+				"BREAKING      " + ofResource + "ModifyPlan added: it may fail plans or force " +
+					"replacement",
+				"non-breaking  " + ofResource + "ImportState added",
+				"non-breaking  " + ofResource + "MoveState added",
+				"non-breaking  " + ofResource + "state upgrader from version 0 added",
+				"non-breaking  " + ofResource + "state upgrader from version 1 added",
+				"BREAKING      " + ofLookup + "config validator added: " +
+					"providerschema.undescribedCheck",
+				"BREAKING      " + ofLookup + "ValidateConfig added" + rejects,
+			},
+		},
+		{
+			name: "removed",
+			base: with,
+			head: without,
+			want: []string{
+				"non-breaking  " + ofProvider + "config validator removed: " +
+					"providerschema.undescribedCheck",
+				"non-breaking  " + ofProvider + "ValidateConfig removed",
+				"non-breaking  " + ofResource + "config validator removed: " + conflicting,
+				"non-breaking  " + ofResource + "config validator removed: " +
+					"providerschema.undescribedCheck",
+				"non-breaking  " + ofResource + "ValidateConfig removed",
+				"non-breaking  " + ofResource + "ModifyPlan removed",
+				"BREAKING      " + ofResource + "ImportState removed: importing existing " +
+					"objects fails",
+				"BREAKING      " + ofResource + "MoveState removed: moved blocks from other " +
+					"resource types fail",
+				"BREAKING      " + ofResource + "state upgrader from version 0 removed: state " +
+					"at that version fails to upgrade",
+				"BREAKING      " + ofResource + "state upgrader from version 1 removed: state " +
+					"at that version fails to upgrade",
+				"non-breaking  " + ofLookup + "config validator removed: " +
+					"providerschema.undescribedCheck",
+				"non-breaking  " + ofLookup + "ValidateConfig removed",
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var got []string
+			for _, change := range Diff(tt.base, tt.head) {
+				got = append(got, change.String())
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("Diff() =\n\t%s\nwant\n\t%s", strings.Join(got, "\n\t"),
+					strings.Join(tt.want, "\n\t"))
+			}
+		})
+	}
+}
+
+// TestBuildRecordsCustomTypes builds a resource with and without a custom type on
+// an attribute and checks that Diff reports it.
+func TestBuildRecordsCustomTypes(t *testing.T) {
+	base, err := Build(t.Context(), testProvider{resourceSchema: testResourceSchema()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	headSchema := testResourceSchema()
+	headSchema.Attributes["doc"] = rschema.StringAttribute{Optional: true}
+	head, err := Build(t.Context(), testProvider{resourceSchema: headSchema})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, change := range Diff(base, head) {
+		got = append(got, change.String())
+	}
+	want := []string{`BREAKING      resource example_thing: attribute "doc" custom type ` +
+		`changed from "jsontypes.NormalizedType" to none`}
+	if !slices.Equal(got, want) {
+		t.Errorf("Diff() =\n\t%s\nwant\n\t%s", strings.Join(got, "\n\t"),
+			strings.Join(want, "\n\t"))
+	}
+}
+
+// TestFrameworkInterfaces lists the optional interfaces that the framework's
+// provider, resource and data source packages declare, and fails on one that a
+// snapshot neither records nor refuses, so that a framework upgrade cannot add a
+// way to reject a configuration or change a plan that the snapshot leaves out.
+func TestFrameworkInterfaces(t *testing.T) {
+	const refused = "checkRecordable refuses it"
+	handled := map[string]string{
+		"provider.ProviderWithConfigValidators":     "Schema.ConfigValidators",
+		"provider.ProviderWithValidateConfig":       "Schema.ValidateConfig",
+		"provider.ProviderWithActions":              refused,
+		"provider.ProviderWithEphemeralResources":   refused,
+		"provider.ProviderWithFunctions":            refused,
+		"provider.ProviderWithListResources":        refused,
+		"provider.ProviderWithMetaSchema":           refused,
+		"provider.ProviderWithStateStores":          refused,
+		"resource.ResourceWithConfigure":            "not recorded: it passes the client on",
+		"resource.ResourceWithConfigValidators":     "Schema.ConfigValidators",
+		"resource.ResourceWithValidateConfig":       "Schema.ValidateConfig",
+		"resource.ResourceWithModifyPlan":           "Schema.ModifyPlan",
+		"resource.ResourceWithImportState":          "Schema.ImportState",
+		"resource.ResourceWithMoveState":            "Schema.MoveState",
+		"resource.ResourceWithUpgradeState":         "Schema.StateUpgraders",
+		"resource.ResourceWithIdentity":             refused,
+		"resource.ResourceWithUpgradeIdentity":      "needs an identity, which " + refused,
+		"datasource.DataSourceWithConfigure":        "not recorded: it passes the client on",
+		"datasource.DataSourceWithConfigValidators": "Schema.ConfigValidators",
+		"datasource.DataSourceWithValidateConfig":   "Schema.ValidateConfig",
+	}
+	var declared []string
+	for _, pkg := range []string{"provider", "resource", "datasource"} {
+		declared = append(declared, optionalInterfaces(t, pkg)...)
+	}
+	for _, name := range declared {
+		if _, ok := handled[name]; !ok {
+			t.Errorf("the framework declares %s, which a snapshot neither records nor "+
+				"refuses; record it in Schema, report it in Diff and add it here", name)
+		}
+	}
+	for name := range handled {
+		if !slices.Contains(declared, name) {
+			t.Errorf("the framework no longer declares %s; remove it here", name)
+		}
+	}
+}
+
+// optionalInterfaces returns the interfaces whose names contain "With", such as
+// ResourceWithModifyPlan, that a terraform-plugin-framework package declares,
+// prefixed with the package name.
+func optionalInterfaces(t *testing.T, pkg string) []string {
+	t.Helper()
+	found, err := build.Import("github.com/hashicorp/terraform-plugin-framework/"+pkg, ".",
+		build.FindOnly)
+	if err != nil {
+		t.Fatalf("finding the framework's %s package: %v", pkg, err)
+	}
+	entries, err := os.ReadDir(found.Dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	fset := token.NewFileSet()
+	for _, entry := range entries {
+		if !strings.HasSuffix(entry.Name(), ".go") || strings.HasSuffix(entry.Name(), "_test.go") {
+			continue
+		}
+		file, err := parser.ParseFile(fset, filepath.Join(found.Dir, entry.Name()), nil,
+			parser.SkipObjectResolution)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, decl := range file.Decls {
+			typeDecl, ok := decl.(*ast.GenDecl)
+			if !ok || typeDecl.Tok != token.TYPE {
+				continue
+			}
+			for _, spec := range typeDecl.Specs {
+				typeSpec, ok := spec.(*ast.TypeSpec)
+				if !ok {
+					continue
+				}
+				_, isInterface := typeSpec.Type.(*ast.InterfaceType)
+				if isInterface && strings.Contains(typeSpec.Name.Name, "With") {
+					names = append(names, pkg+"."+typeSpec.Name.Name)
+				}
+			}
+		}
+	}
+	if len(names) == 0 {
+		t.Fatalf("DID NOT RUN: found no optional interfaces in %s", found.Dir)
+	}
+	return names
 }
 
 // testProviderWithFunction serves a provider function, which a snapshot does not
@@ -647,7 +981,7 @@ func TestAddFrameworkDetailsErrors(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			snapshot := clone(t, built)
 			tt.change(&snapshot)
-			err := addFrameworkDetails(t.Context(), p, snapshot)
+			err := addFrameworkDetails(t.Context(), p, &snapshot)
 			switch {
 			case tt.want == "" && err != nil:
 				t.Fatalf("addFrameworkDetails() error = %v, want none", err)

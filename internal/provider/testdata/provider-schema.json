@@ -31,6 +31,7 @@
     "permitio_condition_set_rule": {
       "version": 0,
       "description": "Grants a permission to the users in a user set on the resources in a resource set. Every argument forces replacement: changing one removes the rule and creates a new one. See [our documentation](https://api.permit.io/v2/redoc#tag/Condition-Set-Rules) for more information on condition set rules.",
+      "import_state": true,
       "attributes": {
         "environment_id": {
           "type": "string",
@@ -93,6 +94,7 @@
     "permitio_group_resource_instance_role_assignment": {
       "version": 0,
       "description": "Assigns a role to a group on a specific resource instance within a tenant. This uses the Permit.io Groups API to manage group-level permissions on resource instances. For user-specific assignments, use `permitio_resource_instance_role_assignment` instead. Every argument forces replacement: changing one removes the assignment and creates a new one.",
+      "import_state": true,
       "attributes": {
         "group": {
           "type": "string",
@@ -153,6 +155,11 @@
     "permitio_proxy_config": {
       "version": 0,
       "description": "Manages a proxy config: how the Permit Proxy authenticates to a backend service, and which requests to it map to which resource actions. See [the documentation](https://api.permit.io/v2/redoc#tag/Proxy-Config/operation/create_proxy_config) for more information about proxy configs.",
+      "config_validators": [
+        "These attributes cannot be configured together: [auth_secret.basic,auth_secret.bearer,auth_secret.headers]"
+      ],
+      "validate_config": true,
+      "import_state": true,
       "attributes": {
         "auth_mechanism": {
           "type": "string",
@@ -279,6 +286,7 @@
     "permitio_relation": {
       "version": 0,
       "description": "Manages a relation between two resources, such as \"folder is parent of file\", for relationship-based access control with `permitio_role_derivation`. Permit cannot update a relation, so changing any argument replaces it. See [the documentation](https://api.permit.io/v2/redoc#tag/Resource-Relations/operation/create_resource_relation) for more information about Relations",
+      "import_state": true,
       "attributes": {
         "created_at": {
           "type": "string",
@@ -387,6 +395,7 @@
     "permitio_resource": {
       "version": 0,
       "description": "Manages a resource: a type of object that your application protects, such as a document, with the actions users can take on it and the attributes that policies can check. See [the documentation](https://api.permit.io/v2/redoc#tag/Resources/operation/create_resource) for more information about resources.",
+      "import_state": true,
       "attributes": {
         "actions": {
           "type": "map_nested",
@@ -507,9 +516,11 @@
     "permitio_resource_instance": {
       "version": 0,
       "description": "Manages a Permit.io resource instance. Resource instances represent specific objects of a resource type (e.g., a specific document, project, or folder). See [the documentation](https://api.permit.io/v2/redoc#tag/Resource-Instances) for more information.",
+      "import_state": true,
       "attributes": {
         "attributes": {
           "type": "string",
+          "custom_type": "jsontypes.NormalizedType",
           "optional": true,
           "description": "Arbitrary resource instance attributes in JSON format that will be used to enforce attribute-based access control policies. A JSON object, such as `jsonencode({ pages = 12 })`. Differences in whitespace and key order from the object Permit returns do not show as changes. Leaving the argument out means the instance has no attributes, so removing it clears them in Permit."
         },
@@ -598,6 +609,7 @@
     "permitio_resource_instance_role_assignment": {
       "version": 0,
       "description": "Assigns a role to a user on a specific resource instance within a tenant. This is for instance-level permissions (e.g., giving a user editor access to a specific document). For tenant-level role assignments, use `permitio_role_assignment` instead. Every argument forces replacement: changing one removes the assignment and creates a new one.",
+      "import_state": true,
       "attributes": {
         "created_at": {
           "type": "string",
@@ -690,9 +702,12 @@
     "permitio_resource_set": {
       "version": 0,
       "description": "Manages a resource set: a condition set that selects the instances of a resource by their attributes, for use in a `permitio_condition_set_rule`. See [our documentation](https://api.permit.io/v2/redoc#tag/Condition-Sets/operation/create_condition_set) for more information on condition sets.",
+      "modify_plan": true,
+      "import_state": true,
       "attributes": {
         "conditions": {
           "type": "string",
+          "custom_type": "jsontypes.NormalizedType",
           "required": true,
           "description": "a boolean expression that consists of multiple conditions, with and/or logic. A JSON object, such as `jsonencode({ allOf = [...] })`. Differences in whitespace and key order from the object Permit returns do not show as changes."
         },
@@ -764,6 +779,7 @@
     "permitio_role": {
       "version": 0,
       "description": "Manages a role: a top-level role, or with `resource` a role on that resource. See [the documentation](https://api.permit.io/v2/redoc#tag/Roles/operation/create_role) for more information about roles.\n You can also read about Resource Roles [here](https://api.permit.io/v2/redoc#tag/Resource-Roles/operation/create_resource_role).",
+      "import_state": true,
       "attributes": {
         "created_at": {
           "type": "string",
@@ -865,6 +881,7 @@
     "permitio_role_assignment": {
       "version": 0,
       "description": "Assigns a top-level role to a user within a specific tenant. Every argument forces replacement: changing one removes the assignment and creates a new one.",
+      "import_state": true,
       "attributes": {
         "created_at": {
           "type": "string",
@@ -938,6 +955,7 @@
     "permitio_role_derivation": {
       "version": 0,
       "description": "Grants `to_role` on `resource` to every user who has `role` on an `on_resource` instance linked by the `linked_by` relation. For example, `role = \"manager\"`, `on_resource = \"folder\"`, `to_role = \"editor\"`, `resource = \"file\"` and `linked_by = \"parent\"` make folder managers editors of the files in their folders. Every argument forces replacement: changing one removes the derivation and creates a new one. See [the documentation](https://api.permit.io/v2/redoc#tag/Implicit-Grants/operation/create_implicit_grant) for more information on role derivations.",
+      "import_state": true,
       "attributes": {
         "linked_by": {
           "type": "string",
@@ -999,9 +1017,11 @@
     "permitio_tenant": {
       "version": 0,
       "description": "Manages a Permit.io tenant. Tenants represent isolated groups or organizations within your application. See [the documentation](https://api.permit.io/v2/redoc#tag/Tenants) for more information about tenants.",
+      "import_state": true,
       "attributes": {
         "attributes": {
           "type": "string",
+          "custom_type": "jsontypes.NormalizedType",
           "optional": true,
           "description": "Arbitrary tenant attributes in JSON format that will be used to enforce attribute-based access control policies. A JSON object, such as `jsonencode({ tier = \"gold\" })`. Differences in whitespace and key order from the object Permit returns do not show as changes. Leaving the argument out means the tenant has no attributes, so removing it clears them in Permit."
         },
@@ -1079,6 +1099,7 @@
     "permitio_user_attribute": {
       "version": 0,
       "description": "See [the documentation](https://api.permit.io/v2/redoc#tag/User-Attributes/operation/create_user_attribute) for more information about User Attributes",
+      "import_state": true,
       "attributes": {
         "created_at": {
           "type": "string",
@@ -1165,9 +1186,11 @@
     "permitio_user_set": {
       "version": 0,
       "description": "Manages a user set: a condition set that selects users by their attributes, for use in a `permitio_condition_set_rule`. See [our documentation](https://api.permit.io/v2/redoc#tag/Condition-Sets/operation/create_condition_set) for more information on condition sets.",
+      "import_state": true,
       "attributes": {
         "conditions": {
           "type": "string",
+          "custom_type": "jsontypes.NormalizedType",
           "required": true,
           "description": "a boolean expression that consists of multiple conditions, with and/or logic. A JSON object, such as `jsonencode({ allOf = [...] })`. Differences in whitespace and key order from the object Permit returns do not show as changes."
         },
@@ -1239,6 +1262,7 @@
       "attributes": {
         "conditions": {
           "type": "string",
+          "custom_type": "jsontypes.NormalizedType",
           "optional": true,
           "computed": true,
           "description": "The conditions of the set, as a JSON object; read them with `jsondecode`. Setting it does not filter the lookup: Permit's value replaces it."
