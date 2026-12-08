@@ -718,9 +718,9 @@ jobs:
   # Runs the acceptance tests against the Permit API on Terraform 1.0 to 1.4, below
   # the supported floor (1.5.7): extra coverage, not a support claim. Each version
   # has its own Permit environment and API key, and the check names stay as they
-  # are. These legs will move to one Terraform version with scratch environments
-  # once PER-16580 lands. They start only after the build, the offline tests and the
-  # prek hooks pass.
+  # are. These legs will move to one Terraform version once each run can get a
+  # scratch Permit environment of its own. They start only after the build, the
+  # offline tests and the prek hooks pass.
   test:
     name: Terraform Provider Acceptance Tests (${{ matrix.terraform }})
     needs: [build, offline, prek]
