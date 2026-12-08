@@ -120,7 +120,7 @@ To use the provider, one of:
 - [Terraform](https://developer.hashicorp.com/terraform/install) 1.5.7 or later. The offline
   tests, against a mock of the Permit API, run on 1.5.7 and 1.17.
 - [OpenTofu](https://opentofu.org/docs/intro/install/) 1.11 or later. The offline tests run on
-  1.11 and 1.12.
+  1.11, 1.12 and 1.13.
 
 To build the provider from source: [Go](https://go.dev/doc/install) 1.26 or later.
 

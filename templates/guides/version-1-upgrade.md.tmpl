@@ -145,7 +145,7 @@ terraform {
 
 ### C2. OpenTofu 1.11 or later
 
-**What changed.** 1.0 declares support for OpenTofu 1.11 or later. The offline tests run on OpenTofu 1.11 and 1.12.
+**What changed.** 1.0 declares support for OpenTofu 1.11 or later. The offline tests run on OpenTofu 1.11, 1.12 and 1.13.
 
 **Who is affected.** OpenTofu users. 0.0.x declared no OpenTofu support.
 
