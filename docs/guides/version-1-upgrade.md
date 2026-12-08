@@ -234,9 +234,9 @@ resource "permitio_condition_set_rule" "reviewers_read_drafts" {
 
 **What changed.** `resource` is removed from `permitio_user_set`. The API drops it, so it never had an effect, and it showed a change on every plan. It stays on `permitio_resource_set`. It is removed now rather than deprecated, because it never worked.
 
-**Who is affected.** User sets that set `resource`, and states that 0.0.x wrote for user sets.
+**Who is affected.** User sets that set `resource` or list it in `ignore_changes`, and states that 0.0.x wrote for user sets.
 
-**What to do.** Delete `resource` from every `permitio_user_set`. Then run `terraform apply -refresh-only` and approve it, even if no user set had `resource`. Until an apply writes the state again, `terraform show -json` and `terraform state show` fail on user sets that 0.0.x wrote to the state, with `unsupported attribute "resource"`.
+**What to do.** Delete `resource` from every `permitio_user_set`, and from the `ignore_changes` of their `lifecycle` blocks. Then run `terraform apply -refresh-only` and approve it, even if no user set had `resource`. Until an apply writes the state again, `terraform show -json` and `terraform state show` fail on user sets that 0.0.x wrote to the state, with `unsupported attribute "resource"`.
 
 Before (0.0.x):
 
@@ -263,7 +263,7 @@ resource "permitio_user_set" "reviewers" {
 }
 ```
 
-**Plan impact:** Plan error (`An argument named "resource" is not expected here`) until you remove it. None after that.
+**Plan impact:** Plan error (`An argument named "resource" is not expected here`, or `Unsupported attribute` for `resource` in `ignore_changes`) until you remove it. None after that.
 
 ### S5. `updated_at` is read-only
 
