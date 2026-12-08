@@ -122,8 +122,8 @@ func writeCoverage(t *testing.T, spec, triage string) string {
 
 func runCheck(t *testing.T, dir string, f facts, live string) *runResult {
 	t.Helper()
-	gather := func(string) (facts, error) { return f, nil }
-	return check(options{dir: dir, root: ".", live: live}, gather, testMinimums)
+	gather := func() (facts, error) { return f, nil }
+	return check(options{dir: dir, live: live}, gather, testMinimums)
 }
 
 // wantResult fails the test unless the result has the exit code and, for each of
@@ -377,8 +377,8 @@ func TestCheck(t *testing.T) {
 			if strings.HasPrefix(tt.name, "a spec with too few operations") {
 				least.operations = 7
 			}
-			gather := func(string) (facts, error) { return f, nil }
-			r := check(options{dir: writeCoverage(t, spec, triage), root: "."}, gather, least)
+			gather := func() (facts, error) { return f, nil }
+			r := check(options{dir: writeCoverage(t, spec, triage)}, gather, least)
 			wantResult(t, r, tt.code, tt.want...)
 		})
 	}
@@ -421,8 +421,8 @@ func TestCheckDidNotRunOnItsInputs(t *testing.T) {
 		})
 	}
 	t.Run("the walk failed", func(t *testing.T) {
-		gather := func(string) (facts, error) { return facts{}, errors.New("loading failed") }
-		r := check(options{dir: writeCoverage(t, testSpec, testTriage), root: "."}, gather,
+		gather := func() (facts, error) { return facts{}, errors.New("loading failed") }
+		r := check(options{dir: writeCoverage(t, testSpec, testTriage)}, gather,
 			testMinimums)
 		wantResult(t, r, exitDidNotRun, "loading failed")
 	})

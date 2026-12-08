@@ -56,8 +56,9 @@
 //	   operations or 40 tags in the spec, 50 SDK call sites, 150 generated client
 //	   operations, 14 resources or 5 data sources)
 //
-// Run it from the repository root. Build it first; go run reports every non-zero
-// exit as 1:
+// Run it from the root of the checkout it was built from: it reads the call sites
+// and the SDK's source there, and the provider's surfaces and the SDK's models
+// from itself. Build it first; go run reports every non-zero exit as 1:
 //
 //	go build -o apicoverage ./internal/acctest/apicoverage
 //	./apicoverage                   # check the vendored spec
@@ -90,16 +91,17 @@ const (
 	triageName = "operations.yaml"
 )
 
-// gatherFunc walks the module at root.
-type gatherFunc func(root string) (facts, error)
+// gatherFunc walks the provider and the SDK.
+type gatherFunc func() (facts, error)
 
 func main() {
-	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr, gatherFacts, time.Now))
+	gather := func() (facts, error) { return gatherFacts(".") }
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr, gather, time.Now))
 }
 
 type options struct {
-	dir, root, live string
-	updateLock      bool
+	dir, live  string
+	updateLock bool
 }
 
 func parseArgs(args []string, stderr io.Writer) (options, error) {
@@ -107,7 +109,6 @@ func parseArgs(args []string, stderr io.Writer) (options, error) {
 	flags.SetOutput(stderr)
 	var opts options
 	flags.StringVar(&opts.dir, "dir", "coverage", "the directory with the spec, lock and triage")
-	flags.StringVar(&opts.root, "root", ".", "the module root")
 	flags.StringVar(&opts.live, "live", "", "a fetched spec to check instead of the vendored one")
 	flags.BoolVar(&opts.updateLock, "update-lock", false,
 		"pin the vendored spec in the lock file and exit")
@@ -198,7 +199,7 @@ func check(opts options, gather gatherFunc, least minimums) *runResult {
 	if len(r.notRun) > 0 {
 		return r
 	}
-	f, err := gather(opts.root)
+	f, err := gather()
 	if err != nil {
 		return notRun(err)
 	}

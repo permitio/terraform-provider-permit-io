@@ -27,7 +27,7 @@ func TestRunUpdateLock(t *testing.T) {
 	now := func() time.Time {
 		return time.Date(2026, 9, 30, 12, 0, 0, 0, time.FixedZone("x", 3600))
 	}
-	noWalk := func(string) (facts, error) {
+	noWalk := func() (facts, error) {
 		t.Fatal("-update-lock walked the provider")
 		return facts{}, nil
 	}
@@ -96,7 +96,7 @@ func TestRunUpdateLock(t *testing.T) {
 func TestRunReport(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	code := run([]string{"-dir", t.TempDir()}, &stdout, &stderr,
-		func(string) (facts, error) { return facts{}, nil }, time.Now)
+		func() (facts, error) { return facts{}, nil }, time.Now)
 	if code != exitDidNotRun || !strings.Contains(stdout.String(), "**DID NOT RUN**") {
 		t.Errorf("exit code %d, report:\n%s", code, stdout.String())
 	}
