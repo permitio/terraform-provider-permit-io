@@ -230,22 +230,41 @@ func (c *proxyConfigResource) ConfigValidators(context.Context) []resource.Confi
 	}
 }
 
-func (c *proxyConfigResource) ValidateConfig(ctx context.Context, req resource.ValidateConfigRequest, resp *resource.ValidateConfigResponse) {
-	var data proxyConfigModel
+// ValidateConfig checks that auth_secret has the secret auth_mechanism names. It
+// reads only those two attributes, and skips the check while either is unknown,
+// as Terraform's validate walk holds a value from a variable or another resource.
+func (c *proxyConfigResource) ValidateConfig(
+	ctx context.Context, req resource.ValidateConfigRequest, resp *resource.ValidateConfigResponse,
+) {
+	var mechanism types.String
+	var secret types.Object
+	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("auth_mechanism"), &mechanism)...)
+	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("auth_secret"), &secret)...)
+	if resp.Diagnostics.HasError() || mechanism.IsUnknown() || secret.IsUnknown() || secret.IsNull() {
+		return
+	}
 
-	resp.Diagnostics.Append(req.Config.Get(ctx, &data)...)
-
+	var field string
+	switch {
+	case strings.EqualFold(mechanism.ValueString(), string(models.BASIC)):
+		field = "basic"
+	case strings.EqualFold(mechanism.ValueString(), string(models.BEARER)):
+		field = "bearer"
+	default:
+		return
+	}
+	var value types.String
+	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("auth_secret").AtName(field),
+		&value)...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
-
-	if strings.EqualFold(data.AuthMechanism.ValueString(), string(models.BASIC)) && data.AuthSecret.Basic.IsNull() {
-		resp.Diagnostics.AddError("auth_mechanism was set to `basic` but auth_secret.basic is not set", "")
-		return
-	}
-
-	if strings.EqualFold(data.AuthMechanism.ValueString(), string(models.BEARER)) && data.AuthSecret.Bearer.IsNull() {
-		resp.Diagnostics.AddError("auth_mechanism was set to `bearer` but auth_secret.bearer is not set", "")
+	if value.IsNull() {
+		resp.Diagnostics.AddError(
+			fmt.Sprintf("auth_mechanism was set to `%s` but auth_secret.%s is not set", field, field),
+			fmt.Sprintf("Set auth_secret.%s to the secret the Permit Proxy sends, or set "+
+				"auth_mechanism to the one the secret is for.", field),
+		)
 		return
 	}
 }
