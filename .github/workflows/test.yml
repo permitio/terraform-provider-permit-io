@@ -182,12 +182,61 @@ jobs:
           done
           exit 1
 
+  # Runs the hooks in .pre-commit-config.yaml, actionlint and zizmor, on every file; their revs
+  # set the versions. zizmor gets the job's read-only token for its online audits: a GitHub API
+  # outage or rate limit fails the job, and a re-run settles it. PREK_SHA256 is the release's
+  # linux x86_64 archive checksum, from the release's .sha256 asset.
+  prek:
+    name: prek
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      PREK_VERSION: 0.5.12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      # prek builds the actionlint hook from source with Go.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
+        with:
+          go-version-file: 'go.mod'
+          cache: false
+      - name: Install prek
+        env:
+          PREK_SHA256: 646c2172a9c8e3b4b33ec803fd027d679ee3319db35a20b53dd2a206f8a15763
+        run: |
+          asset=prek-x86_64-unknown-linux-gnu
+          archive="$RUNNER_TEMP/$asset.tar.gz"
+          curl -fsSL --retry 3 --retry-connrefused -o "$archive" \
+            "https://github.com/j178/prek/releases/download/v${PREK_VERSION}/${asset}.tar.gz"
+          echo "${PREK_SHA256}  ${archive}" | sha256sum --check --strict
+          tar -xzf "$archive" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/$asset" >>"$GITHUB_PATH"
+      # Exits 1 when a hook fails, and 2 when fewer than EXPECTED_HOOKS hooks pass (a hook
+      # skipped, through SKIP or for want of files, or removed from the config). Change
+      # EXPECTED_HOOKS when you add or remove a hook.
+      - name: Run hooks
+        shell: bash
+        env:
+          EXPECTED_HOOKS: 2
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          prek run --all-files --show-diff-on-failure --color=never |
+            tee "$RUNNER_TEMP/prek.txt"
+          passed=$(grep -c 'Passed$' "$RUNNER_TEMP/prek.txt" || true)
+          if [[ $passed -ne $EXPECTED_HOOKS ]]; then
+            echo "::error title=prek::${passed} of ${EXPECTED_HOOKS} hooks passed; see the log."
+            exit 2
+          fi
+
   # The one check the main branch's ruleset requires besides the jobs above: it passes only when
   # every other job succeeded, so a skipped or cancelled job can't pass for a green run.
   ci:
     name: CI
     if: always()
-    needs: [build, generate, test]
+    needs: [build, generate, test, prek]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -196,4 +245,4 @@ jobs:
           NEEDS: ${{ toJSON(needs) }}
         run: |
           echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
-          echo "$NEEDS" | jq -e 'length == 3 and all(.[]; .result == "success")' > /dev/null
+          echo "$NEEDS" | jq -e 'length == 4 and all(.[]; .result == "success")' > /dev/null
