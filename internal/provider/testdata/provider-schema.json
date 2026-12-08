@@ -438,7 +438,7 @@
           "required": true,
           "description": "The type of the attribute: `bool`, `number`, `string`, `time`, `array` or `json`.",
           "validators": [
-            "The type of the attribute in the resource."
+            "value must be one of: [\"bool\" \"number\" \"string\" \"time\" \"array\" \"json\"]"
           ]
         },
         "created_at": {
@@ -1182,7 +1182,7 @@
           "required": true,
           "description": "The type of the attribute: `bool`, `number`, `string`, `time`, `array` or `json`.",
           "validators": [
-            "The type of the attribute in the resource."
+            "value must be one of: [\"bool\" \"number\" \"string\" \"time\" \"array\" \"json\"]"
           ]
         },
         "updated_at": {
@@ -1376,7 +1376,7 @@
           "required": true,
           "description": "The type of the attribute: `bool`, `number`, `string`, `time`, `array` or `json`.",
           "validators": [
-            "The type of the attribute in the resource."
+            "value must be one of: [\"bool\" \"number\" \"string\" \"time\" \"array\" \"json\"]"
           ]
         },
         "created_at": {

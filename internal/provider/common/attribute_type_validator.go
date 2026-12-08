@@ -10,12 +10,12 @@ import (
 
 type AttributeTypeValidator struct{}
 
-func (a AttributeTypeValidator) Description(ctx context.Context) string {
-	return "The type of the attribute in the resource."
+func (a AttributeTypeValidator) Description(context.Context) string {
+	return fmt.Sprintf("value must be one of: %q", models.AllowedAttributeTypeEnumValues)
 }
 
 func (a AttributeTypeValidator) MarkdownDescription(ctx context.Context) string {
-	return "The type of the attribute in the resource."
+	return a.Description(ctx)
 }
 
 func (a AttributeTypeValidator) ValidateString(ctx context.Context, request validator.StringRequest, response *validator.StringResponse) {
