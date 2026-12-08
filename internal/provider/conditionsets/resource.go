@@ -195,7 +195,10 @@ func (c *conditionSetResource) baseAttributes() map[string]schema.Attribute {
 			MarkdownDescription: "a boolean expression that consists of multiple conditions, " +
 				"with and/or logic. A JSON object, such as `jsonencode({ allOf = [...] })`. " +
 				"Differences in whitespace and key order from the object Permit returns do " +
-				"not show as changes.",
+				"not show as changes once Terraform has applied the configuration. When the " +
+				"state holds the object as Permit returns it, as after an import, a " +
+				"configuration formatted differently shows one in-place update that sends " +
+				"the same object.",
 			Required:   true,
 			CustomType: jsontypes.NormalizedType{},
 			Validators: []validator.String{conditionsObject{}},

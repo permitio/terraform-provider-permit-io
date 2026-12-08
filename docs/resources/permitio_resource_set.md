@@ -50,7 +50,7 @@ resource "permitio_resource_set" "classified_documents" {
 
 ### Required
 
-- `conditions` (String) a boolean expression that consists of multiple conditions, with and/or logic. A JSON object, such as `jsonencode({ allOf = [...] })`. Differences in whitespace and key order from the object Permit returns do not show as changes.
+- `conditions` (String) a boolean expression that consists of multiple conditions, with and/or logic. A JSON object, such as `jsonencode({ allOf = [...] })`. Differences in whitespace and key order from the object Permit returns do not show as changes once Terraform has applied the configuration. When the state holds the object as Permit returns it, as after an import, a configuration formatted differently shows one in-place update that sends the same object.
 - `key` (String) A unique id by which Permit will identify the condition set. The key will be used as the generated rego rule name. Changing it replaces the set, which also deletes the condition set rules on it.
 - `name` (String) A descriptive name for the set, i.e: 'US based employees' or 'Users behind VPN'
 - `resource` (String) The resource whose instances the set selects, by key, such as `document`. Changing it to another resource replaces the set, which also deletes the condition set rules on it. Changing it between the key and the ID of the same resource updates the set in place.

@@ -247,6 +247,61 @@ resource "permitio_user_set" "reviewers" {
 	})
 }
 
+// TestImportedUserSetHeredocConditions imports a user set created outside
+// Terraform whose configuration writes the same conditions as a heredoc. The
+// import gives the conditions as Permit returns them, and Terraform plans a
+// non-computed argument exactly as configured, so the plan after the import is
+// one in-place update that sends the same object; the plan after that apply is
+// empty, as the conditions description says.
+func TestImportedUserSetHeredocConditions(t *testing.T) {
+	m := mockpermit.New(t, mockpermit.ConditionSets)
+	const (
+		address    = "permitio_user_set.reviewers"
+		conditions = `{"allOf": [{"allOf": [{"subject.team": {"equals": "review"}}]}]}`
+		config     = `
+resource "permitio_user_set" "reviewers" {
+  key  = "reviewers"
+  name = "Reviewers"
+  conditions = <<-EOT
+    { "allOf": [ { "allOf": [ { "subject.team": { "equals": "review" } } ] } ] }
+  EOT
+}
+`
+	)
+
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: providerFactories,
+		CheckDestroy:             m.CheckEmpty,
+		Steps: []resource.TestStep{
+			{
+				PreConfig: func() {
+					if err := createOutsideTerraform(m, conditionSetsPath, `{"key": "reviewers",
+						"name": "Reviewers", "type": "userset", "conditions": `+
+						conditions+`}`); err != nil {
+						t.Fatal(err)
+					}
+				},
+				Config:             config,
+				ResourceName:       address,
+				ImportState:        true,
+				ImportStateId:      "reviewers",
+				ImportStatePersist: true,
+			},
+			{
+				Config: config,
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectResourceAction(address, plancheck.ResourceActionUpdate),
+					},
+					PostApplyPostRefresh: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
+				},
+				Check: m.CheckRequests(http.MethodPatch, conditionSetsPath+"/reviewers",
+					`{"name": "Reviewers", "description": "", "conditions": `+conditions+`}`),
+			},
+		},
+	})
+}
+
 // TestUserSetDescription checks that a user set's description of "" reaches the
 // API and the state as "", on create and on update, and stays "" when the API
 // answers with null for it, and that removing a description clears it: the
