@@ -266,7 +266,13 @@ the state or ask Permit. So it misses:
   `auth_secret` or the whole proxy config. B14 and K5 resolve roles and resources only
   within the same module, and B14 falls back to comparing names.
 - **Other files:** `.tf.json` files (reported as warnings to review by hand), modules
-  outside the scanned directory or downloaded into `.terraform`, and `terraform.tfvars`.
+  outside the scanned directory, and `terraform.tfvars`. It skips every directory named
+  `.git`, `.terraform`, `.terragrunt-cache` or `node_modules`, so it doesn't read the
+  modules that `init` downloads.
+- **Paths it doesn't follow:** a symlink to a file or directory outside the scanned
+  directory, or into a directory it skips, and a directory it can't read. Each is a
+  warning, and the scan exits 2. A symlinked directory that points elsewhere inside
+  the scanned directory is scanned where it points.
 - **Settings outside the repository:** Terraform Cloud or Enterprise workspace versions,
   environment variables set in CI or shells (`PERMITIO_API_KEY`, `PERMITIO_API_URL`,
   `PERMITIO_TIMEOUT`, `PERMITIO_DEBUG`, `PERMIT_API_KEY`), and scripts that call

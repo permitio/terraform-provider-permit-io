@@ -17,6 +17,7 @@ import contextlib
 import importlib.util
 import io
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -45,6 +46,18 @@ PAIR_RE = re.compile(r"\b([A-Z]+\d*)\s+(SAFE|NEEDS-REVIEW|INFO)\b")
 ENTRY_HEADING_RE = re.compile(r"^### ([A-Z]+\d*)\. (.+)$")
 BUCKET_HEADING_RE = re.compile(r"^## ([A-Z]+): (.+)$")
 NOT_NONE_WORDS = ("replacement", "create", "update", "error")
+USER_SET_WITH_RESOURCE = """terraform {
+  required_providers {
+    permitio = { source = "permitio/permit-io", version = "~> 1.0" }
+  }
+}
+
+resource "permitio_user_set" "shared" {
+  key      = "shared"
+  name     = "Shared"
+  resource = "document"
+}
+"""
 
 
 def load_scanner():
@@ -394,6 +407,57 @@ class ScannerCommandTest(unittest.TestCase):
         self.assertEqual(warning["path"], "latin1.tf")
         self.assertIn("could not read the file", warning["message"])
         self.assertTrue(document["findings"], "the readable files' findings are still reported")
+
+    def test_a_directory_it_cannot_read_is_a_warning_and_exit_2(self) -> None:
+        if os.geteuid() == 0:
+            self.skipTest("root reads a directory whatever its permissions")
+        root = materialize("v1", self.dir)
+        hidden = root / "env"
+        hidden.mkdir()
+        (hidden / "main.tf").write_text(USER_SET_WITH_RESOURCE, encoding="utf-8")
+        hidden.chmod(0)
+        self.addCleanup(hidden.chmod, 0o755)
+        code, document = scan_json(root)
+        self.assertEqual(code, 2)
+        self.assertFalse(document["complete"])
+        self.assertEqual([w["path"] for w in document["warnings"]], ["env"])
+        self.assertIn("could not read the directory", document["warnings"][0]["message"])
+
+    def test_a_symlink_out_of_the_scan_is_a_warning_and_exit_2(self) -> None:
+        root = materialize("v1", self.dir)
+        outside = self.dir / "shared"
+        outside.mkdir()
+        (outside / "main.tf").write_text(USER_SET_WITH_RESOURCE, encoding="utf-8")
+        cached = root / ".terraform" / "modules" / "cached"
+        cached.mkdir(parents=True)
+        (cached / "main.tf").write_text(USER_SET_WITH_RESOURCE, encoding="utf-8")
+        (root / "modules").mkdir()
+        (root / "modules" / "shared").symlink_to(outside, target_is_directory=True)
+        (root / "modules" / "cached").symlink_to(cached, target_is_directory=True)
+        (root / "shared.tf").symlink_to(outside / "main.tf")
+        (root / "notes.txt").symlink_to(outside / "main.tf")
+        code, document = scan_json(root)
+        self.assertEqual(code, 2)
+        self.assertFalse(document["complete"])
+        warned = sorted(w["path"] for w in document["warnings"])
+        self.assertEqual(warned, ["modules/cached", "modules/shared", "shared.tf"])
+        for warning in document["warnings"]:
+            self.assertIn("doesn't follow", warning["message"])
+        self.assertNotIn("S4", {(f["id"], f["safety"]) for f in document["findings"]})
+        self.assertEqual(document["summary"]["files_scanned"], 3)
+
+    def test_a_symlink_within_the_scan_is_scanned_once_at_its_target(self) -> None:
+        root = materialize("v1", self.dir)
+        (root / "shared").mkdir()
+        (root / "shared" / "main.tf").write_text(USER_SET_WITH_RESOURCE, encoding="utf-8")
+        (root / "modules").mkdir()
+        (root / "modules" / "shared").symlink_to(root / "shared", target_is_directory=True)
+        (root / "modules" / "loop").symlink_to(root, target_is_directory=True)
+        code, document = scan_json(root)
+        self.assertEqual(code, 0, document["warnings"])
+        s4 = [(f["path"], f["safety"]) for f in document["findings"] if f["id"] == "S4"]
+        self.assertIn(("shared/main.tf", "NEEDS-REVIEW"), s4)
+        self.assertFalse([path for path, _ in s4 if path.startswith("modules/")])
 
     def test_a_parse_warning_never_prints_a_literal(self) -> None:
         values = {

@@ -12,9 +12,9 @@ scanned directory. SKILL.md lists what it can miss.
 
 Exit status: 0 when the scan completed, whatever it found. 2 when it could not
 scan, or not completely: a bad path, no Terraform file that uses the provider, a
-file it could not read or parse, or a block with a shape its checks don't expect.
-A warning names each such file or block, and the other findings are still
-reported.
+file or directory it could not read, a file it could not parse, a symlink it
+doesn't follow, or a block with a shape its checks don't expect. A warning names
+each such path or block, and the other findings are still reported.
 
 Standard library only, so it runs before anything is installed.
 """
@@ -624,13 +624,55 @@ class Scan:
         self.findings.sort(key=lambda f: (f.path, f.line, f.id, f.safety, f.message))
 
     def _walk(self) -> list[Path]:
+        """Lists the files to scan, and warns about what the walk can't reach.
+
+        The walk never follows a symlink to a directory: one that points inside the
+        root is scanned where it points, and one that points outside it, or into a
+        directory the scan skips, is a warning. A symlinked file is read only when it
+        points inside the root. A directory it can't list is a warning too.
+        """
         if self.root.is_file():
             return [self.root]
+        real_root = Path(os.path.realpath(self.root))
         paths = []
-        for directory, subdirs, names in os.walk(self.root):
-            subdirs[:] = sorted(name for name in subdirs if name not in SKIP_DIRS)
-            paths.extend(Path(directory) / name for name in sorted(names))
+        for directory, subdirs, names in os.walk(self.root, onerror=self._unlisted):
+            kept = []
+            for name in sorted(subdirs):
+                path = Path(directory) / name
+                if name in SKIP_DIRS:
+                    continue
+                if not path.is_symlink():
+                    kept.append(name)
+                elif not _walked(path, real_root):
+                    self.warn(
+                        self._relative(path),
+                        0,
+                        "a symlink to a directory outside the scanned directories, which the "
+                        "scan doesn't follow: scan its target too",
+                    )
+            subdirs[:] = kept
+            for name in sorted(names):
+                path = Path(directory) / name
+                if _file_kind(self._relative(path)) is None:
+                    continue
+                if path.is_symlink() and not _inside(path, real_root):
+                    self.warn(
+                        self._relative(path),
+                        0,
+                        "a symlink to a file outside the scanned directory, which the scan "
+                        "doesn't follow: scan its target too",
+                    )
+                    continue
+                paths.append(path)
         return paths
+
+    def _unlisted(self, error: OSError) -> None:
+        reason = error.strerror or type(error).__name__
+        self.warn(
+            self._relative(Path(error.filename)),
+            0,
+            f"could not read the directory ({reason}); review it by hand",
+        )
 
     def _relative(self, path: Path) -> str:
         if self.root.is_file():
@@ -646,19 +688,18 @@ class Scan:
 
     def _scan_file(self, path: Path) -> None:
         relative = self._relative(path)
-        name = path.name
-        if name.endswith(".tf.json"):
+        kind = _file_kind(relative)
+        if kind == "tf.json":
             text = self._read(path, relative)
             if text is not None and "permitio" in text:
                 self.warn(relative, 0, "the scanner does not read .tf.json; review it by hand")
-            return
-        if name.endswith(".tf"):
+        elif kind == "tf":
             self._scan_hcl(path, relative)
-        elif name == ".terraform.lock.hcl":
+        elif kind == "lock":
             self._scan_lock(path, relative)
-        elif name in (".terraform-version", ".opentofu-version", ".tool-versions"):
+        elif kind == "version":
             self._scan_version_file(path, relative)
-        elif _is_ci_file(relative):
+        elif kind == "ci":
             self._scan_ci_file(path, relative)
 
     def _parse(self, path: Path, relative: str) -> Block | None:
@@ -1388,6 +1429,35 @@ def _names_look_reversed(values: dict[str, Value]) -> bool:
         and on_resource not in role
         and resource not in to_role
     )
+
+
+def _file_kind(relative: str) -> str | None:
+    """Names the kind of file the scan reads at this path, or None for one it ignores."""
+    name = relative.rsplit("/", 1)[-1]
+    if name.endswith(".tf.json"):
+        return "tf.json"
+    if name.endswith(".tf"):
+        return "tf"
+    if name == ".terraform.lock.hcl":
+        return "lock"
+    if name in (".terraform-version", ".opentofu-version", ".tool-versions"):
+        return "version"
+    if _is_ci_file(relative):
+        return "ci"
+    return None
+
+
+def _inside(path: Path, real_root: Path) -> bool:
+    target = Path(os.path.realpath(path))
+    return target == real_root or real_root in target.parents
+
+
+def _walked(path: Path, real_root: Path) -> bool:
+    """Reports whether the walk reaches a symlinked directory's target by itself."""
+    if not _inside(path, real_root):
+        return False
+    target = Path(os.path.realpath(path)).relative_to(real_root)
+    return not SKIP_DIRS.intersection(target.parts)
 
 
 def _is_ci_file(relative: str) -> bool:
