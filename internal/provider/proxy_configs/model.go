@@ -109,8 +109,8 @@ type proxyConfigPatch struct {
 	Name          string `json:"name"`
 	AuthMechanism string `json:"auth_mechanism"`
 	Secret        string `json:"secret"`
-	// MappingRules holds a removedMappingRule for each rule of the prior state and
-	// then a models.MappingRule for each planned rule, so the API ends up with the
+	// MappingRules holds a removedMappingRule for each rule the API holds and then
+	// a models.MappingRule for each planned rule, so the API ends up with the
 	// planned rules in the planned order. It is never nil: the API rejects null.
 	MappingRules []any `json:"mapping_rules"`
 }
@@ -124,14 +124,14 @@ type removedMappingRule struct {
 	ShouldDelete bool   `json:"should_delete"`
 }
 
-// toProxyConfigPatch returns the update that makes the proxy config in prior
-// state the planned one: the planned name, auth mechanism and secret, a
-// removedMappingRule for each url and http_method in prior, and then the planned
-// mapping rules. The API removes every prior rule and then adds each planned one
-// at the end, so one request leaves it with exactly the planned rules in the
-// planned order.
+// toProxyConfigPatch returns the update that makes the proxy config with the
+// mapping rules in stored, the rules the API holds, the planned one: the planned
+// name, auth mechanism and secret, a removedMappingRule for each url and
+// http_method in stored, and then the planned mapping rules. The API removes every
+// stored rule and then adds each planned one at the end, so one request leaves it
+// with exactly the planned rules in the planned order.
 func (model *proxyConfigModel) toProxyConfigPatch(
-	ctx context.Context, prior proxyConfigModel,
+	ctx context.Context, stored []mappingRuleModel,
 ) (proxyConfigPatch, error) {
 	created, err := model.toProxyConfigCreate(ctx)
 
@@ -139,9 +139,9 @@ func (model *proxyConfigModel) toProxyConfigPatch(
 		return proxyConfigPatch{}, err
 	}
 
-	rules := make([]any, 0, len(prior.MappingRules)+len(created.MappingRules))
+	rules := make([]any, 0, len(stored)+len(created.MappingRules))
 	removed := map[mappingRuleKey]bool{}
-	for _, rule := range prior.MappingRules {
+	for _, rule := range stored {
 		key := rule.key()
 		if removed[key] {
 			continue

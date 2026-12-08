@@ -71,11 +71,28 @@ func (c *proxyConfigClient) read(ctx context.Context, model proxyConfigModel) (p
 	return resultModel, nil
 }
 
+// storedMappingRules returns the mapping rules of the proxy config in Permit, in
+// the order Permit holds them.
+func (c *proxyConfigClient) storedMappingRules(
+	ctx context.Context, model proxyConfigModel,
+) ([]mappingRuleModel, error) {
+	proxyConfig, err := c.client.Api.ProxyConfigs.Get(ctx, ident(model))
+
+	if err != nil {
+		return nil, err
+	}
+
+	stored := proxyConfigModel{}
+	stored.fromProxyConfigRead(proxyConfig)
+
+	return stored.MappingRules, nil
+}
+
 // update sends the planned proxy config to the API, with should_delete for each
-// mapping rule of the prior state before the planned rules, and returns the result
-// with its mapping rules in the planned order.
+// mapping rule in stored, the rules Permit holds, before the planned rules, and
+// returns the result with its mapping rules in the planned order.
 func (c *proxyConfigClient) update(
-	ctx context.Context, plan, prior proxyConfigModel,
+	ctx context.Context, plan proxyConfigModel, stored []mappingRuleModel,
 ) (proxyConfigModel, error) {
 	if c.api == nil || c.api.HTTPClient == nil {
 		return proxyConfigModel{}, errNotConfigured
@@ -83,7 +100,7 @@ func (c *proxyConfigClient) update(
 	if c.api.ProjectID == "" || c.api.EnvironmentID == "" {
 		return proxyConfigModel{}, errNoEnvironment
 	}
-	patch, err := plan.toProxyConfigPatch(ctx, prior)
+	patch, err := plan.toProxyConfigPatch(ctx, stored)
 	if err != nil {
 		return proxyConfigModel{}, err
 	}

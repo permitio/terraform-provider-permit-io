@@ -35,7 +35,7 @@ func TestHTTPRoutesMatchTheClient(t *testing.T) {
 					HTTPClient: httpclient.New("test"), URL: url, Key: mockpermit.APIKey,
 					ProjectID: mockpermit.ProjectID, EnvironmentID: mockpermit.EnvironmentID,
 				}}
-				_, _ = client.update(ctx, model, model)
+				_, _ = client.update(ctx, model, nil)
 			},
 		})
 }
@@ -58,7 +58,7 @@ func TestUpdateNeedsAConfiguredEnvironment(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			client := proxyConfigClient{api: tt.api}
 
-			_, err := client.update(t.Context(), proxyConfigModel{}, proxyConfigModel{})
+			_, err := client.update(t.Context(), proxyConfigModel{}, nil)
 
 			if !errors.Is(err, tt.want) {
 				t.Errorf("update error = %v, want %v", err, tt.want)
@@ -93,7 +93,7 @@ func TestUpdateErrorRedactsCredentials(t *testing.T) {
 		ProjectID: mockpermit.ProjectID, EnvironmentID: mockpermit.EnvironmentID,
 	}}
 
-	_, err := client.update(t.Context(), model, model)
+	_, err := client.update(t.Context(), model, nil)
 
 	if err == nil {
 		t.Fatal("update error = nil, want the API's 422")
@@ -143,7 +143,7 @@ func TestUpdateUnexpectedSuccessHidesTheBody(t *testing.T) {
 				ProjectID: mockpermit.ProjectID, EnvironmentID: mockpermit.EnvironmentID,
 			}}
 
-			_, err := client.update(t.Context(), model, model)
+			_, err := client.update(t.Context(), model, nil)
 
 			if err == nil || err.Error() != want {
 				t.Fatalf("update error = %v, want %q", err, want)

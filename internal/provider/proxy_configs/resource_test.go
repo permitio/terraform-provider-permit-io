@@ -30,8 +30,8 @@ const (
 		 "headers": {"x-tenant": "required"}},
 		{"url": "https://billing.example.com/v1/invoices", "http_method": "post",
 		 "resource": "invoice"}`
-	// An update removes each rule of the prior state before it sends the planned
-	// rules, so that the API ends up with them in the planned order.
+	// An update removes each rule the API holds before it sends the planned rules,
+	// so that the API ends up with them in the planned order.
 	removedInvoiceRules = `
 		{"url": "https://billing.example.com/v1/invoices", "http_method": "get",
 		 "resource": "invoice", "should_delete": true},

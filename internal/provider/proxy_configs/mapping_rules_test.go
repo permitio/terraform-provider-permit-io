@@ -1,6 +1,7 @@
 package proxy_configs_test
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -11,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
+	"github.com/hashicorp/terraform-plugin-testing/plancheck"
 	"github.com/hashicorp/terraform-plugin-testing/terraform"
 	"github.com/permitio/terraform-provider-permit-io/internal/acctest/mockpermit"
 )
@@ -50,10 +52,10 @@ func (r testRule) fields() string {
 // rule and adding another, and last remove them all. The API merges the rules of an
 // update with the stored ones by url and http_method: it keeps a stored rule the
 // update does not mention, keeps a rule the update changes in its place, and adds
-// a new one at the end. So the provider sends should_delete for each rule of the
-// prior state and then the planned rules, with the secret and auth mechanism the
-// API needs on every update, and the API ends up with exactly the planned rules in
-// the planned order. Each step must leave nothing to plan.
+// a new one at the end. So the provider sends should_delete for each rule the API
+// holds and then the planned rules, with the secret and auth mechanism the API
+// needs on every update, and the API ends up with exactly the planned rules in the
+// planned order. Each step must leave nothing to plan.
 func TestProxyConfigMappingRuleChanges(t *testing.T) {
 	m := mockpermit.New(t, mockpermit.ProxyConfigs)
 	steps := []struct {
@@ -133,11 +135,79 @@ func TestProxyConfigRemovesRulesAddedOutsideTerraform(t *testing.T) {
 					checkStoredRules(m, "re-apply", configured),
 					// The second update is the provider's; the first is PreConfig's.
 					checkUpdate(m, "re-apply", 2,
-						[]testRule{invoicesGet, invoicesPost, refundsGet}, configured),
+						[]testRule{invoicesPost, invoicesGet, refundsGet}, configured),
 				),
 			},
 		},
 	})
+}
+
+// TestProxyConfigUpdateRemovesRulesAddedAfterThePlan adds a mapping rule in
+// Permit after Terraform plans an update and before it applies the plan, as a
+// saved plan applied later or a change in the Permit UI during the apply can. The
+// rule is in neither the plan nor the state, and the update must still remove it,
+// so that Permit holds exactly the planned rules and the apply succeeds.
+func TestProxyConfigUpdateRemovesRulesAddedAfterThePlan(t *testing.T) {
+	m := mockpermit.New(t, mockpermit.ProxyConfigs)
+	planned := []testRule{invoicesGet, invoicesPost}
+
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: providerFactories,
+		CheckDestroy:             m.CheckEmpty,
+		Steps: []resource.TestStep{
+			{
+				Config: proxyConfigWithRules(invoicesGet.hcl()),
+				Check:  checkStoredRules(m, "create", []testRule{invoicesGet}),
+			},
+			{
+				Config: proxyConfigWithRules(invoicesGet.hcl() + invoicesPost.hcl()),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectResourceAction("permitio_proxy_config.billing",
+							plancheck.ResourceActionUpdate),
+						changeAfterPlan(func() {
+							patchStoredRules(t, m, `[{`+refundsGet.fields()+`}]`)
+						}),
+					},
+				},
+				Check: resource.ComposeAggregateTestCheckFunc(
+					checkStateRules("update", planned),
+					checkStoredRules(m, "update", planned),
+					// The first update is the plan check's; the second is the provider's.
+					checkUpdate(m, "update", 2, []testRule{invoicesGet, refundsGet}, planned),
+				),
+			},
+		},
+	})
+}
+
+// TestProxyConfigUpdateOfADeletedProxyConfig deletes the proxy config in Permit
+// after Terraform plans an update and before it applies the plan, and checks that
+// the apply fails with an error that says the provider could not read it, and
+// sends no update.
+func TestProxyConfigUpdateOfADeletedProxyConfig(t *testing.T) {
+	m := mockpermit.New(t, mockpermit.ProxyConfigs)
+
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: providerFactories,
+		Steps: []resource.TestStep{
+			{Config: proxyConfigWithRules(invoicesGet.hcl())},
+			{
+				Config: proxyConfigWithRules(invoicesGet.hcl() + invoicesPost.hcl()),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{
+						changeAfterPlan(func() { deleteStoredConfig(t, m) }),
+					},
+				},
+				ExpectError: regexp.MustCompile(`Unable to update proxy config(.|\n)*Unable\s+to` +
+					`\s+read\s+proxy\s+config\s+"billing"(.|\n)*404`),
+			},
+		},
+	})
+
+	if updates := m.Requests(http.MethodPatch, proxyConfigsPath+"/billing"); len(updates) != 0 {
+		t.Errorf("the provider sent %d updates, want none", len(updates))
+	}
 }
 
 // TestProxyConfigRejectsDuplicateMappingRules checks that a plan fails on two
@@ -242,9 +312,9 @@ func checkStoredRules(m *mockpermit.Server, step string, want []testRule) resour
 }
 
 // checkUpdate checks that the provider has sent n updates, the last with the name,
-// the auth mechanism and the secret, should_delete for each prior rule, and then
-// the planned rules.
-func checkUpdate(m *mockpermit.Server, step string, n int, prior, planned []testRule,
+// the auth mechanism and the secret, should_delete for each rule stored in the
+// mock, in the mock's order, and then the planned rules.
+func checkUpdate(m *mockpermit.Server, step string, n int, stored, planned []testRule,
 ) resource.TestCheckFunc {
 	return func(*terraform.State) error {
 		updates := m.Requests(http.MethodPatch, proxyConfigsPath+"/billing")
@@ -252,7 +322,7 @@ func checkUpdate(m *mockpermit.Server, step string, n int, prior, planned []test
 			return fmt.Errorf("%s: the provider sent %d updates, want %d", step, len(updates), n)
 		}
 		var rules []string
-		for _, rule := range prior {
+		for _, rule := range stored {
 			rules = append(rules, "{"+rule.fields()+`, "should_delete": true}`)
 		}
 		for _, rule := range planned {
@@ -293,4 +363,34 @@ func patchStoredRules(t *testing.T, m *mockpermit.Server, rules string) {
 		}
 		t.Fatalf("updating the stored mapping rules: %s: %s", response.Status, responseBody)
 	}
+}
+
+// deleteStoredConfig deletes the billing proxy config from the mock, as a change
+// made outside Terraform.
+func deleteStoredConfig(t *testing.T, m *mockpermit.Server) {
+	t.Helper()
+	request, err := http.NewRequest(http.MethodDelete, m.URL+proxyConfigsPath+"/billing", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("Authorization", "Bearer "+mockpermit.APIKey)
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusNoContent {
+		t.Fatalf("deleting the stored proxy config: %s", response.Status)
+	}
+}
+
+// changeAfterPlan is a plan check that checks nothing: it runs the change after
+// Terraform plans a step and before it applies the plan, as a change made outside
+// Terraform in between.
+type changeAfterPlan func()
+
+func (change changeAfterPlan) CheckPlan(
+	context.Context, plancheck.CheckPlanRequest, *plancheck.CheckPlanResponse,
+) {
+	change()
 }

@@ -154,7 +154,8 @@ func (c *proxyConfigResource) Schema(_ context.Context, _ resource.SchemaRequest
 					"The Permit API identifies a rule by its `url` and `http_method`, so no two " +
 					"rules may have the same pair. When a rule leaves the list, or its `url` or " +
 					"`http_method` changes, the provider removes the old rule from Permit. Each " +
-					"create and update leaves Permit with the rules in the list's order. " +
+					"create and update leaves Permit with exactly the rules in the list, in the " +
+					"list's order: an update also removes the rules added outside Terraform. " +
 					"Terraform does not detect rules reordered outside Terraform: the state keeps " +
 					"the list's order, and the next update of the proxy config restores it in " +
 					"Permit.",
@@ -335,16 +336,27 @@ func (c *proxyConfigResource) Read(ctx context.Context, request resource.ReadReq
 }
 
 func (c *proxyConfigResource) Update(ctx context.Context, request resource.UpdateRequest, response *resource.UpdateResponse) {
-	var model, prior proxyConfigModel
+	var model proxyConfigModel
 
 	response.Diagnostics.Append(request.Plan.Get(ctx, &model)...)
-	response.Diagnostics.Append(request.State.Get(ctx, &prior)...)
 
 	if response.Diagnostics.HasError() {
 		return
 	}
 
-	proxyConfig, err := c.client.update(ctx, model, prior)
+	// The update removes the mapping rules Permit holds now, which can include
+	// rules added after the refresh that the plan was made from.
+	stored, err := c.client.storedMappingRules(ctx, model)
+
+	if err != nil {
+		response.Diagnostics.AddError(
+			"Unable to update proxy config",
+			common.APIErrorDetail("read", "proxy config", model.Key.ValueString(), err),
+		)
+		return
+	}
+
+	proxyConfig, err := c.client.update(ctx, model, stored)
 
 	if err != nil {
 		response.Diagnostics.AddError(
