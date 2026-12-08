@@ -233,6 +233,15 @@ func TestCheckReleaseArtifacts(t *testing.T) {
 			},
 		},
 		{
+			name:     "binary without a symbol table",
+			change:   func(r *release) { r.setBinary("linux_amd64", bins.stripped) },
+			wantCode: 1,
+			want: []string{
+				errorPrefix + "linux_amd64: the binary has no symbol table, which govulncheck " +
+					"needs to tell called code from linked code; do not link it with -s.",
+			},
+		},
+		{
 			name:     "binaries of different versions",
 			change:   func(r *release) { r.setBinary("linux_amd64", bins.next) },
 			wantCode: 1,
@@ -499,10 +508,11 @@ type stubs struct {
 	// clean holds each platform's binary, built at the tag from a clean tree.
 	clean map[string][]byte
 	// The rest are built for linux_amd64.
-	dirty []byte // at the tag, from a tree with an untracked file
-	noVCS []byte // without version control information
-	next  []byte // at the next tag, v1.0.1
-	other []byte // of another module
+	dirty    []byte // at the tag, from a tree with an untracked file
+	noVCS    []byte // without version control information
+	stripped []byte // at the tag, linked without a symbol table (-s)
+	next     []byte // at the next tag, v1.0.1
+	other    []byte // of another module
 }
 
 func buildStubs(t *testing.T) *stubs {
@@ -519,6 +529,7 @@ func buildStubs(t *testing.T) *stubs {
 		s.clean[platform] = goBuild(t, repo, platform, "-buildvcs=true")
 	}
 	s.noVCS = goBuild(t, repo, "linux_amd64", "-buildvcs=false")
+	s.stripped = goBuild(t, repo, "linux_amd64", "-buildvcs=true", "-ldflags=-s")
 	untracked := filepath.Join(repo, "untracked.txt")
 	writeFile(t, untracked, nil)
 	s.dirty = goBuild(t, repo, "linux_amd64", "-buildvcs=true")

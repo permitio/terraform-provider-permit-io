@@ -6,7 +6,7 @@
 # GoReleaser uploads under that name when it publishes. With -s, the checksums file
 # must have a good signature. Each zip must hold one provider binary for its
 # platform whose Go build info names this module, built from a clean tree at the
-# release version.
+# release version, with the symbol table that govulncheck reads.
 #
 # usage: check-release-artifacts.sh [-s] [-t TAG] DIST_DIR
 #   -s      require the checksums signature and verify it with gpg
@@ -151,6 +151,14 @@ for platform in "${PLATFORMS[@]}"; do
     ! grep -qxF $'\tbuild\tGOARCH='"$goarch" <<<"$info"; then
     fail "$platform: the binary is not built for $goos/$goarch."
   fi
+  # Without the symbol table, which -s drops, govulncheck reports every vulnerable
+  # symbol of a linked package as called, so no accept entry applies. go:func.* is
+  # the symbol it looks for.
+  if ! go tool nm "$work/$platform/$binary" 2>/dev/null |
+    awk '$NF == "go:func.*" {found = 1} END {exit !found}'; then
+    fail "$platform: the binary has no symbol table, which govulncheck needs to tell" \
+      "called code from linked code; do not link it with -s."
+  fi
 done
 distinct=$(sort -u <<<"$module_versions" | grep . || true)
 if [[ $distinct == *$'\n'* ]]; then
@@ -165,4 +173,4 @@ signature=
 [[ $signed == false ]] || signature=", its signature"
 echo "The release files in $dist are complete: ${#PLATFORMS[@]} platform zips," \
   "$sums$signature and the manifest entry. Every binary is $MODULE $distinct," \
-  "built from a clean tree."
+  "built from a clean tree, with a symbol table."

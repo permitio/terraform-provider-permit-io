@@ -16,8 +16,11 @@ builds:
   flags:
     - -trimpath
   # The commit is in each binary's build info (go version -m), so no flag sets it.
+  # No -s: govulncheck needs the symbol table to tell called code from code that is
+  # only linked in, and without it no accept entry applies to a binary scan. -w drops
+  # only the DWARF debug information.
   ldflags:
-    - '-s -w -X main.version={{.Version}}'
+    - '-w -X main.version={{.Version}}'
   goos:
     - freebsd
     - windows
