@@ -351,6 +351,37 @@ func TestProxyConfigRejectsURLType(t *testing.T) {
 	}
 }
 
+// TestProxyConfigRejectsHTTPMethod checks that a plan fails on an http_method the
+// API does not take, before the provider sends anything: the API takes only the
+// lower-case methods.
+func TestProxyConfigRejectsHTTPMethod(t *testing.T) {
+	m := mockpermit.New(t, mockpermit.ProxyConfigs)
+
+	for _, method := range []string{"", "GET", "trace"} {
+		t.Run(fmt.Sprintf("%q", method), func(t *testing.T) {
+			resource.UnitTest(t, resource.TestCase{
+				ProtoV6ProviderFactories: providerFactories,
+				Steps: []resource.TestStep{
+					{
+						Config: proxyConfigWithRules(fmt.Sprintf(`
+    {
+      url         = "https://billing.example.com/v1/invoices"
+      http_method = %q
+      resource    = "invoice"
+    },`, method)),
+						ExpectError: regexp.MustCompile(`http_method\s+value\s+must\s+be\s+one\s+of:` +
+							`\s+\["get"\s+"post"\s+"put"\s+"patch"\s+"delete"\s+"head"\s+"options"\]`),
+					},
+				},
+			})
+		})
+	}
+
+	if requests := m.Requests(http.MethodPost, proxyConfigsPath); len(requests) != 0 {
+		t.Errorf("the provider sent %d creates, want none", len(requests))
+	}
+}
+
 // TestProxyConfigRejectsHeadersAuth checks that a plan with Headers authentication
 // fails with a message that says so, before the provider sends anything: the
 // provider cannot send the object of header values the API takes as a Headers

@@ -197,6 +197,9 @@ func (c *proxyConfigResource) Schema(_ context.Context, _ resource.SchemaRequest
 							MarkdownDescription: "The HTTP method that a request must use, " +
 								"in lower case: `get`, `post`, `put`, `patch`, `delete`, " +
 								"`head` or `options`.",
+							Validators: []validator.String{
+								stringvalidator.OneOf(httpMethods()...),
+							},
 						},
 						"resource": schema.StringAttribute{
 							Required: true,

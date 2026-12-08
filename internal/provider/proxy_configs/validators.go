@@ -93,3 +93,12 @@ func (v uniqueMappingRulesValidator) ValidateList(
 		first[key] = i
 	}
 }
+
+// httpMethods returns the HTTP methods the API takes for a mapping rule.
+func httpMethods() []string {
+	methods := make([]string, len(models.AllowedMethodsEnumValues))
+	for i, method := range models.AllowedMethodsEnumValues {
+		methods[i] = string(method)
+	}
+	return methods
+}

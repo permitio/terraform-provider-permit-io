@@ -235,7 +235,10 @@
         "mapping_rules.http_method": {
           "type": "string",
           "required": true,
-          "description": "The HTTP method that a request must use, in lower case: `get`, `post`, `put`, `patch`, `delete`, `head` or `options`."
+          "description": "The HTTP method that a request must use, in lower case: `get`, `post`, `put`, `patch`, `delete`, `head` or `options`.",
+          "validators": [
+            "value must be one of: [\"get\" \"post\" \"put\" \"patch\" \"delete\" \"head\" \"options\"]"
+          ]
         },
         "mapping_rules.priority": {
           "type": "number",
