@@ -1,0 +1,62 @@
+# Security policy
+
+## Reporting a vulnerability
+
+Report vulnerabilities in this provider privately, through GitHub's private vulnerability
+reporting: open <https://github.com/permitio/terraform-provider-permit-io/security/advisories/new>,
+or the repository's **Security** tab and choose **Report a vulnerability**. Please don't open a
+public issue or pull request for a vulnerability.
+
+Include the provider version, the resource or data source involved, what an attacker could do,
+and the steps to reproduce it.
+
+## Scope
+
+Reports about this repository's code, the release artifacts it publishes and its GitHub Actions
+workflows are in scope. The Permit.io service and its API are not: report a security concern
+about them as the [Permit.io Trust Center](https://www.permit.io/trust) describes.
+
+## Supported versions
+
+Security fixes go into the latest release. To get them, upgrade to the latest release.
+
+## Verifying a release
+
+The `SHA256SUMS` file of each release is signed with GPG. When `terraform init` installs the
+provider from the Terraform Registry, it checks that signature against the keys that the registry
+lists for the `permitio` namespace. OpenTofu's registry lists no signing key for this provider,
+so `tofu init` doesn't check the signature.
+
+Since v0.0.26, releases are signed with this key:
+
+```text
+Permit.io Terraform Provider <support@permit.io>
+0EB5 DFC6 BE9C F8F6 194D  60C1 F202 32E8 EB0B CD67
+```
+
+Releases up to v0.0.25 are signed with the key
+`2B15 774F 2440 B7C8 D20C  8EF6 CC8A 88C4 80E1 7D9B`, which the registry also lists for the
+namespace.
+
+To check a release you downloaded from GitHub, such as 0.0.27 for `linux_amd64`:
+
+```shell
+VERSION=0.0.27
+NAME=terraform-provider-permit-io_$VERSION
+BASE=https://github.com/permitio/terraform-provider-permit-io/releases/download/v$VERSION
+curl -fsSLO "$BASE/${NAME}_SHA256SUMS"
+curl -fsSLO "$BASE/${NAME}_SHA256SUMS.sig"
+curl -fsSLO "$BASE/${NAME}_linux_amd64.zip"
+
+# Import the keys that the Terraform Registry lists for the permitio namespace.
+curl -fsSL 'https://registry.terraform.io/v2/gpg-keys?filter%5Bnamespace%5D=permitio' |
+  jq -r '.data[].attributes["ascii-armor"]' | gpg --import
+
+gpg --verify "${NAME}_SHA256SUMS.sig" "${NAME}_SHA256SUMS"
+sha256sum --ignore-missing -c "${NAME}_SHA256SUMS"     # Linux
+shasum -a 256 --ignore-missing -c "${NAME}_SHA256SUMS" # macOS
+```
+
+`gpg --verify` must print `Good signature` and the fingerprint above, which it may print without
+the spaces. It also warns that the key is not certified with a trusted signature, which only means
+that you have not certified the key yourself. The checksum command must print `OK` for the zip.
