@@ -1195,6 +1195,7 @@
     "permitio_user_set": {
       "version": 0,
       "description": "Manages a user set: a condition set that selects users by their attributes, for use in a `permitio_condition_set_rule`. See [our documentation](https://api.permit.io/v2/redoc#tag/Condition-Sets/operation/create_condition_set) for more information on condition sets.",
+      "modify_plan": true,
       "import_state": true,
       "attributes": {
         "conditions": {
