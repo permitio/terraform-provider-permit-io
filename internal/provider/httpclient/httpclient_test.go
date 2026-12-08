@@ -388,6 +388,140 @@ func TestDoesNotWaitPastDeadline(t *testing.T) {
 	}
 }
 
+// slowServer is a test HTTP server that answers every request with status and
+// body after delay, as an API gateway does when the API behind it is slow. It
+// counts the requests it gets.
+type slowServer struct {
+	URL      string
+	requests atomic.Int32
+}
+
+func newSlowServer(t *testing.T, delay time.Duration, status int, body string) *slowServer {
+	t.Helper()
+	s := &slowServer{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.requests.Add(1)
+		select {
+		case <-r.Context().Done():
+			return
+		case <-time.After(delay):
+		}
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, body)
+	}))
+	t.Cleanup(srv.Close)
+	s.URL = srv.URL
+	return s
+}
+
+// TestReturnsSlowFailureInsteadOfTimeout checks that the client New returns gives
+// the caller a 504 that comes after 600ms when a 2-second deadline leaves no time
+// for another attempt, whether the deadline is the http.Client's Timeout or the
+// request context's.
+func TestReturnsSlowFailureInsteadOfTimeout(t *testing.T) {
+	const message = `{"message":"upstream timed out"}`
+	tests := []struct {
+		name           string
+		clientTimeout  time.Duration
+		contextTimeout time.Duration
+	}{
+		{name: "client Timeout", clientTimeout: 2 * time.Second},
+		{name: "context deadline", contextTimeout: 2 * time.Second},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			srv := newSlowServer(t, 600*time.Millisecond, http.StatusGatewayTimeout, message)
+			client := New("1.2.3")
+			client.Timeout = tt.clientTimeout
+			ctx := t.Context()
+			if tt.contextTimeout > 0 {
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithTimeout(ctx, tt.contextTimeout)
+				defer cancel()
+			}
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			resp, err := client.Do(req)
+
+			if err != nil {
+				t.Fatalf("GET error = %v after %d requests, want the 504 the API sent",
+					err, srv.requests.Load())
+			}
+			defer func() { _ = resp.Body.Close() }()
+			body, err := io.ReadAll(resp.Body)
+			if err != nil {
+				t.Fatalf("reading the 504 body: %v", err)
+			}
+			if resp.StatusCode != http.StatusGatewayTimeout || string(body) != message ||
+				srv.requests.Load() != 1 {
+				t.Errorf("got %d %q after %d requests, want 504 %q after 1",
+					resp.StatusCode, body, srv.requests.Load(), message)
+			}
+		})
+	}
+}
+
+// TestRetriesSlowFailureWhileAttemptFits checks that the Transport retries a 504
+// that comes after 600ms while the deadline leaves time for another attempt as
+// long as the last one, and returns the 504 once it does not.
+func TestRetriesSlowFailureWhileAttemptFits(t *testing.T) {
+	srv := newSlowServer(t, 600*time.Millisecond, http.StatusGatewayTimeout, "")
+	ctx, cancel := context.WithTimeout(t.Context(), 1700*time.Millisecond)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	resp, err := quickTransport().RoundTrip(req)
+
+	if err != nil {
+		t.Fatalf("RoundTrip() error = %v after %d requests, want the 504 the API sent",
+			err, srv.requests.Load())
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusGatewayTimeout || srv.requests.Load() != 2 {
+		t.Errorf("got %d after %d requests, want 504 after 2: a second attempt ends "+
+			"at 1.2s, before the deadline of 1.7s, and a third would not",
+			resp.StatusCode, srv.requests.Load())
+	}
+}
+
+// TestNewLeavesASecondForRetry checks that the client New returns starts a retry
+// only when its Timeout leaves at least a second for it after the wait, even when
+// the failed attempt took no time.
+func TestNewLeavesASecondForRetry(t *testing.T) {
+	tests := []struct {
+		timeout      time.Duration
+		wantStatus   int
+		wantRequests int
+	}{
+		{timeout: 800 * time.Millisecond, wantStatus: http.StatusTooManyRequests, wantRequests: 1},
+		{timeout: 5 * time.Second, wantStatus: http.StatusOK, wantRequests: 2},
+	}
+	for _, tt := range tests {
+		t.Run(tt.timeout.String(), func(t *testing.T) {
+			srv := newServer(t, "0", http.StatusTooManyRequests)
+			client := New("1.2.3")
+			client.Timeout = tt.timeout
+
+			resp, err := client.Get(srv.URL)
+
+			if err != nil {
+				t.Fatalf("GET error = %v, want %d", err, tt.wantStatus)
+			}
+			_ = resp.Body.Close()
+			if resp.StatusCode != tt.wantStatus || len(srv.requests()) != tt.wantRequests {
+				t.Errorf("got %d after %d requests, want %d after %d", resp.StatusCode,
+					len(srv.requests()), tt.wantStatus, tt.wantRequests)
+			}
+		})
+	}
+}
+
 func TestStopsWaitingWhenCancelled(t *testing.T) {
 	srv := newServer(t, "30", http.StatusTooManyRequests)
 	transport := quickTransport()

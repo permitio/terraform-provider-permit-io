@@ -22,9 +22,10 @@ import (
 // attempts of one request together, so with the provider's default timeout of 10
 // seconds a request stops retrying after about four attempts.
 const (
-	maxAttempts = 6
-	baseDelay   = time.Second
-	maxDelay    = 16 * time.Second
+	maxAttempts    = 6
+	baseDelay      = time.Second
+	maxDelay       = 16 * time.Second
+	minAttemptTime = time.Second
 )
 
 // UserAgent is the User-Agent header the provider sends: the provider name and
@@ -38,10 +39,11 @@ func UserAgent(version string) string {
 // version. Its Timeout is zero; the caller sets it.
 func New(version string) *http.Client {
 	return &http.Client{Transport: &Transport{
-		UserAgent:   UserAgent(version),
-		MaxAttempts: maxAttempts,
-		BaseDelay:   baseDelay,
-		MaxDelay:    maxDelay,
+		UserAgent:      UserAgent(version),
+		MaxAttempts:    maxAttempts,
+		BaseDelay:      baseDelay,
+		MaxDelay:       maxDelay,
+		MinAttemptTime: minAttemptTime,
 	}}
 }
 
@@ -57,10 +59,11 @@ func New(version string) *http.Client {
 //
 // It waits between attempts for the response's Retry-After, or else for an
 // exponential backoff, capped at MaxDelay and spread by up to a quarter so that
-// parallel requests do not retry in step. It returns the last failed response
-// instead of waiting past the request context's deadline, which includes the
-// http.Client's Timeout, and it does not retry a request whose body it cannot
-// replay.
+// parallel requests do not retry in step. It returns the last failed response or
+// error instead of retrying when the request context's deadline, which includes
+// the http.Client's Timeout, leaves too little time for the wait and another
+// attempt, so that the caller gets the API's answer rather than a timeout. It
+// does not retry a request whose body it cannot replay.
 type Transport struct {
 	// Base sends each attempt. It is http.DefaultTransport when nil.
 	Base http.RoundTripper
@@ -74,6 +77,10 @@ type Transport struct {
 	BaseDelay time.Duration
 	// MaxDelay caps every wait, Retry-After included.
 	MaxDelay time.Duration
+	// MinAttemptTime is the least time a retry needs before the request's
+	// deadline, after the wait. A retry needs as long as the failed attempt took
+	// when that is longer.
+	MinAttemptTime time.Duration
 }
 
 // RoundTrip sends req, and sends it again as the Transport's rules allow.
@@ -87,13 +94,15 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 		if err != nil {
 			return nil, err
 		}
+		start := time.Now()
 		resp, err := base.RoundTrip(attemptReq)
+		took := time.Since(start)
 		reason := retryReason(req, resp, err)
 		if reason == "" || attempt >= t.MaxAttempts {
 			return resp, err
 		}
 		wait := t.delay(attempt, resp, time.Now())
-		if !canResend(req, wait) {
+		if !canResend(req, wait, max(took, t.MinAttemptTime)) {
 			return resp, err
 		}
 		if resp != nil {
@@ -218,14 +227,15 @@ func parseRetryAfter(value string, now time.Time) (time.Duration, bool) {
 }
 
 // canResend reports whether req can be sent again after wait: its body must be
-// replayable, and the wait must end before the request's deadline, so that the
-// caller gets the failed response instead of a timeout.
-func canResend(req *http.Request, wait time.Duration) bool {
+// replayable, and the request's deadline must leave time for the wait and then an
+// attempt that takes attemptTime, so that the caller gets the failed response
+// instead of a timeout.
+func canResend(req *http.Request, wait, attemptTime time.Duration) bool {
 	if req.Body != nil && req.Body != http.NoBody && req.GetBody == nil {
 		return false
 	}
 	deadline, ok := req.Context().Deadline()
-	return !ok || time.Now().Add(wait).Before(deadline)
+	return !ok || time.Now().Add(wait+attemptTime).Before(deadline)
 }
 
 func sleep(ctx context.Context, wait time.Duration) error {
