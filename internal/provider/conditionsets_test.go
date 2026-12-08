@@ -66,8 +66,8 @@ func TestAccUserSetWithContains(t *testing.T) {
 				Check: resource.ComposeAggregateTestCheckFunc(
 					resource.TestCheckResourceAttr(address, "key", key),
 					resource.TestCheckResourceAttr(address, "name", name),
-					// Check that the conditions contain the 'contains' operator
-					resource.TestCheckResourceAttrSet(address, "conditions"),
+					resource.TestCheckResourceAttr(address, "conditions",
+						`{"allOf":[{"allOf":[{"subject.email":{"contains":"@test.com"}}]}]}`),
 				),
 			},
 			{
@@ -99,7 +99,8 @@ func TestAccUserSetWithContains(t *testing.T) {
 				Check: resource.ComposeAggregateTestCheckFunc(
 					resource.TestCheckResourceAttr(address, "key", key),
 					resource.TestCheckResourceAttr(address, "name", updatedName),
-					resource.TestCheckResourceAttrSet(address, "conditions"),
+					resource.TestCheckResourceAttr(address, "conditions",
+						`{"allOf":[{"allOf":[{"subject.email":{"contains":"@updated.com"}}]}]}`),
 				),
 			},
 		},
@@ -229,7 +230,8 @@ func TestAccResourceSetWithContains(t *testing.T) {
 				Check: resource.ComposeAggregateTestCheckFunc(
 					resource.TestCheckResourceAttr(address, "key", setKey),
 					resource.TestCheckResourceAttr(address, "name", setName),
-					resource.TestCheckResourceAttrSet(address, "conditions"),
+					resource.TestCheckResourceAttr(address, "conditions",
+						`{"allOf":[{"allOf":[{"resource.title":{"contains":"secret"}}]}]}`),
 				),
 			},
 			{
@@ -275,7 +277,9 @@ func TestAccUserSetMultipleOperators(t *testing.T) {
 				Check: resource.ComposeAggregateTestCheckFunc(
 					resource.TestCheckResourceAttr(address, "key", key),
 					resource.TestCheckResourceAttr(address, "name", name),
-					resource.TestCheckResourceAttrSet(address, "conditions"),
+					resource.TestCheckResourceAttr(address, "conditions",
+						`{"allOf":[{"subject.email":{"contains":"@company.com"}},`+
+							`{"subject.key":{"equals":"engineering_user"}}]}`),
 				),
 			},
 		},
