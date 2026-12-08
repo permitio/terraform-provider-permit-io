@@ -146,6 +146,7 @@ func TestParseGateArgs(t *testing.T) {
 		{"-base", "origin/main"},
 		{"-all", "-workers", "1", "-timeout-coefficient", "1", "-threshold", "0"},
 		{"-base", "HEAD", "-timeout-coefficient", "5", "-threshold", "100", "-memory-mib", "512"},
+		{"-base", "HEAD", "-workers", "4", "-cap", "30m", "-memory-mib", "8192"},
 		{"-base", "HEAD", "-coverage-threshold", "0"},
 		{"-base", "HEAD", "-coverage-threshold", "100"},
 	}
@@ -159,6 +160,9 @@ func TestParseGateArgs(t *testing.T) {
 		{"-base", "main", "-all"},
 		{"-base", "main", "extra"},
 		{"-base", "main", "-workers", "0"},
+		{"-base", "main", "-workers", "5"},
+		{"-base", "main", "-cap", "30m1s"},
+		{"-base", "main", "-memory-mib", "8193"},
 		{"-base", "main", "-timeout-coefficient", "6"},
 		{"-base", "main", "-timeout-coefficient", "0"},
 		{"-base", "main", "-cap", "0s"},
@@ -172,6 +176,23 @@ func TestParseGateArgs(t *testing.T) {
 	for _, args := range bad {
 		if _, err := parseGateArgs(args, &bytes.Buffer{}); err == nil {
 			t.Errorf("%v: no error", args)
+		}
+	}
+}
+
+// A bound that is out of range names the range it must be in.
+func TestParseGateArgsNamesTheRange(t *testing.T) {
+	for flag, want := range map[string]string{
+		"-workers=0":        "-workers 0: need 1 to 4",
+		"-workers=5":        "-workers 5: need 1 to 4",
+		"-cap=0s":           "-cap 0s: need more than 0s and at most 30m0s",
+		"-cap=31m":          "-cap 31m0s: need more than 0s and at most 30m0s",
+		"-memory-mib=0":     "-memory-mib 0: need 1 to 8192",
+		"-memory-mib=16384": "-memory-mib 16384: need 1 to 8192",
+	} {
+		_, err := parseGateArgs([]string{"-base", "main", flag}, &bytes.Buffer{})
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: got %v, want %q", flag, err, want)
 		}
 	}
 }
@@ -199,9 +220,11 @@ func TestDefaultsMatchTheWorkflowAndCLAUDE(t *testing.T) {
 	documented := []string{
 		fmt.Sprintf("1 efficacy below -threshold %d or mutant coverage below -coverage-threshold %d",
 			defaultThreshold, defaultCoverageThreshold),
-		fmt.Sprintf("%d workers and go test -p %d", defaultWorkers, defaultWorkers),
+		fmt.Sprintf("%d workers and go test -p %d (max %d)", defaultWorkers, defaultWorkers,
+			maxWorkers),
 		fmt.Sprintf("-timeout-coefficient %d (max %d)", defaultCoefficient, maxCoefficient),
-		fmt.Sprintf("-cap %dm and -memory-mib %d", int(defaultCap.Minutes()), defaultMemoryMiB),
+		fmt.Sprintf("-cap %dm and -memory-mib %d (max %dm and %d)", int(defaultCap.Minutes()),
+			defaultMemoryMiB, int(maxCap.Minutes()), maxMemoryMiB),
 	}
 	for file, wants := range map[string][]string{
 		"../../../.github/workflows/mutation.yml": {flags, thresholds},

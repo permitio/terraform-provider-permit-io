@@ -23,13 +23,19 @@ import (
 // Defaults bound a run: gremlins' timeout coefficient at most maxCoefficient, and
 // each test process at most defaultCap and defaultMemoryMiB. Two workers keep at
 // most two mutated test processes running at a time, and go test -p the same
-// number of unmutated ones in gremlins' coverage run.
+// number of unmutated ones in gremlins' coverage run. The flags may not go past
+// the max values: on Linux each Terraform child of a test process gets a memory
+// limit of its own, and on macOS exec polls only the test process, so a run can use
+// more than -workers x -memory-mib, and a laptop has little room above that.
 const (
 	defaultWorkers     = 2
+	maxWorkers         = 4
 	defaultCoefficient = 5
 	maxCoefficient     = 5
 	defaultCap         = 5 * time.Minute
+	maxCap             = 30 * time.Minute
 	defaultMemoryMiB   = 4096
+	maxMemoryMiB       = 8192
 	defaultThreshold   = 90
 	// defaultCoverageThreshold is the highest multiple of 5 below the mutant coverage
 	// of this repository's last passing pull request runs, 74.71% (December 2026).
@@ -249,12 +255,13 @@ func parseGateArgs(args []string, stderr io.Writer) (gateOptions, error) {
 	fs.BoolVar(&opts.all, "all", false, "mutate every Go file in the module")
 	fs.StringVar(&opts.gremlins, "gremlins", "gremlins", "gremlins executable")
 	fs.IntVar(&opts.workers, "workers", defaultWorkers,
-		"mutants tested, and go test -p, at a time (at least 1)")
+		fmt.Sprintf("mutants tested, and go test -p, at a time (1 to %d)", maxWorkers))
 	fs.IntVar(&opts.coefficient, "timeout-coefficient", defaultCoefficient,
 		"gremlins' timeout: the coverage run's time times this (1 to 5)")
-	fs.DurationVar(&opts.cap, "cap", defaultCap, "longest one test process may run")
+	fs.DurationVar(&opts.cap, "cap", defaultCap,
+		fmt.Sprintf("longest one test process may run (at most %s)", maxCap))
 	fs.Int64Var(&opts.memoryMiB, "memory-mib", defaultMemoryMiB,
-		"most memory one test process may use, in MiB")
+		fmt.Sprintf("most memory one test process may use, in MiB (1 to %d)", maxMemoryMiB))
 	fs.Float64Var(&opts.threshold, "threshold", defaultThreshold,
 		"lowest percentage of mutants that ran the tests must detect (0 to 100)")
 	fs.Float64Var(&opts.coverageThreshold, "coverage-threshold", defaultCoverageThreshold,
@@ -269,16 +276,16 @@ func parseGateArgs(args []string, stderr io.Writer) (gateOptions, error) {
 		return opts, fmt.Errorf("unexpected arguments: %s", strings.Join(fs.Args(), " "))
 	case opts.all == (opts.base != ""):
 		return opts, errors.New("give exactly one of -base <ref> and -all")
-	case opts.workers < 1:
-		return opts, fmt.Errorf("-workers %d: need at least 1 (gremlins reads 0 as one per CPU)",
-			opts.workers)
+	case opts.workers < 1 || opts.workers > maxWorkers:
+		return opts, fmt.Errorf("-workers %d: need 1 to %d (gremlins reads 0 as one per CPU, and "+
+			"each worker runs a test process of up to -memory-mib)", opts.workers, maxWorkers)
 	case opts.coefficient < 1 || opts.coefficient > maxCoefficient:
 		return opts, fmt.Errorf("-timeout-coefficient %d: need 1 to %d",
 			opts.coefficient, maxCoefficient)
-	case opts.cap <= 0:
-		return opts, fmt.Errorf("-cap %s: need a positive duration", opts.cap)
-	case opts.memoryMiB < 1:
-		return opts, fmt.Errorf("-memory-mib %d: need at least 1", opts.memoryMiB)
+	case opts.cap <= 0 || opts.cap > maxCap:
+		return opts, fmt.Errorf("-cap %s: need more than 0s and at most %s", opts.cap, maxCap)
+	case opts.memoryMiB < 1 || opts.memoryMiB > maxMemoryMiB:
+		return opts, fmt.Errorf("-memory-mib %d: need 1 to %d", opts.memoryMiB, maxMemoryMiB)
 	case opts.threshold < 0 || opts.threshold > 100:
 		return opts, fmt.Errorf("-threshold %g: need 0 to 100", opts.threshold)
 	case opts.coverageThreshold < 0 || opts.coverageThreshold > 100:
