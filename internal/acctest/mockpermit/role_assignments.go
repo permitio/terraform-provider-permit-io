@@ -18,7 +18,9 @@ const (
 // RoleAssignments serves the role assignment operations permitio_role_assignment
 // and permitio_resource_instance_role_assignment call: assign a role to a user, in a
 // tenant or on a resource instance, and unassign it; and list the assignments of a
-// user, role and tenant a page at a time. The SDK sends the same request to assign
+// user, role and tenant a page at a time, through the SDK, or on one resource
+// instance, with the request permitio_resource_instance_role_assignment builds
+// itself with net/http. The SDK sends the same request to assign
 // a role in a tenant and on an instance, and to unassign one, so those operations
 // share their routes. The user must have been added with AddUser. A body names the
 // role, the tenant and the resource instance by key, and the fake returns the keys
@@ -36,13 +38,18 @@ var RoleAssignments = Routes{
 	{"DELETE " + userRolesPattern, "Users.UnassignRole", (*Server).unassignUserRole},
 	{"DELETE " + userRolesPattern, "Users.UnassignResourceRole", (*Server).unassignUserRole},
 	{"GET " + roleAssignmentsPattern, "RoleAssignments.List", (*Server).listRoleAssignments},
+	{
+		"GET " + roleAssignmentsPattern,
+		"resource_instance_role_assignments.listAssignmentsPage (HTTP)",
+		(*Server).listRoleAssignments,
+	},
 }
 
 // AddInstanceRoleAssignments makes count instances of the resource in the tenant,
 // seed-1 to seed-<count>, and assigns the role on each of them to the user, the way
 // changes outside Terraform would. The user, the resource, its role and the tenant
-// must exist. A test uses it to put the assignment it reads on a later page of the
-// user's assignments of the role. It returns the objects it stored, written
+// must exist. A test uses it to surround the assignment it reads with many others of
+// the same user, role and tenant. It returns the objects it stored, written
 // "collection/key" as StoredKeys lists them, and fails the test on a request the
 // fake would answer with an error.
 func (s *Server) AddInstanceRoleAssignments(user, role, resource, tenant string,
@@ -194,7 +201,7 @@ func (s *Server) userRole(w http.ResponseWriter, r *http.Request, body map[strin
 // listRoleAssignments returns a page of the assignments that match the user, role
 // and tenant filters, in the order they were made. A filter compares keys.
 func (s *Server) listRoleAssignments(w http.ResponseWriter, r *http.Request) {
-	page, ok := s.listQuery(w, r, 1000, "user", "role", "tenant")
+	page, ok := s.listQuery(w, r, 1000, "user", "role", "tenant", "resource_instance")
 	if !ok {
 		return
 	}
@@ -220,7 +227,9 @@ func (s *Server) listRoleAssignments(w http.ResponseWriter, r *http.Request) {
 	for _, assignment := range slices.SortedFunc(maps.Values(assignments), byID) {
 		if query.Has("user") && assignment["user"] != query.Get("user") ||
 			query.Has("role") && assignment["role"] != query.Get("role") ||
-			query.Has("tenant") && assignment["tenant"] != query.Get("tenant") {
+			query.Has("tenant") && assignment["tenant"] != query.Get("tenant") ||
+			query.Has("resource_instance") &&
+				assignment["resource_instance"] != query.Get("resource_instance") {
 			continue
 		}
 		if s.orphanedAssignment(assignment) {

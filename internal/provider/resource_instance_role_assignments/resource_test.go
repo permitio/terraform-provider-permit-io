@@ -2,9 +2,10 @@ package resource_instance_role_assignments_test
 
 import (
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
-	"strconv"
+	"slices"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-framework/providerserver"
@@ -14,6 +15,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-testing/terraform"
 	"github.com/permitio/terraform-provider-permit-io/internal/acctest/mockpermit"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/httpclient"
 )
 
 var providerFactories = map[string]func() (tfprotov6.ProviderServer, error){
@@ -108,12 +110,12 @@ func TestResourceInstanceRoleAssignmentCreateImportDestroy(t *testing.T) {
 	m.AssertRoutesHit(mockpermit.RoleAssignments)
 }
 
-// TestResourceInstanceRoleAssignmentReadsEveryPage makes the assignment after 250
-// others of the reader role to alice in acme, which puts it on the third page of
-// 100. A refresh must find it there and plan nothing. Once it is deleted outside
-// Terraform, the refresh reads up to the empty page after the last, removes it from
-// state and plans to make it again.
-func TestResourceInstanceRoleAssignmentReadsEveryPage(t *testing.T) {
+// TestResourceInstanceRoleAssignmentReadListsOnlyItsInstance makes the assignment
+// after 250 others of the reader role to alice in acme, which fill more than two
+// pages of 100. A refresh must find it with one request, for the assignments on the
+// handbook alone, and plan nothing. Once it is deleted outside Terraform, the
+// refresh still sends one request, removes it from state and plans to make it again.
+func TestResourceInstanceRoleAssignmentReadListsOnlyItsInstance(t *testing.T) {
 	m := mockpermit.New(t, mockpermit.Resources, mockpermit.ResourceRoles, mockpermit.Tenants,
 		mockpermit.ResourceInstances, mockpermit.RoleAssignments)
 	m.AddUser(`{"key": "alice"}`)
@@ -139,7 +141,7 @@ func TestResourceInstanceRoleAssignmentReadsEveryPage(t *testing.T) {
 				ConfigPlanChecks: resource.ConfigPlanChecks{
 					PreApply: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
 				},
-				Check: checkListedPages(m, 3),
+				Check: checkListRequests(m),
 			},
 			{
 				PreConfig: func() {
@@ -151,30 +153,39 @@ func TestResourceInstanceRoleAssignmentReadsEveryPage(t *testing.T) {
 						plancheck.ExpectResourceAction(address, plancheck.ResourceActionCreate),
 					},
 				},
-				Check: checkListedPages(m, 4),
+				Check: checkListRequests(m),
 			},
 		},
 	})
 }
 
-// checkListedPages returns a check that passes when the provider has listed alice's
-// assignments, 100 a page, up to page last and never past it.
-func checkListedPages(m *mockpermit.Server, last int) resource.TestCheckFunc {
+// checkListRequests returns a check that passes when the provider has listed
+// alice's assignments of the reader role in acme, and that every list request asks
+// for the first page of 100 of those on the handbook alone, through the provider's
+// HTTP client, which names the provider in the User-Agent.
+func checkListRequests(m *mockpermit.Server) resource.TestCheckFunc {
 	return func(*terraform.State) error {
-		listed := map[string]bool{}
-		for _, request := range m.Requests(http.MethodGet, roleAssignmentsPath) {
+		want := url.Values{
+			"user": {"alice"}, "role": {"reader"}, "tenant": {"acme"},
+			"resource_instance": {"document:handbook"}, "page": {"1"}, "per_page": {"100"},
+		}
+		requests := m.Requests(http.MethodGet, roleAssignmentsPath)
+		if len(requests) == 0 {
+			return fmt.Errorf("no GET %s request was sent", roleAssignmentsPath)
+		}
+		for _, request := range requests {
 			query, err := url.ParseQuery(request.RawQuery)
 			if err != nil {
 				return fmt.Errorf("GET %s?%s: %w", roleAssignmentsPath, request.RawQuery, err)
 			}
-			if query.Get("per_page") != "100" {
-				return fmt.Errorf("GET %s?%s: per_page is not 100", roleAssignmentsPath,
-					request.RawQuery)
+			if !maps.EqualFunc(query, want, slices.Equal[[]string]) {
+				return fmt.Errorf("GET %s?%s, want the query %s", roleAssignmentsPath,
+					request.RawQuery, want.Encode())
 			}
-			listed[query.Get("page")] = true
-		}
-		if !listed[strconv.Itoa(last)] || listed[strconv.Itoa(last+1)] {
-			return fmt.Errorf("listed pages %v, want pages up to %d", listed, last)
+			if agent := request.Header.Get("User-Agent"); agent != httpclient.UserAgent("test") {
+				return fmt.Errorf("GET %s: User-Agent = %q, want %q", roleAssignmentsPath, agent,
+					httpclient.UserAgent("test"))
+			}
 		}
 		return nil
 	}

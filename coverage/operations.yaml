@@ -189,7 +189,7 @@ operations:
   delete_tenant_user: {status: excluded, reason: runtime-data}
   # Role Assignments
   list_role_assignments_detailed: {status: equivalent, surface: [permitio_role_assignment, permitio_resource_instance_role_assignment], reason: list-variant}
-  list_role_assignments: {status: covered, surface: [permitio_role_assignment, permitio_resource_instance_role_assignment], calls: [RoleAssignments.List]}
+  list_role_assignments: {status: covered, surface: [permitio_role_assignment, permitio_resource_instance_role_assignment], calls: [RoleAssignments.List, "resource_instance_role_assignments.listAssignmentsPage (HTTP)"]}
   assign_role: {status: equivalent, surface: [permitio_role_assignment, permitio_resource_instance_role_assignment], reason: alternate-form}
   unassign_role: {status: equivalent, surface: [permitio_role_assignment, permitio_resource_instance_role_assignment], reason: alternate-form}
   bulk_assign_role: {status: equivalent, surface: [permitio_role_assignment, permitio_resource_instance_role_assignment], reason: bulk-variant}

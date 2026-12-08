@@ -186,6 +186,25 @@ func TestRoleAssignmentListMixesLevels(t *testing.T) {
 	}
 }
 
+// TestRoleAssignmentListFiltersByInstance gives alice the reader role of documents
+// on the handbook and on another document, and a top-level role with the same key in
+// acme, and checks that a list filtered by the handbook holds only the assignment on
+// it, as the API's resource_instance filter does.
+func TestRoleAssignmentListFiltersByInstance(t *testing.T) {
+	m := newAssignmentFixture(t, t)
+	send(t, m, http.MethodPost, rolesPath, `{"key": "reader", "name": "Reader"}`, http.StatusOK)
+	m.AddInstanceRoleAssignments("alice", "reader", "document", "acme", 1)
+	send(t, m, http.MethodPost, aliceRolesPath, readerOfHandbook, http.StatusOK)
+	send(t, m, http.MethodPost, aliceRolesPath, `{"role": "reader", "tenant": "acme"}`,
+		http.StatusOK)
+	query := roleAssignmentsPath + "?user=alice&role=reader&tenant=acme&resource_instance="
+
+	listed := sendForList(t, m, query+"document:handbook", http.StatusOK)
+
+	wantIDs(t, listed, ObjectID(11))
+	wantIDs(t, sendForList(t, m, query+"document:memo", http.StatusOK))
+}
+
 func TestRoleAssignmentRequestErrors(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -349,7 +368,7 @@ func TestRoleAssignmentUnconfirmedBehaviour(t *testing.T) {
 // filter given more than once.
 func TestListUnmodelledParameter(t *testing.T) {
 	tests := map[string]string{
-		"resource_instance;":            roleAssignmentsPath + "?resource_instance=document:h",
+		"resource;":                     roleAssignmentsPath + "?resource=document",
 		"user given more than once;":    roleAssignmentsPath + "?user=alice&user=bob",
 		"search;":                       tenantsPath + "?search=acme",
 		"page given more than once;":    tenantsPath + "?page=1&page=2",

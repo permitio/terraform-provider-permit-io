@@ -1,10 +1,15 @@
 package resource_instance_role_assignments
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -12,9 +17,10 @@ import (
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-framework/types"
-	"github.com/permitio/permit-golang/pkg/config"
-	"github.com/permitio/permit-golang/pkg/permit"
+	"github.com/permitio/terraform-provider-permit-io/internal/acctest/mockpermit"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/config"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/httpclient"
 )
 
 const (
@@ -52,13 +58,52 @@ func otherInstances(n int) []string {
 	return instances
 }
 
-// newClient returns a client of the API at url, in the project proj and the
-// environment env.
-func newClient(url string) resourceInstanceRoleAssignmentClient {
-	return resourceInstanceRoleAssignmentClient{client: permit.NewPermit(
-		config.NewConfigBuilder("key").WithApiUrl(url).
-			WithContext(config.NewPermitContext(config.EnvironmentAPIKeyLevel, "proj", "env")).
-			Build())}
+// testAPI returns a connection to url through httpClient, with the API key "key",
+// in the project proj and the environment env.
+func testAPI(httpClient *http.Client, url string) *config.API {
+	return &config.API{
+		HTTPClient: httpClient, URL: url, Key: "key", ProjectID: "proj", EnvironmentID: "env",
+	}
+}
+
+// wantListQuery is the query of a list of alice's assignments of the reader role in
+// acme on the handbook, without the page number.
+var wantListQuery = url.Values{
+	"user": {"alice"}, "role": {"reader"}, "tenant": {"acme"},
+	"resource_instance": {handbook}, "per_page": {"100"},
+}
+
+// listedPage returns the page number of a request for a page of wantListQuery, or
+// an error that describes how the request differs from one.
+func listedPage(r *http.Request) (int, error) {
+	query := r.URL.Query()
+	page, err := strconv.Atoi(query.Get("page"))
+	query.Del("page")
+	sameFilters := maps.EqualFunc(query, wantListQuery, slices.Equal[[]string])
+	if r.Method != http.MethodGet || r.URL.Path != listPath || err != nil ||
+		len(r.URL.Query()["page"]) != 1 || !sameFilters ||
+		r.Header.Get("Authorization") != "Bearer key" {
+		return 0, fmt.Errorf("unexpected request %s %s, want a page of %s?%s with the API key",
+			r.Method, r.URL, listPath, wantListQuery.Encode())
+	}
+	return page, nil
+}
+
+// TestHTTPRoutesMatchTheClient sends the list request Read builds itself to a mock
+// that serves only the route for it, and checks that the route receives it.
+func TestHTTPRoutesMatchTheClient(t *testing.T) {
+	mockpermit.CheckHTTPRoutes(t, mockpermit.RoleAssignments,
+		map[string]func(ctx context.Context, url string){
+			"resource_instance_role_assignments.listAssignmentsPage (HTTP)": func(
+				ctx context.Context, url string,
+			) {
+				client := resourceInstanceRoleAssignmentClient{api: &config.API{
+					HTTPClient: httpclient.New("test"), URL: url, Key: mockpermit.APIKey,
+					ProjectID: mockpermit.ProjectID, EnvironmentID: mockpermit.EnvironmentID,
+				}}
+				_, _ = client.Read(ctx, handbookReader)
+			},
+		})
 }
 
 func TestRead(t *testing.T) {
@@ -66,92 +111,113 @@ func TestRead(t *testing.T) {
 		name string
 		// instances are alice's assignments of the reader role in acme, in list order.
 		instances []string
-		// errOn is the number of the request that fails with errStatus.
-		errOn     int
-		errStatus int
+		// ignoreFilter makes the stub list every one of instances, as an API that
+		// ignored the resource instance filter would.
+		ignoreFilter bool
 		// shortFirst leaves the first five assignments out of page 1, which makes the
 		// page short without being the last.
 		shortFirst bool
-		// deleteFirst removes the first assignment after the first request.
-		deleteFirst bool
-		wantErr     string // "" means found
-		notFound    bool
-		wantPages   []int
+		// errOn is the number of the request that fails with errStatus.
+		errOn     int
+		errStatus int
+		// body replaces the list on every page.
+		body      string
+		wantErr   string // "" means found
+		notFound  bool
+		wantPages []int
 	}{
+		// The handbook comes after 250 other assignments, past two full pages, but the
+		// list of the handbook holds it alone.
 		{
-			name:      "later page",
+			name:      "found among many",
 			instances: append(otherInstances(250), handbook),
-			wantPages: []int{1, 2, 3},
+			wantPages: []int{1},
 		},
 		{
-			name:      "missing",
+			name:      "missing among many",
 			instances: otherInstances(250),
 			wantErr:   "not found",
 			notFound:  true,
-			wantPages: []int{1, 2, 3, 4, 1, 2, 3, 4},
+			wantPages: []int{1},
 		},
 		{
 			name:      "no assignments",
 			wantErr:   "not found",
 			notFound:  true,
-			wantPages: []int{1, 1},
+			wantPages: []int{1},
+		},
+		// An API that ignored the filter would list every assignment, and Read still
+		// finds the one on the handbook, or none, by reading every page.
+		{
+			name:         "filter ignored, later page",
+			instances:    append(otherInstances(250), handbook),
+			ignoreFilter: true,
+			wantPages:    []int{1, 2, 3},
 		},
 		{
-			name:       "short page before the last",
-			instances:  append(otherInstances(100), handbook),
-			shortFirst: true,
-			wantPages:  []int{1, 2},
+			name:         "filter ignored, short page before the last",
+			instances:    append(otherInstances(100), handbook),
+			ignoreFilter: true,
+			shortFirst:   true,
+			wantPages:    []int{1, 2},
 		},
-		// The handbook moves from page 2 onto page 1, which the first walk already read.
 		{
-			name: "deleted mid-walk",
-			instances: slices.Concat(otherInstances(100), []string{handbook},
-				otherInstances(49)),
-			deleteFirst: true,
-			wantPages:   []int{1, 2, 3, 1},
+			name:         "filter ignored, missing",
+			instances:    otherInstances(250),
+			ignoreFilter: true,
+			wantErr:      "not found",
+			notFound:     true,
+			wantPages:    []int{1, 2, 3, 4},
 		},
-		// A failed page fails the refresh, whichever page it is, and never reads as a
-		// deletion.
+		// A failed page fails the refresh and never reads as a deletion, except a 404.
 		{
-			name:      "server error on a later page",
-			instances: append(otherInstances(250), handbook),
-			errOn:     2,
+			name:      "server error",
+			instances: []string{handbook},
+			errOn:     1,
 			errStatus: http.StatusInternalServerError,
-			wantErr:   "list role assignments (page 2): ",
-			wantPages: []int{1, 2},
+			wantErr: "list role assignments (page 1): API request failed with status 500: " +
+				`{"detail": "Internal Server Error"}`,
+			wantPages: []int{1},
 		},
 		{
-			name:      "server error on the second walk",
-			instances: otherInstances(150),
-			errOn:     4,
-			errStatus: http.StatusInternalServerError,
-			wantErr:   "list role assignments (page 1): ",
-			wantPages: []int{1, 2, 3, 1},
+			name:         "server error on a later page",
+			instances:    append(otherInstances(250), handbook),
+			ignoreFilter: true,
+			errOn:        2,
+			errStatus:    http.StatusInternalServerError,
+			wantErr:      "list role assignments (page 2): ",
+			wantPages:    []int{1, 2},
 		},
-		// The wrapped error keeps the SDK's, so a 404 still reads as not found.
 		{
-			name:      "not found on a later page",
-			instances: append(otherInstances(250), handbook),
-			errOn:     2,
+			name:      "not found",
+			instances: []string{handbook},
+			errOn:     1,
 			errStatus: http.StatusNotFound,
-			wantErr:   "list role assignments (page 2): ",
+			wantErr:   "list role assignments (page 1): API request failed with status 404",
 			notFound:  true,
-			wantPages: []int{1, 2},
+			wantPages: []int{1},
+		},
+		{
+			name:      "not a list",
+			body:      `{"detail": "not a list"}`,
+			wantErr:   "list role assignments (page 1): failed to parse response: ",
+			wantPages: []int{1},
+		},
+		{
+			name:      "assignment without its required fields",
+			body:      `[{"resource_instance": "document:handbook"}]`,
+			wantErr:   "list role assignments (page 1): failed to parse response: ",
+			wantPages: []int{1},
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var pages []int
-			instances := tt.instances
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				query := r.URL.Query()
-				page, err := strconv.Atoi(query.Get("page"))
-				if r.Method != http.MethodGet || r.URL.Path != listPath || err != nil ||
-					query.Get("per_page") != strconv.Itoa(assignmentsPerPage) ||
-					query.Get("user") != "alice" || query.Get("role") != "reader" ||
-					query.Get("tenant") != "acme" {
-					t.Errorf("unexpected request %s %s", r.Method, r.URL)
+				page, err := listedPage(r)
+				if err != nil {
+					t.Error(err)
 					http.Error(w, "unexpected request", http.StatusBadRequest)
 					return
 				}
@@ -168,7 +234,16 @@ func TestRead(t *testing.T) {
 					_, _ = fmt.Fprintf(w, `{"detail": %q}`, http.StatusText(tt.errStatus))
 					return
 				}
+				if tt.body != "" {
+					_, _ = io.WriteString(w, tt.body)
+					return
+				}
 
+				instances := tt.instances
+				if !tt.ignoreFilter {
+					instances = slices.DeleteFunc(slices.Clone(instances),
+						func(instance string) bool { return instance != handbook })
+				}
 				start := min((page-1)*assignmentsPerPage, len(instances))
 				end := min(page*assignmentsPerPage, len(instances))
 				if tt.shortFirst && page == 1 {
@@ -181,20 +256,25 @@ func TestRead(t *testing.T) {
 				if err := json.NewEncoder(w).Encode(listed); err != nil {
 					t.Errorf("writing the response: %v", err)
 				}
-				if tt.deleteFirst && len(pages) == 1 {
-					instances = instances[1:]
-				}
 			}))
 			defer server.Close()
-			client := newClient(server.URL)
+			client := resourceInstanceRoleAssignmentClient{
+				api: testAPI(server.Client(), server.URL),
+			}
 
 			got, err := client.Read(t.Context(), handbookReader)
 
+			want := handbookReader
+			want.Id = types.StringValue("assignment-" + handbook)
+			want.OrganizationId = types.StringValue("org")
+			want.ProjectId = types.StringValue("proj")
+			want.EnvironmentId = types.StringValue("env")
+			want.CreatedAt = types.StringValue("2026-01-01 00:00:00 +0000 UTC")
 			switch {
 			case tt.wantErr == "" && err != nil:
 				t.Errorf("Read() error = %v, want nil", err)
-			case tt.wantErr == "" && got.ResourceInstance.ValueString() != "handbook":
-				t.Errorf("Read() = %+v, want the assignment on the handbook", got)
+			case tt.wantErr == "" && got != want:
+				t.Errorf("Read() = %+v, want %+v", got, want)
 			case tt.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tt.wantErr)):
 				t.Errorf("Read() error = %v, want one containing %q", err, tt.wantErr)
 			}
@@ -223,18 +303,13 @@ func TestReadStopsAtThePageLimit(t *testing.T) {
 		fullPage[i] = assignment(instance)
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != listPath {
-			t.Errorf("unexpected request %s %s", r.Method, r.URL)
-			http.Error(w, "unexpected request", http.StatusNotFound)
-			return
-		}
-		page, err := strconv.Atoi(r.URL.Query().Get("page"))
+		page, err := listedPage(r)
 		mu.Lock()
 		pages = append(pages, page)
 		tooMany := len(pages) > maxAssignmentPages
 		mu.Unlock()
 		if err != nil || tooMany {
-			t.Errorf("unexpected request %s, after %d pages", r.URL, maxAssignmentPages)
+			t.Errorf("unexpected request %s, after %d pages: %v", r.URL, maxAssignmentPages, err)
 			http.Error(w, "unexpected request", http.StatusBadRequest)
 			return
 		}
@@ -244,12 +319,12 @@ func TestReadStopsAtThePageLimit(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	client := newClient(server.URL)
+	client := resourceInstanceRoleAssignmentClient{api: testAPI(server.Client(), server.URL)}
 
 	_, err := client.Read(t.Context(), handbookReader)
 
 	want := `stopped after 1000 pages of up to 100 assignments of role "reader" to user ` +
-		`"alice" in tenant "acme" without reaching the last page`
+		`"alice" in tenant "acme" on "document:handbook" without reaching the last page`
 	if err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("Read() error = %v, want one containing %q", err, want)
 	}
@@ -259,5 +334,126 @@ func TestReadStopsAtThePageLimit(t *testing.T) {
 	if len(pages) != maxAssignmentPages || pages[0] != 1 ||
 		pages[len(pages)-1] != maxAssignmentPages {
 		t.Errorf("Read() listed %d pages, want pages 1 to %d", len(pages), maxAssignmentPages)
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// TestReadNeedsTheProviderConfiguration checks that a client the provider has not
+// configured, or configured with an API key that is not scoped to one environment,
+// fails Read without sending a request, with an error that does not count as not
+// found.
+func TestReadNeedsTheProviderConfiguration(t *testing.T) {
+	blocked := &http.Client{Transport: roundTripFunc(
+		func(r *http.Request) (*http.Response, error) {
+			t.Errorf("sent %s %s", r.Method, r.URL)
+			return nil, errors.New("requests are blocked in this test")
+		})}
+	tests := []struct {
+		name string
+		api  *config.API
+		want error
+	}{
+		{name: "not configured", want: errNotConfigured},
+		{
+			name: "no HTTP client",
+			api: &config.API{
+				URL: "https://api.example.com", Key: "key", ProjectID: "proj", EnvironmentID: "env",
+			},
+			want: errNotConfigured,
+		},
+		{
+			name: "no project",
+			api: &config.API{
+				HTTPClient: blocked, URL: "https://api.example.com", Key: "key",
+				EnvironmentID: "env",
+			},
+			want: errNoEnvironment,
+		},
+		{
+			name: "no environment",
+			api: &config.API{
+				HTTPClient: blocked, URL: "https://api.example.com", Key: "key", ProjectID: "proj",
+			},
+			want: errNoEnvironment,
+		},
+	}
+	for _, tt := range tests {
+		client := resourceInstanceRoleAssignmentClient{api: tt.api}
+		_, err := client.Read(t.Context(), handbookReader)
+		if !errors.Is(err, tt.want) || common.IsNotFoundErr(err) {
+			t.Errorf("%s: Read() error = %v, want %v, not counted as not found", tt.name, err,
+				tt.want)
+		}
+	}
+}
+
+// TestReadFailsWhenTheRequestFails checks that Read fails, with an error that says
+// which step failed and does not count as not found, when the request cannot be
+// made, cannot be sent, or its answer cannot be read.
+func TestReadFailsWhenTheRequestFails(t *testing.T) {
+	closed := httptest.NewServer(http.NotFoundHandler())
+	closed.Close()
+	truncated := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Length", "100")
+		_, _ = io.WriteString(w, "[")
+	}))
+	defer truncated.Close()
+	tests := []struct {
+		name string
+		api  *config.API
+		want string
+	}{
+		{"bad URL", testAPI(http.DefaultClient, "http://api.example.com\x7f"),
+			"list role assignments (page 1): failed to create request: "},
+		{"server unreachable", testAPI(closed.Client(), closed.URL),
+			"list role assignments (page 1): failed to execute request: "},
+		{"answer cut short", testAPI(truncated.Client(), truncated.URL),
+			"list role assignments (page 1): failed to read response body: "},
+	}
+	for _, tt := range tests {
+		client := resourceInstanceRoleAssignmentClient{api: tt.api}
+		_, err := client.Read(t.Context(), handbookReader)
+		if err == nil || !strings.HasPrefix(err.Error(), tt.want) || common.IsNotFoundErr(err) {
+			t.Errorf("%s: Read() error = %v, want one starting with %q, not counted as "+
+				"not found", tt.name, err, tt.want)
+		}
+	}
+}
+
+// TestReadErrorsRedactCredentials answers the list with an error that echoes the API
+// key and other credentials, and checks that neither Read's error nor the
+// diagnostic the resource makes of it shows them.
+func TestReadErrorsRedactCredentials(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = io.WriteString(w, mockpermit.CredentialsBody)
+	}))
+	defer server.Close()
+	api := testAPI(server.Client(), server.URL)
+	api.Key = mockpermit.APIKey
+	client := resourceInstanceRoleAssignmentClient{api: api}
+
+	_, err := client.Read(t.Context(), handbookReader)
+
+	if err == nil {
+		t.Fatal("Read() error = nil, want the API's 400")
+	}
+	detail := common.APIErrorDetail("read", "resource instance role assignment",
+		"alice:reader:document:handbook:acme", err)
+	for _, shown := range []string{err.Error(), detail} {
+		for _, credential := range append([]string{mockpermit.APIKey},
+			mockpermit.Credentials...) {
+			if strings.Contains(shown, credential) {
+				t.Errorf("%q shows %q", shown, credential)
+			}
+		}
+	}
+	want := "400 Bad Request: " + mockpermit.RedactedCredentialsBody
+	if !strings.HasSuffix(detail, want) {
+		t.Errorf("APIErrorDetail =\n%q, want it to end with\n%q", detail, want)
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/permitio/permit-golang/pkg/permit"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/config"
 	"strings"
 )
 
@@ -39,7 +40,9 @@ func (r *ResourceInstanceRoleAssignmentResource) Configure(_ context.Context, re
 		)
 		return
 	}
-	r.client = resourceInstanceRoleAssignmentClient{client: permitClient}
+	// Read lists the assignment through the connection the provider's Configure
+	// stored with the SDK client, since the SDK cannot filter the list by instance.
+	r.client = resourceInstanceRoleAssignmentClient{client: permitClient, api: config.GetAPI()}
 }
 
 func (r *ResourceInstanceRoleAssignmentResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
