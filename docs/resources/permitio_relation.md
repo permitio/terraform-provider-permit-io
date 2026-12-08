@@ -54,13 +54,13 @@ resource "permitio_relation" "parent" {
 ### Required
 
 - `key` (String) The key that identifies the object. Changing it replaces the object.
-- `name` (String) The name. This is a human-readable name for the object.  Changing it replaces the relation.
+- `name` (String) The name. This is a human-readable name for the object. Changing it replaces the relation.
 - `object_resource` (String) The key of the object resource, which the relation is defined on: in "folder is parent of file", the file resource. A value that has the form of an ID, a UUID, fails validation. Changing it replaces the relation.
 - `subject_resource` (String) The key of the subject resource: in "folder is parent of file", the folder resource. A value that has the form of an ID, a UUID, fails validation. Changing it replaces the relation.
 
 ### Optional
 
-- `description` (String) A description of the object; leaving it out keeps the one in Permit. Changing it replaces the relation.
+- `description` (String) A description of the relation. Leaving it out keeps the one in Permit until a change replaces the relation: the new relation has no description. Changing it replaces the relation.
 
 ### Read-Only
 

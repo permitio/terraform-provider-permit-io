@@ -3,6 +3,8 @@ package relations
 import (
 	"context"
 	"fmt"
+	"strings"
+
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
@@ -39,7 +41,8 @@ func (c *RelationResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 	attributes := common.CreateBaseResourceSchema()
 
 	// The Permit API has no operation that updates a relation, so a new name or
-	// description replaces it.
+	// description replaces it. The new relation has only the description the
+	// configuration gives, so one set outside Terraform is gone.
 	for _, name := range []string{"name", "description"} {
 		attribute, ok := attributes[name].(schema.StringAttribute)
 		if !ok {
@@ -51,7 +54,12 @@ func (c *RelationResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 		}
 		attribute.PlanModifiers = append(attribute.PlanModifiers,
 			stringplanmodifier.RequiresReplace())
-		attribute.MarkdownDescription += " Changing it replaces the relation."
+		text := strings.TrimSpace(attribute.MarkdownDescription)
+		if name == "description" {
+			text = "A description of the relation. Leaving it out keeps the one in Permit " +
+				"until a change replaces the relation: the new relation has no description."
+		}
+		attribute.MarkdownDescription = text + " Changing it replaces the relation."
 		attributes[name] = attribute
 	}
 

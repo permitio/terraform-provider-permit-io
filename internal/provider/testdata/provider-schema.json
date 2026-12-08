@@ -303,7 +303,7 @@
           "type": "string",
           "optional": true,
           "computed": true,
-          "description": "A description of the object; leaving it out keeps the one in Permit. Changing it replaces the relation.",
+          "description": "A description of the relation. Leaving it out keeps the one in Permit until a change replaces the relation: the new relation has no description. Changing it replaces the relation.",
           "plan_modifiers": [
             "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
           ]
@@ -335,7 +335,7 @@
         "name": {
           "type": "string",
           "required": true,
-          "description": "The name. This is a human-readable name for the object.  Changing it replaces the relation.",
+          "description": "The name. This is a human-readable name for the object. Changing it replaces the relation.",
           "plan_modifiers": [
             "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
           ]

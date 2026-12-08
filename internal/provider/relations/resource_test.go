@@ -66,9 +66,8 @@ func TestRelationCreateDestroy(t *testing.T) {
 	m.AssertRoutesHit(mockpermit.ResourceRelations)
 }
 
-// relationConfig is the folder and file resources and the relation that puts files
-// in folders.
-const relationConfig = `
+// relationResources is the folder and file resources that the relation tests relate.
+const relationResources = `
 resource "permitio_resource" "folder" {
   key         = "folder"
   name        = "Folder"
@@ -88,7 +87,11 @@ resource "permitio_resource" "file" {
     read = { name = "Read" }
   }
 }
+`
 
+// relationConfig is the folder and file resources and the relation that puts files
+// in folders.
+const relationConfig = relationResources + `
 resource "permitio_relation" "parent" {
   key              = "parent"
   name             = "Parent folder"
