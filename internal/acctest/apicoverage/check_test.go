@@ -248,11 +248,26 @@ func TestCheck(t *testing.T) {
 			want: []string{"get_thing is covered, but the spec has it deprecated"},
 		},
 		{
-			name: "a covered operation the spec deprecates, with a ticket",
+			name: "a covered operation the spec deprecates, with a note",
 			spec: strings.Replace(testSpec, `"summary": "Get a thing"`, `"deprecated": true`, 1),
 			triage: strings.Replace(testTriage, "calls: [Things.Get]",
-				"calls: [Things.Get], ticket: PER-1", 1),
+				"calls: [Things.Get], note: The provider moves to get_thing_v2.", 1),
 			code: exitClean,
+		},
+		{
+			name: "a covered operation the spec deprecates, with a blank note",
+			spec: strings.Replace(testSpec, `"summary": "Get a thing"`, `"deprecated": true`, 1),
+			triage: strings.Replace(testTriage, "calls: [Things.Get]",
+				`calls: [Things.Get], note: " "`, 1),
+			code: exitFindings,
+			want: []string{"get_thing is covered, but the spec has it deprecated; move the " +
+				"provider off it, or give its entry a note on how it will move off it"},
+		},
+		{
+			name: "a ticket instead of a note did not run",
+			triage: testTriage +
+				"  put_new: {status: planned, reason: new-resource, ticket: X-1}\n",
+			code: exitDidNotRun, want: []string{"field ticket not found"},
 		},
 		{
 			name: "a covered operation the spec moves to early access",
@@ -494,14 +509,13 @@ func TestTriageEntryValidate(t *testing.T) {
 		{entry: triageEntry{Status: "inline", Surface: []string{"permitio_resource.actions"}}},
 		{
 			entry: triageEntry{Status: "planned", Reason: "new-resource"},
-			want:  []string{"a planned operation needs a ticket"},
+			want:  []string{"a planned operation needs a note that says what is planned"},
 		},
 		{
-			entry: triageEntry{Status: "planned", Reason: "new-resource",
-				Ticket: "https://example.com/PER-1"},
-			want: []string{"is not a ticket ID"},
+			entry: triageEntry{Status: "planned", Reason: "new-resource", Note: " \n"},
+			want:  []string{"a planned operation needs a note that says what is planned"},
 		},
-		{entry: triageEntry{Status: "planned", Reason: "new-resource", Ticket: "PER-1"}},
+		{entry: triageEntry{Status: "planned", Reason: "new-resource", Note: "A thing resource."}},
 		{
 			entry: triageEntry{Status: "excluded", Reason: "because"},
 			want:  []string{`reason "because" is not in the vocabulary`},

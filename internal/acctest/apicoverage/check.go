@@ -165,7 +165,8 @@ func (c *coverage) checkEntry(op specOperation, entry triageEntry, typePackages 
 // the spec has its operation GA and not deprecated: an exclusion as not-ga or
 // deprecated that the spec no longer backs, an operation the spec deprecates or
 // marks not GA that is excluded for another reason, and a covered operation the
-// spec deprecates or marks not GA without a ticket to move the provider off it.
+// spec deprecates or marks not GA without a note on how the provider will move off
+// it.
 // It returns "" when the entry matches.
 func availabilityFinding(op specOperation, entry triageEntry) string {
 	state := "not GA"
@@ -186,9 +187,9 @@ func availabilityFinding(op specOperation, entry triageEntry) string {
 	case entry.Status == statusExcluded && entry.Reason != reasonNotGA &&
 		entry.Reason != reasonDeprecated:
 		return fmt.Sprintf("%s is %s in the spec; exclude it as %s", op.id, state, reason)
-	case entry.Status == statusCovered && entry.Ticket == "":
+	case entry.Status == statusCovered && !entry.hasNote():
 		return fmt.Sprintf("%s is covered, but the spec has it %s; move the provider off it, "+
-			"or give its entry the ticket that will", op.id, state)
+			"or give its entry a note on how it will move off it", op.id, state)
 	}
 	return ""
 }

@@ -8,7 +8,7 @@
 #   equivalent  not sent, but a covered operation does the same for the surface
 #   inline      managed as an attribute of another resource, through that
 #               resource's own operations
-#   planned     a ticket plans a Terraform surface for it
+#   planned     a Terraform surface is planned for it; note says which
 #   excluded    the provider does not manage it
 # surface: the Terraform surface: permitio_x for a resource, data.permitio_x for a
 #   data source, either followed by .attribute for one attribute, and provider for
@@ -28,10 +28,10 @@
 #   read-only       (excluded) logs, history, statistics or derived data
 #   imperative      (excluded) a one-off action, not a declared object
 #   pdp-runtime     (excluded) configuration the PDPs read at runtime
-#   not-planned     (excluded) no ticket plans a Terraform surface for it yet
-# ticket: a ticket ID, such as PER-123, not a URL. Needed for planned, and for a
-#   covered operation the spec deprecates or marks EAP: the ticket that moves the
-#   provider off it.
+#   not-planned     (excluded) no Terraform surface is planned for it yet
+# note: plain words. Needed for planned, to say what is planned, and for a covered
+#   operation the spec deprecates or marks EAP, to say how the provider will move
+#   off it.
 operations:
   # Members
   get_authenticated_member: {status: excluded, reason: account-admin}
@@ -271,12 +271,12 @@ operations:
   get_policy_repo: {status: excluded, reason: not-planned}
   delete_policy_repo: {status: excluded, reason: not-planned}
   # Elements Configs (EAP)
-  list_elements_configs: {status: planned, reason: new-resource, ticket: PER-16623}
-  create_elements_config: {status: planned, reason: new-resource, ticket: PER-16623}
-  get_elements_config: {status: planned, reason: new-resource, ticket: PER-16623}
-  update_elements_config: {status: planned, reason: new-resource, ticket: PER-16623}
+  list_elements_configs: {status: planned, reason: new-resource, note: A resource for Elements configs.}
+  create_elements_config: {status: planned, reason: new-resource, note: A resource for Elements configs.}
+  get_elements_config: {status: planned, reason: new-resource, note: A resource for Elements configs.}
+  update_elements_config: {status: planned, reason: new-resource, note: A resource for Elements configs.}
   get_elements_config_runtime: {status: excluded, reason: not-ga}
-  delete_elements_config: {status: planned, reason: new-resource, ticket: PER-16623}
+  delete_elements_config: {status: planned, reason: new-resource, note: A resource for Elements configs.}
   # Users Elements Data
   elements_list_users: {status: excluded, reason: runtime-data}
   elements_create_user: {status: excluded, reason: runtime-data}

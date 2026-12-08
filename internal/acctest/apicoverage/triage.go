@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -22,7 +21,8 @@ const (
 	// statusInline: the provider manages the operation's object as an attribute of
 	// another resource, through that resource's own operations.
 	statusInline = "inline"
-	// statusPlanned: a ticket plans a Terraform surface for the operation.
+	// statusPlanned: a Terraform surface is planned for the operation; the entry's
+	// note says which.
 	statusPlanned = "planned"
 	// statusExcluded: the provider will not manage the operation's object.
 	statusExcluded = "excluded"
@@ -55,9 +55,6 @@ var reasons = map[string]string{
 	"not-planned":    statusExcluded,
 }
 
-// ticketID is a Linear issue ID. The triage file names tickets by ID only.
-var ticketID = regexp.MustCompile(`^[A-Z]{2,10}-[0-9]+$`)
-
 // triageFile is coverage/operations.yaml.
 type triageFile struct {
 	// Operations maps each spec operation ID to its triage.
@@ -75,7 +72,10 @@ type triageEntry struct {
 	// Calls are the provider calls that send a covered operation.
 	Calls  []string `yaml:"calls"`
 	Reason string   `yaml:"reason"`
-	Ticket string   `yaml:"ticket"`
+	// Note says in words what is planned for a planned operation, and how the
+	// provider will move off a covered operation the spec deprecates or marks not
+	// GA.
+	Note string `yaml:"note"`
 }
 
 // knownFailure allows the decode failures of one fixture variant, named by the
@@ -104,7 +104,7 @@ func parseTriage(data []byte) (triageFile, error) {
 }
 
 // validate returns the problems of one entry that do not depend on the provider
-// or the spec: its status, reason, ticket and which fields its status needs.
+// or the spec: its status, reason, note and which fields its status needs.
 func (e triageEntry) validate() []string {
 	var problems []string
 	if !slices.Contains(statuses, e.Status) {
@@ -142,14 +142,15 @@ func (e triageEntry) validate() []string {
 				e.Reason, e.Status))
 		}
 	}
-	if e.Status == statusPlanned && e.Ticket == "" {
-		problems = append(problems, "a planned operation needs a ticket")
-	}
-	if e.Ticket != "" && !ticketID.MatchString(e.Ticket) {
-		problems = append(problems, fmt.Sprintf("ticket %q is not a ticket ID such as PER-123",
-			e.Ticket))
+	if e.Status == statusPlanned && !e.hasNote() {
+		problems = append(problems, "a planned operation needs a note that says what is planned")
 	}
 	return problems
+}
+
+// hasNote reports whether the entry has a note that is not blank.
+func (e triageEntry) hasNote() bool {
+	return strings.TrimSpace(e.Note) != ""
 }
 
 // splitSurface splits a surface into the Terraform type it names, "data.permitio_x"
