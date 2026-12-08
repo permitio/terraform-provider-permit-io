@@ -32,7 +32,7 @@ Each entry has an ID, such as `S4`, that stays the same across versions of this 
    - Outputs that reference `auth_secret` ([S6](#s6-permitio_proxy_configauth_secret-is-sensitive)): mark them sensitive.
    - `auth_mechanism = "Headers"` ([S7](#s7-headers-proxy-authentication-is-rejected)), mapping rules that repeat a `url` and `http_method` ([S8](#s8-mapping-rules-with-the-same-url-and-http_method-are-rejected)), and an `http_method` that isn't a lower-case method the API takes ([S17](#s17-http_method-must-be-a-method-the-api-takes)).
    - A user set or resource set that has a parent in Permit and no `parent_id` in the configuration ([S10](#s10-removing-parent_id-fails-at-plan-time)).
-   - A `timeout` of 0 or less, or an `api_url` that isn't an absolute `http` or `https` URL ([S11](#s11-the-provider-checks-api_url-and-timeout)).
+   - A `timeout` of 0 or less, or an `api_url` that isn't an `http` or `https` URL of a host alone, with an optional port ([S11](#s11-the-provider-checks-api_url-and-timeout)).
    - An ID in an argument that names a resource, role or relation ([S15](#s15-arguments-that-name-a-resource-role-or-relation-reject-ids)), and a `permitio_resource_instance` without `tenant` ([S16](#s16-permitio_resource_instancetenant-is-required)).
    - A condition set held in the state under the other type ([ST4](#st4-a-condition-set-of-the-other-type-is-refused)).
    - Placeholder values, and empty strings from variables, in the provider block ([B4](#b4-the-provider-block-overrides-environment-variables)), and runs without a valid API key ([B3](#b3-the-provider-checks-the-api-key-on-every-run)).
@@ -451,11 +451,11 @@ terraform apply
 
 ### S11. The provider checks `api_url` and `timeout`
 
-**What changed.** In the provider block, `api_url` must be an absolute `http` or `https` URL, and `timeout` must be from 1 to 9223372036 seconds. The provider applies the same checks to `PERMITIO_API_URL` and `PERMITIO_TIMEOUT`. In 0.0.x, a `timeout` of 0 or less meant no time limit. An unknown `timeout`, such as one computed from a resource in the same apply, is now an error, as an unknown `api_key` or `api_url` already was.
+**What changed.** In the provider block, `api_url` must be an `http` or `https` URL of a host and an optional port, with nothing after them but an optional trailing `/`, which the provider drops. The scheme can be in any letter case. A URL with user information, a path, a query or a fragment fails. `timeout` must be from 1 to 9223372036 seconds. The provider applies the same checks to `PERMITIO_API_URL` and `PERMITIO_TIMEOUT`. An `http` URL of a host other than `localhost` or a loopback address gives a warning when the provider starts, since it sends the API key to it unencrypted. In 0.0.x, a `timeout` of 0 or less meant no time limit. An unknown `timeout`, such as one computed from a resource in the same apply, is now an error, as an unknown `api_key` or `api_url` already was.
 
-**Who is affected.** Configurations and environments that set `timeout` to 0 or less, or `api_url` to a relative URL or another scheme.
+**Who is affected.** Configurations and environments that set `timeout` to 0 or less, or `api_url` to a relative URL, another scheme, or a URL with user information, a path, a query or a fragment.
 
-**What to do.** Set a positive timeout. It covers each request with its retries ([B2](#b2-requests-are-retried-and-timeout-covers-the-retries)).
+**What to do.** Set a positive timeout. It covers each request with its retries ([B2](#b2-requests-are-retried-and-timeout-covers-the-retries)). Set `api_url` to the scheme and host of the API, such as `https://api.permit.io`.
 
 Before (0.0.x):
 

@@ -218,12 +218,15 @@ command.
 [Guide: S11](https://registry.terraform.io/providers/permitio/permit-io/latest/docs/guides/version-1-upgrade#s11-the-provider-checks-api_url-and-timeout)
 
 - Detect: in a `provider "permitio"` block, a literal `timeout` of 0 or less, or above
-  9223372036, and a literal `api_url` that isn't an absolute `http` or `https` URL.
-  `PERMITIO_TIMEOUT` and `PERMITIO_API_URL` get the same checks: ask about CI settings
-  and shell profiles.
+  9223372036, and a literal `api_url` that isn't an `http` or `https` URL of a host
+  alone, with an optional port and trailing `/`: user information, a path, a query or a
+  fragment fails. The scheme can be in any letter case. `PERMITIO_TIMEOUT` and
+  `PERMITIO_API_URL` get the same checks: ask about CI settings and shell profiles. An
+  `http` URL of a host other than `localhost` or a loopback address gives a warning.
 - Edit: a positive `timeout` (0 or less meant no limit; the default is 10 seconds, and
   it now covers retries, [B2](#b2-requests-are-retried-and-timeout-covers-the-retries));
-  an absolute `https://` URL.
+  an `https` URL of the API host, with no path, query or fragment, such as
+  `https://api.permit.io`.
 - Safety: NEEDS-REVIEW.
 - Scanner: NEEDS-REVIEW.
 

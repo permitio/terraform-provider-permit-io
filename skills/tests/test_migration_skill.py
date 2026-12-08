@@ -560,6 +560,95 @@ class ScannerCommandTest(unittest.TestCase):
         self.assertEqual(snapshot(), before)
 
 
+class ApiUrlTest(unittest.TestCase):
+    """S11 reports exactly the api_url values that the provider rejects."""
+
+    # Whether the provider takes each value: parseAPIURL in internal/provider/provider.go,
+    # built with Go 1.26, whose net/url decides what a valid host and port are.
+    PROVIDER_TAKES = {
+        "https://api.permit.io": True,
+        "https://api.permit.io/": True,
+        "HTTPS://api.permit.io": True,
+        "Http://localhost:7766": True,
+        "http://10.0.0.1": True,
+        "https://127.0.0.1:7766": True,
+        "https://api.permit.io:443/": True,
+        "https://api.permit.io:": True,
+        "https://:443": True,
+        "https://[::1]": True,
+        "https://[::1]:8080/": True,
+        "https://[::ffff:1.2.3.4]": True,
+        "https://[fe80::1%25en0]": True,
+        "https://host~name_x-y.z": True,
+        "https://h\u00e9.example": True,
+        "https://ho%C3%A9st": True,
+        "https://ho%25st": True,
+        "https://a!$&'()*+,;=b": True,
+        "https://a<b>c": True,
+        "https://a]b": True,
+        "api.permit.io": False,
+        "/v2": False,
+        " https://api.permit.io": False,
+        "https://api.permit.io ": False,
+        "ftp://api.permit.io": False,
+        "https:api.permit.io": False,
+        "https:/api.permit.io": False,
+        "https://": False,
+        "https:///": False,
+        "https://?": False,
+        "https://#": False,
+        "https://api.permit.io/v2": False,
+        "https://api.permit.io//": False,
+        "https://api.permit.io?a=1": False,
+        "https://api.permit.io?": False,
+        "https://api.permit.io/?": False,
+        "https://api.permit.io#x": False,
+        "https://api.permit.io#": False,
+        "https://api.permit.io/#": False,
+        "https://user@api.permit.io": False,
+        "https://user:pw@api.permit.io": False,
+        "https://@api.permit.io": False,
+        "https://api.permit.io:80:80": False,
+        "https://api.permit.io:x": False,
+        "https://[::1": False,
+        "https://[::1]x": False,
+        "https://x[::1]": False,
+        "https://[1.2.3.4]": False,
+        "https://[:::]": False,
+        "https://[fe80::1%25]": False,
+        "https://ho st": False,
+        "https://ho|st": False,
+        "https://ho{st": False,
+        "https://ho^st": False,
+        "https://ho\\st": False,
+        "https://ho%41st": False,
+        "https://ho%zzst": False,
+    }
+
+    def test_the_scanner_takes_the_api_urls_the_provider_takes(self) -> None:
+        for value, taken in self.PROVIDER_TAKES.items():
+            with self.subTest(api_url=value):
+                self.assertIs(scan.provider_takes_api_url(value), taken)
+
+    def test_a_rejected_api_url_is_s11_and_a_taken_one_b4(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            values = {"https://api.permit.io/v2": "S11", "HTTPS://api.permit.io/": "B4"}
+            blocks = [
+                f'provider "permitio" {{\n  alias   = "p{n}"\n  api_url = "{value}"\n}}\n'
+                for n, value in enumerate(values)
+            ]
+            (root / "main.tf").write_text(
+                'terraform {\n  required_providers {\n    permitio = { source = '
+                '"permitio/permit-io", version = "~> 1.0" }\n  }\n}\n' + "".join(blocks),
+                encoding="utf-8",
+            )
+            code, document = scan_json(root)
+        self.assertEqual(code, 0, document["warnings"])
+        reported = [(f["line"], f["id"], f["safety"]) for f in document["findings"]]
+        self.assertEqual(reported, [(8, "S11", "NEEDS-REVIEW"), (12, "B4", "INFO")])
+
+
 class ReferenceSyncTest(unittest.TestCase):
     """references/changes.md matches the guide's entries and the scanner's rules."""
 

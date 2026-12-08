@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 import bisect
+import ipaddress
 import json
 import os
 import re
@@ -129,6 +130,23 @@ IMPORT_FORMATS = {
 }
 UNSUPPORTED_TYPES = ("object", "object_array")
 PLACEHOLDER_RE = re.compile(r"your|<|>|xxx|change.?me|replace|placeholder|example|^$", re.I)
+# An api_url the provider takes (S11): an http or https scheme in any letter case,
+# "://", a host, an optional port, and nothing after them but an optional "/". The host
+# is an IPv6 address in brackets, or a name of the characters Go's net/url allows in
+# one, where "%" escapes only a non-ASCII byte. The host and the port can't both be
+# empty.
+API_URL_RE = re.compile(
+    r"""(?ix)
+    https?://
+    (?=[^/])
+    (?:
+        \[ (?P<ipv6> [0-9a-f:.]+ (?: %25 [-a-z0-9._~]+ )? ) \]
+      | (?: [-a-z0-9._~!$&'()*+,;=<>"\]\u0080-\U0010ffff] | %(?:25|[89a-f][0-9a-f]) )*
+    )
+    (?: : [0-9]* )?
+    /?
+    """
+)
 UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I)
 ID_REFERENCE_RE = re.compile(r"(?<![\w.])(?:data\.)?permitio_\w+\.[\w-]+(?:\[[^\]]*\])*\.id\b")
 # Text in braces in a mapping rule url, which Permit adds to the rule's resource as an
@@ -1207,7 +1225,7 @@ class Scan:
                 )
             self.report(path, attributes["api_key"].line, "B4", REVIEW, message)
         api_url = _literal(block, "api_url")
-        if api_url is not None and re.match(r"^https?://[^/\s]+", api_url):
+        if api_url is not None and provider_takes_api_url(api_url):
             self.report(
                 path,
                 attributes["api_url"].line,
@@ -1221,7 +1239,8 @@ class Scan:
                 attributes["api_url"].line,
                 "S11",
                 REVIEW,
-                "api_url is not an absolute http or https URL, which fails the plan in 1.0",
+                "api_url is not an http or https URL of a host alone, with an optional "
+                "port, which fails the plan in 1.0",
             )
         timeout = attributes.get("timeout")
         seconds = value_of(timeout.tokens) if timeout else None
@@ -1660,6 +1679,24 @@ class Scan:
                 "required_versions": self.required_versions,
             },
         }
+
+
+def provider_takes_api_url(value: str) -> bool:
+    """Reports whether the provider takes value as its api_url.
+
+    It follows parseAPIURL in internal/provider/provider.go, which parses the URL with
+    Go's net/url and rejects user information, a path, a query and a fragment.
+    """
+    match = API_URL_RE.fullmatch(value)
+    if match is None:
+        return False
+    if match.group("ipv6") is None:
+        return True
+    try:
+        ipaddress.IPv6Address(match.group("ipv6").replace("%25", "%", 1))
+    except ValueError:
+        return False
+    return True
 
 
 def _literal(block: Block, name: str) -> str | None:

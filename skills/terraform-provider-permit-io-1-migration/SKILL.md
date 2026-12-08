@@ -145,7 +145,8 @@ The usual recommendations:
   manage these. The user chooses Bearer or Basic authentication, or managing the object
   outside Terraform.
 - **S8** (duplicate mapping rules): the user chooses which rule of each pair stays.
-- **S11** (timeout or api_url): a positive timeout, an absolute https URL.
+- **S11** (timeout or api_url): a positive timeout, and an https URL of the API host, with
+  no path, query or fragment.
 - **S15** (an ID or UUID where 1.0 takes only the key of a resource, role or relation):
   use the key. Changing a role derivation's `resource` or `to_role` from an ID replaces
   the derivation; offer `terraform state rm` and an import by its keys instead. A group
