@@ -44,7 +44,10 @@ repos:
 
       # vulnscan (internal/acctest/vulnscan) runs govulncheck, the version in go.mod's tool
       # directive, on the source, and fails on a vulnerability that the code calls or a
-      # module it requires, unless .github/vulnscan-accept.txt accepts it.
+      # module it requires, unless .github/vulnscan-accept.txt accepts it. Dependabot doesn't
+      # update the modules of the tool directive: bump golang.org/x/vuln by hand, to the
+      # newest release that is at least 7 days old, with
+      # `go get golang.org/x/vuln@<version> && go mod tidy`.
       - id: govulncheck
         name: govulncheck
         entry: >-

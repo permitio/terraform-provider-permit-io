@@ -8,6 +8,9 @@
 # pre-commit, where majors wait the default 7 days.
 version: 2
 updates:
+  # Dependabot doesn't update the modules of go.mod's tool directive. Bump
+  # golang.org/x/vuln (govulncheck) by hand, as .pre-commit-config.yaml's govulncheck
+  # hook says; terraform-plugin-docs (tfplugindocs) stays below 0.17, see ignore.
   - package-ecosystem: "gomod"
     directory: "/"
     schedule:
