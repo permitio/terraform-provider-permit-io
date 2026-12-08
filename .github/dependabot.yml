@@ -31,11 +31,6 @@ updates:
       # Dependabot or govulncheck alert on a hashicorp module needs a manual bump to a
       # release HashiCorp has announced.
       - dependency-name: "github.com/hashicorp/*"
-      # grpc 1.84.x is still affected by GO-2026-6443, which 1.83.2 fixes. Remove
-      # this once a 1.84 release has the fix.
-      - dependency-name: "google.golang.org/grpc"
-        versions:
-          - "1.84.x"
       # tfplugindocs 0.17 and later cannot keep the doc page names: with
       # --provider-name terraform-provider-permit-io (as main.go passes), generation
       # fails, and with "permitio" every page loses its permitio_ prefix, which would
