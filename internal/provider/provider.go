@@ -202,9 +202,11 @@ func (p *PermitProvider) Configure(ctx context.Context, req provider.ConfigureRe
 	}
 	permitClient := permit.NewPermit(clientConfig.WithContext(permitContext).Build())
 
-	// The group role resource sends its own requests, through the SDK client's
-	// HTTP client, to the same URL with the same key, in the same project and
-	// environment.
+	// The requests the provider sends with net/http instead of the SDK go through
+	// the SDK client's HTTP client, to the same URL with the same key, in the same
+	// project and environment: all of the group role assignment's, including the
+	// role list after a 404 on delete, a proxy config's update, and a resource
+	// instance role assignment's read. Error descriptions redact this key.
 	globalconfig.SetAPI(globalconfig.API{
 		HTTPClient:    clientConfig.GetHTTPClient(),
 		URL:           clientConfig.GetApiUrl(),
