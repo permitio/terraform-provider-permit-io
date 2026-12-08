@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -18,6 +19,8 @@ func TestEvaluate(t *testing.T) {
 		name      string
 		scope     scope
 		threshold float64
+		// coverage is the coverage threshold: 0 unless set.
+		coverage  float64
 		mutations []mutation
 		events    []event
 		// execEvents are the events of the test processes exec let finish: by
@@ -44,6 +47,46 @@ func TestEvaluate(t *testing.T) {
 			mutations: []mutation{m("a.go", 10, statusTimedOut), m("a.go", 11, statusKilled),
 				m("a.go", 12, statusNotCovered), m("a.go", 12, statusNotViable)},
 			wantExit: exitPassed, wantNotice: "detected 2 of the 2 mutants that ran: 100.00%",
+		},
+		{
+			name: "coverage equal to the coverage threshold passes", scope: diffScope,
+			threshold: 90, coverage: 75,
+			mutations: []mutation{m("a.go", 10, statusKilled), m("a.go", 10, statusKilled),
+				m("a.go", 11, statusKilled), m("a.go", 12, statusNotCovered)},
+			wantExit: exitPassed,
+			wantNotice: "detected 3 of the 3 mutants that ran: 100.00%, threshold 90%. 3 of the 4 " +
+				"mutants are on lines the tests cover: 75.00%, coverage threshold 75%.",
+		},
+		{
+			name: "coverage below the coverage threshold fails", scope: diffScope,
+			threshold: 90, coverage: 75.01,
+			mutations: []mutation{m("a.go", 10, statusKilled), m("a.go", 10, statusKilled),
+				m("a.go", 11, statusKilled), m("a.go", 12, statusNotCovered)},
+			wantExit: exitFailed, wantNotice: "75.00%, coverage threshold 75.01%",
+		},
+		{
+			name: "one killed mutant does not carry untested changed lines", scope: diffScope,
+			threshold: 90, coverage: 70,
+			mutations: []mutation{m("a.go", 10, statusKilled), m("a.go", 11, statusNotCovered),
+				m("a.go", 11, statusNotCovered), m("a.go", 12, statusNotCovered)},
+			wantExit:   exitFailed,
+			wantNotice: "100.00%, threshold 90%. 1 of the 4 mutants are on lines the tests cover: 25.00%",
+		},
+		{
+			name: "lived and timed-out mutants count as covered", scope: diffScope,
+			threshold: 50, coverage: 100,
+			mutations:  []mutation{m("a.go", 10, statusTimedOut), m("a.go", 11, statusLived)},
+			wantExit:   exitPassed,
+			wantNotice: "2 of the 2 mutants are on lines the tests cover: 100.00%",
+		},
+		{
+			name: "mutants that do not compile are not counted in the coverage", scope: diffScope,
+			threshold: 90, coverage: 50.01,
+			mutations: []mutation{m("a.go", 10, statusKilled), m("a.go", 10, statusNotViable),
+				m("a.go", 11, statusNotViable), m("a.go", 12, statusNotCovered)},
+			wantExit: exitFailed,
+			wantNotice: "1 of the 2 mutants are on lines the tests cover: 50.00%, coverage threshold " +
+				"50.01%. 2 mutants that do not compile are not counted.",
 		},
 		{
 			name: "changed lines with nothing to mutate pass", scope: diffScope, threshold: 90,
@@ -87,8 +130,9 @@ func TestEvaluate(t *testing.T) {
 				m("a.go", 11, statusNotViable), m("a.go", 12, statusNotViable),
 				m("a.go", 12, statusNotViable)},
 			wantExit: exitPassed,
-			wantNotice: "detected 1 of the 2 mutants that ran: 50.00%, threshold 50%. " +
-				"3 mutants that do not compile are not counted.",
+			wantNotice: "detected 1 of the 2 mutants that ran: 50.00%, threshold 50%. 2 of the 2 " +
+				"mutants are on lines the tests cover: 100.00%, coverage threshold 0%. 3 mutants " +
+				"that do not compile are not counted.",
 		},
 		{
 			name:  "a weak test fails once mutants that do not compile are left out",
@@ -171,13 +215,48 @@ func TestEvaluate(t *testing.T) {
 			if execEvents == nil {
 				execEvents = []event{{eventBaseline, "a.test", "4s"}, {eventRun, "a.test", "3s"}}
 			}
-			r := report{opts: gateOptions{threshold: tt.threshold}, scope: tt.scope, mutations: tt.mutations,
+			r := report{opts: gateOptions{threshold: tt.threshold, coverageThreshold: tt.coverage},
+				scope: tt.scope, mutations: tt.mutations,
 				events: append(slices.Clone(execEvents), tt.events...)}
 			o := r.evaluate()
 			if o.exit != tt.wantExit || !strings.Contains(o.notice, tt.wantNotice) {
 				t.Errorf("got exit %d %q, want exit %d and %q", o.exit, o.notice, tt.wantExit, tt.wantNotice)
 			}
 		})
+	}
+}
+
+// The report lists each line with a mutant no test covers once, in file and line
+// order, up to maxListedLines, and counts the rest.
+func TestMarkdownListsUncoveredLines(t *testing.T) {
+	r := report{scope: scope{base: "main"}, mutations: []mutation{
+		m("b.go", 2, statusNotCovered), m("a.go", 10, statusNotCovered), m("a.go", 9, statusKilled),
+		m("a.go", 10, statusNotCovered), m("a.go", 9, statusNotCovered),
+	}}
+	got := r.markdown(outcome{})
+	want := "#### Changed lines no test covers (3)\n\n" +
+		"No test runs these lines, so their mutants count against the coverage threshold.\n\n" +
+		"- `a.go:9`\n- `a.go:10`\n- `b.go:2`\n\n"
+	if !strings.Contains(got, want) {
+		t.Errorf("report lacks\n%s\ngot\n%s", want, got)
+	}
+
+	r = report{scope: scope{all: true}}
+	for line := 1; line <= maxListedLines+2; line++ {
+		r.mutations = append(r.mutations, m("c.go", line, statusNotCovered))
+	}
+	got = r.markdown(outcome{})
+	last := fmt.Sprintf("- `c.go:%d`\n", maxListedLines)
+	for _, want := range []string{
+		fmt.Sprintf("#### Lines no test covers (%d)", maxListedLines+2), "- `c.go:1`\n", last,
+		last + "\nAnd 2 more lines.\n\n",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("report lacks %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, fmt.Sprintf("`c.go:%d`", maxListedLines+1)) {
+		t.Errorf("report lists more than %d lines", maxListedLines)
 	}
 }
 

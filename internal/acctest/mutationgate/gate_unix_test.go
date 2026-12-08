@@ -274,6 +274,19 @@ func TestRunGate(t *testing.T) {
 			wantExit: exitFailed, wantOutput: []string{"**FAILED**", "33.33%, threshold 90%"},
 		},
 		{
+			name: "the tests cover too few of the changed lines",
+			args: base,
+			run: fakeRun{diff: newFileDiff, results: results(mutant(1, statusKilled),
+				mutant(2, statusNotCovered), mutant(3, statusNotCovered))},
+			wantExit: exitFailed,
+			wantOutput: []string{
+				"**FAILED**", "detected 1 of the 1 mutants that ran: 100.00%, threshold 90%",
+				"1 of the 3 mutants are on lines the tests cover: 33.33%, coverage threshold 70%",
+				"#### Changed lines no test covers (2)", "- `pkg/new.go:2`\n- `pkg/new.go:3`\n",
+			},
+			wantSummary: []string{"#### Changed lines no test covers (2)"},
+		},
+		{
 			name: "only mutants that do not compile",
 			args: base,
 			run: fakeRun{diff: newFileDiff, results: results(mutant(1, statusNotViable),
@@ -384,7 +397,9 @@ func TestRunGateAnnotatesUnderGitHubActions(t *testing.T) {
 	args := []string{"-base", "main", "-summary", ""}
 	exit := runGate(args, &stdout, &bytes.Buffer{}, run.tools())
 	want := "::error title=Mutation tests::The tests detected 0 of the 1 mutants that ran: " +
-		"0.00%25, threshold 90%25. The job summary lists the surviving mutants.\n"
+		"0.00%25, threshold 90%25. 1 of the 1 mutants are on lines the tests cover: 100.00%25, " +
+		"coverage threshold 70%25. The job summary lists the surviving mutants and the lines no " +
+		"test covers.\n"
 	if exit != exitFailed || !strings.HasSuffix(stdout.String(), want) {
 		t.Errorf("exit %d, output:\n%s", exit, stdout.String())
 	}

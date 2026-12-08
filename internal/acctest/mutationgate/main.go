@@ -26,6 +26,10 @@
 //   - gremlins counts a timed-out mutant as neither killed nor lived. mutationgate
 //     counts killed and timed-out mutants as detected, and fails when detected /
 //     (detected + lived) is below -threshold.
+//   - That efficacy leaves out mutants on lines no test covers, so untested lines
+//     would not count against it. mutationgate also fails when the mutant
+//     coverage, (detected + lived) / (detected + lived + not covered), is below
+//     -coverage-threshold, and lists the lines no test covers.
 //   - gremlins exits 0 when it finds no mutant at all, and with --diff it treats an
 //     empty diff as a change to every line. mutationgate does not start gremlins
 //     when no Go line changed, passes with a notice then or when the changed lines
@@ -70,10 +74,12 @@
 //
 // Exit codes:
 //
-//	0  the tests detect at least -threshold percent of the mutants that ran, no
+//	0  the tests detect at least -threshold percent of the mutants that ran and
+//	   cover the lines of at least -coverage-threshold percent of the mutants, no
 //	   Go line changed, or only in files the go command does not build here, or
 //	   the changed lines hold nothing to mutate or only mutants that do not compile
-//	1  the tests detect fewer than -threshold percent of the mutants that ran
+//	1  the tests detect fewer than -threshold percent of the mutants that ran, or
+//	   cover the lines of fewer than -coverage-threshold percent of the mutants
 //	2  the run did not complete: the command line is wrong, the memory limit is
 //	   not enforced, git diff as gremlins runs it differs from the gate's, gremlins
 //	   failed or wrote no results, its changed lines differ from git diff's or a

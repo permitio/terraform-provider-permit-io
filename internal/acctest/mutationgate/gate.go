@@ -31,6 +31,10 @@ const (
 	defaultCap         = 5 * time.Minute
 	defaultMemoryMiB   = 4096
 	defaultThreshold   = 90
+	// defaultCoverageThreshold is the highest multiple of 5 below the mutant coverage
+	// of this repository's last passing pull request runs, 74.71% (December 2026).
+	// Raise it as tests reach more of the changed lines; do not lower it.
+	defaultCoverageThreshold = 70
 )
 
 // gateOptions is the parsed command line of the gate.
@@ -43,7 +47,10 @@ type gateOptions struct {
 	cap         time.Duration
 	memoryMiB   int64
 	threshold   float64
-	summary     string
+	// coverageThreshold is the lowest mutant coverage, in percent: of the mutants that
+	// compile, the share whose lines a test covers.
+	coverageThreshold float64
+	summary           string
 }
 
 // tools are the commands the gate runs, replaced in tests.
@@ -250,6 +257,8 @@ func parseGateArgs(args []string, stderr io.Writer) (gateOptions, error) {
 		"most memory one test process may use, in MiB")
 	fs.Float64Var(&opts.threshold, "threshold", defaultThreshold,
 		"lowest percentage of mutants that ran the tests must detect (0 to 100)")
+	fs.Float64Var(&opts.coverageThreshold, "coverage-threshold", defaultCoverageThreshold,
+		"lowest percentage of mutants, of those that compile, on lines the tests cover (0 to 100)")
 	fs.StringVar(&opts.summary, "summary", os.Getenv("GITHUB_STEP_SUMMARY"),
 		"file to append the Markdown report to")
 	if err := fs.Parse(args); err != nil {
@@ -272,6 +281,8 @@ func parseGateArgs(args []string, stderr io.Writer) (gateOptions, error) {
 		return opts, fmt.Errorf("-memory-mib %d: need at least 1", opts.memoryMiB)
 	case opts.threshold < 0 || opts.threshold > 100:
 		return opts, fmt.Errorf("-threshold %g: need 0 to 100", opts.threshold)
+	case opts.coverageThreshold < 0 || opts.coverageThreshold > 100:
+		return opts, fmt.Errorf("-coverage-threshold %g: need 0 to 100", opts.coverageThreshold)
 	}
 	return opts, nil
 }

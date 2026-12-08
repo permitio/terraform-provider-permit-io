@@ -134,6 +134,8 @@ type outcome struct {
 	detected int
 	tested   int
 	efficacy float64
+	// coverage is tested as a percentage of tested and not covered mutants.
+	coverage float64
 	listed   []mutation
 }
 
@@ -205,12 +207,17 @@ func (r report) evaluate() outcome {
 		return o
 	}
 	o.efficacy = 100 * float64(o.detected) / float64(o.tested)
-	o.notice = fmt.Sprintf("The tests detected %d of the %d mutants that ran: %.2f%%, threshold %g%%.",
-		o.detected, o.tested, o.efficacy, r.opts.threshold)
+	reached := o.tested + counts[statusNotCovered]
+	o.coverage = 100 * float64(o.tested) / float64(reached)
+	o.notice = fmt.Sprintf("The tests detected %d of the %d mutants that ran: %.2f%%, "+
+		"threshold %g%%. %d of the %d mutants are on lines the tests cover: %.2f%%, coverage "+
+		"threshold %g%%.",
+		o.detected, o.tested, o.efficacy, r.opts.threshold, o.tested, reached, o.coverage,
+		r.opts.coverageThreshold)
 	if n := counts[statusNotViable]; n > 0 {
 		o.notice += fmt.Sprintf(" %d mutants that do not compile are not counted.", n)
 	}
-	if o.efficacy < r.opts.threshold {
+	if o.efficacy < r.opts.threshold || o.coverage < r.opts.coverageThreshold {
 		o.exit = exitFailed
 	}
 	return o
@@ -231,7 +238,8 @@ func (r report) finish(out sink, o outcome) int {
 	case exitPassed:
 		annotate(out.stdout, "notice", o.notice)
 	case exitFailed:
-		annotate(out.stdout, "error", o.notice+" The job summary lists the surviving mutants.")
+		annotate(out.stdout, "error", o.notice+" The job summary lists the surviving mutants and "+
+			"the lines no test covers.")
 	default:
 		annotate(out.stdout, "error", "The mutation tests did not complete: "+o.notice)
 	}
@@ -273,13 +281,14 @@ func (r report) markdown(o outcome) string {
 		fmt.Fprintf(&b, "| %d | %d | %d | %d | %d |\n\n", o.counts[statusKilled],
 			o.counts[statusTimedOut], o.counts[statusLived], o.counts[statusNotCovered],
 			o.counts[statusNotViable])
-		b.WriteString("Killed and timed-out mutants count as detected; efficacy is detected / " +
-			"(detected + lived). Mutants that do not compile are not counted.\n\n")
+		b.WriteString("Killed and timed-out mutants count as detected. Efficacy is detected / " +
+			"(detected + lived), and coverage is (detected + lived) / (detected + lived + not " +
+			"covered). Mutants that do not compile are not counted.\n\n")
 	}
 	writeSlowest(&b, r.events)
 	writeEvents(&b, r.events)
 	writeMutations(&b, "Surviving mutants", r.withStatus(statusLived))
-	writeMutations(&b, "Mutants on lines no test covers", r.withStatus(statusNotCovered))
+	writeUncoveredLines(&b, r.scope.all, r.withStatus(statusNotCovered))
 	writeMutations(&b, "Mutants skipped in the gate's scope or run outside it", o.listed)
 	if n := len(r.scope.notMutated); n > 0 {
 		what := "Changed files"
@@ -348,6 +357,42 @@ func writeEvents(b *strings.Builder, events []event) {
 		"process was stopped or ran out of memory counts as killed.\n\n", len(listed))
 	for _, e := range listed {
 		fmt.Fprintf(b, "- `%s` (%s): %s\n", e.binary, e.kind, e.detail)
+	}
+	b.WriteString("\n")
+}
+
+// maxListedLines is the most lines writeUncoveredLines lists; it counts the rest.
+const maxListedLines = 200
+
+// writeUncoveredLines lists the lines that hold mutants no test covers, each once,
+// in file and line order.
+func writeUncoveredLines(b *strings.Builder, all bool, notCovered []mutation) {
+	type fileLine struct {
+		file string
+		line int
+	}
+	var lines []fileLine
+	for _, m := range notCovered {
+		lines = append(lines, fileLine{m.file, m.line})
+	}
+	slices.SortFunc(lines, func(a, b fileLine) int {
+		return cmp.Or(cmp.Compare(a.file, b.file), cmp.Compare(a.line, b.line))
+	})
+	lines = slices.Compact(lines)
+	if len(lines) == 0 {
+		return
+	}
+	what := "Changed lines"
+	if all {
+		what = "Lines"
+	}
+	fmt.Fprintf(b, "#### %s no test covers (%d)\n\nNo test runs these lines, so their mutants "+
+		"count against the coverage threshold.\n\n", what, len(lines))
+	for _, l := range lines[:min(len(lines), maxListedLines)] {
+		fmt.Fprintf(b, "- `%s:%d`\n", l.file, l.line)
+	}
+	if n := len(lines) - maxListedLines; n > 0 {
+		fmt.Fprintf(b, "\nAnd %d more lines.\n", n)
 	}
 	b.WriteString("\n")
 }

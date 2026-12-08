@@ -145,6 +145,8 @@ func TestParseGateArgs(t *testing.T) {
 		{"-base", "origin/main"},
 		{"-all", "-workers", "1", "-timeout-coefficient", "1", "-threshold", "0"},
 		{"-base", "HEAD", "-timeout-coefficient", "5", "-threshold", "100", "-memory-mib", "512"},
+		{"-base", "HEAD", "-coverage-threshold", "0"},
+		{"-base", "HEAD", "-coverage-threshold", "100"},
 	}
 	for _, args := range good {
 		if _, err := parseGateArgs(args, &bytes.Buffer{}); err != nil {
@@ -162,6 +164,8 @@ func TestParseGateArgs(t *testing.T) {
 		{"-base", "main", "-memory-mib", "0"},
 		{"-base", "main", "-threshold", "100.5"},
 		{"-base", "main", "-threshold", "-1"},
+		{"-base", "main", "-coverage-threshold", "100.5"},
+		{"-base", "main", "-coverage-threshold", "-1"},
 		{"-base", "main", "-nope"},
 	}
 	for _, args := range bad {
@@ -178,22 +182,28 @@ func TestParseGateArgsDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	if opts.workers != 2 || opts.coefficient != 5 || opts.cap.Minutes() != 5 ||
-		opts.memoryMiB != 4096 || opts.threshold != 90 || opts.summary != "/tmp/summary.md" {
+		opts.memoryMiB != 4096 || opts.threshold != 90 || opts.coverageThreshold != 70 ||
+		opts.summary != "/tmp/summary.md" {
 		t.Errorf("defaults: %+v", opts)
 	}
 }
 
-// The mutation workflow and CLAUDE.md must state the bounds the gate defaults to.
+// The mutation workflow and CLAUDE.md must state the bounds and thresholds the gate
+// defaults to.
 func TestDefaultsMatchTheWorkflowAndCLAUDE(t *testing.T) {
 	flags := fmt.Sprintf("-workers %d -timeout-coefficient %d -cap %dm -memory-mib %d",
 		defaultWorkers, defaultCoefficient, int(defaultCap.Minutes()), defaultMemoryMiB)
+	thresholds := fmt.Sprintf("-threshold %d -coverage-threshold %d", defaultThreshold,
+		defaultCoverageThreshold)
 	documented := []string{
+		fmt.Sprintf("1 efficacy below -threshold %d or mutant coverage below -coverage-threshold %d",
+			defaultThreshold, defaultCoverageThreshold),
 		fmt.Sprintf("%d workers and go test -p %d", defaultWorkers, defaultWorkers),
 		fmt.Sprintf("-timeout-coefficient %d (max %d)", defaultCoefficient, maxCoefficient),
 		fmt.Sprintf("-cap %dm and -memory-mib %d", int(defaultCap.Minutes()), defaultMemoryMiB),
 	}
 	for file, wants := range map[string][]string{
-		"../../../.github/workflows/mutation.yml": {flags},
+		"../../../.github/workflows/mutation.yml": {flags, thresholds},
 		"../../../CLAUDE.md":                      documented,
 	} {
 		data, err := os.ReadFile(file)
