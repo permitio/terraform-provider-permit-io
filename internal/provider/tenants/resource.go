@@ -5,6 +5,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework-jsontypes/jsontypes"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
 )
 
@@ -44,6 +45,7 @@ func (r *TenantResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 		MarkdownDescription: "Arbitrary tenant attributes in JSON format that will be used to enforce attribute-based access control policies. A JSON object, such as `jsonencode({ tier = \"gold\" })`. Differences in whitespace and key order from the object Permit returns do not show as changes. Leaving the argument out means the tenant has no attributes, so removing it clears them in Permit.",
 		Optional:            true,
 		CustomType:          jsontypes.NormalizedType{},
+		Validators:          []validator.String{attributesObjectValidator{}},
 	}
 
 	resp.Schema = schema.Schema{
