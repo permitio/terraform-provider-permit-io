@@ -3,6 +3,7 @@ package group_resource_instance_role_assignments_test
 import (
 	"fmt"
 	"net/http"
+	"regexp"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-framework/providerserver"
@@ -90,6 +91,63 @@ func TestGroupResourceInstanceRoleAssignmentCreateImportDestroy(t *testing.T) {
 	})
 
 	m.AssertRoutesHit(mockpermit.GroupRoles)
+}
+
+// TestGroupResourceInstanceRoleAssignmentDeleteChecksA404 answers the removal of
+// the assignment with 404, as the API may for a tenant that is not the resource
+// instance's, which neither a refresh nor an import can check. While the group
+// still has the role, the destroy fails and the assignment stays in state. Once the
+// role is gone, the same 404 counts as removed and the destroy succeeds.
+func TestGroupResourceInstanceRoleAssignmentDeleteChecksA404(t *testing.T) {
+	m := mockpermit.New(t, mockpermit.Resources, mockpermit.ResourceRoles, mockpermit.Tenants,
+		mockpermit.ResourceInstances, mockpermit.GroupRoles)
+	m.AddGroup("developers", "acme")
+	const address = "permitio_group_resource_instance_role_assignment.developers"
+	var stop func()
+
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: providerFactories,
+		CheckDestroy: resource.ComposeAggregateTestCheckFunc(
+			m.CheckStored("groups/developers"),
+			func(*terraform.State) error {
+				stop()
+				return nil
+			},
+		),
+		Steps: []resource.TestStep{
+			{Config: groupAssignmentConfig("editor")},
+			{
+				PreConfig: func() {
+					stop = m.FailRequests(http.MethodDelete, developerRolesPath,
+						http.StatusNotFound, 0)
+				},
+				Config:  groupAssignmentConfig("editor"),
+				Destroy: true,
+				ExpectError: regexp.MustCompile(`but group "developers" still has role ` +
+					`"editor" on\s+workspace:ws-1`),
+			},
+			// The destroy removed the viewer role, which the assignment does not
+			// depend on, before it failed.
+			{
+				PreConfig: func() { stop() },
+				Config:    groupAssignmentConfig("editor"),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectResourceAction(address, plancheck.ResourceActionNoop),
+					},
+				},
+			},
+			{
+				PreConfig: func() {
+					m.DeleteStored("group_roles/developers:editor:workspace:ws-1:acme")
+					stop = m.FailRequests(http.MethodDelete, developerRolesPath,
+						http.StatusNotFound, 0)
+				},
+				Config:  groupAssignmentConfig("editor"),
+				Destroy: true,
+			},
+		},
+	})
 }
 
 // checkUserAgent returns a check that passes when every POST, GET and DELETE

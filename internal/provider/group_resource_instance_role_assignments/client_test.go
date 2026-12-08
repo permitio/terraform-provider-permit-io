@@ -677,3 +677,82 @@ func TestReadStopsAtThePageLimit(t *testing.T) {
 		t.Errorf("Read() sent %d requests, want %d", requests, maxGroupRolePages)
 	}
 }
+
+// TestConfirmRemoved runs confirmRemoved, which Delete calls after the API answers
+// the removal of developersEditor with 404, against group roles lists in which the
+// group has lost the role, the group is gone, the group still has the role, and
+// the list fails. Only the first two count as removed. The others fail with an
+// error that does not count as not found, so the resource does not drop the
+// assignment while the group may keep the role.
+func TestConfirmRemoved(t *testing.T) {
+	const editorOfWS1 = `{"key": "editor", "resource": {"key": "workspace"},
+		"resource_instance": {"key": "ws-1"}}`
+	tests := []struct {
+		name    string
+		status  int
+		body    string
+		wantErr string // "" means confirmed removed
+	}{
+		{
+			name: "role gone",
+			body: `{"data": [{"key": "viewer", "resource": {"key": "workspace"},
+				"resource_instance": {"key": "ws-1"}}], "total_count": 1}`,
+		},
+		{name: "group gone", status: http.StatusNotFound, body: `{"message": "not found"}`},
+		{
+			name: "role kept",
+			body: `{"data": [` + editorOfWS1 + `], "total_count": 1}`,
+			wantErr: `the API answered the removal with 404 Not Found, but group "developers" ` +
+				`still has role "editor" on workspace:ws-1. Its tenant may not be "acme": the ` +
+				`provider cannot read the tenant back. Remove the assignment from the state ` +
+				`with terraform state rm and import it with the tenant of the resource instance`,
+		},
+		{
+			name:   "list fails",
+			status: http.StatusInternalServerError,
+			body:   `{"message": "try later"}`,
+			wantErr: `the API answered the removal with 404 Not Found, and listing the roles ` +
+				`of group "developers" to check that it no longer has the role failed: list ` +
+				`roles of group "developers" (page 1): API request failed with status 500`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var requests []string
+			handler := func(w http.ResponseWriter, r *http.Request) {
+				requests = append(requests, r.Method+" "+r.URL.Path)
+				if tt.status != 0 {
+					w.WriteHeader(tt.status)
+				}
+				_, _ = io.WriteString(w, tt.body)
+			}
+			server := httptest.NewServer(http.HandlerFunc(handler))
+			defer server.Close()
+			client := &groupResourceInstanceRoleAssignmentClient{
+				api: testAPI(server.Client(), server.URL),
+			}
+
+			err := client.confirmRemoved(t.Context(), developersEditor)
+
+			switch {
+			case tt.wantErr == "" && err != nil:
+				t.Errorf("confirmRemoved() error = %v, want nil", err)
+			case tt.wantErr != "" && (err == nil || !strings.HasPrefix(err.Error(), tt.wantErr)):
+				t.Errorf("confirmRemoved() error =\n%v, want one starting with\n%s", err,
+					tt.wantErr)
+			case err != nil && common.IsNotFoundErr(err):
+				t.Errorf("confirmRemoved() error = %v counts as not found, which would drop "+
+					"the assignment", err)
+			}
+			for _, request := range requests {
+				if request != http.MethodGet+" /v2/schema/proj/env/groups/developers/roles" {
+					t.Errorf("confirmRemoved() sent %s, want only lists of the group's roles",
+						request)
+				}
+			}
+			if len(requests) == 0 {
+				t.Error("confirmRemoved() sent no request")
+			}
+		})
+	}
+}

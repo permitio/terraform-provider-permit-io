@@ -103,7 +103,10 @@ func (r *GroupResourceInstanceRoleAssignmentResource) Schema(_ context.Context, 
 			"tenant": schema.StringAttribute{
 				Required: true,
 				MarkdownDescription: "The key of the tenant the resource instance belongs to. " +
-					"Use the key, not the ID.",
+					"Use the key, not the ID. Permit does not return the tenant of a group's " +
+					"role, so a refresh or an import cannot check it: an import with another " +
+					"tenant succeeds. When Permit answers the removal of the assignment with " +
+					"not found, the destroy fails if the group still has the role.",
 				PlanModifiers: []planmodifier.String{
 					stringplanmodifier.RequiresReplace(),
 				},
@@ -168,12 +171,17 @@ func (r *GroupResourceInstanceRoleAssignmentResource) Delete(ctx context.Context
 		return
 	}
 
-	if err := r.client.Delete(ctx, &state); err != nil && !common.IsNotFoundErr(err) {
+	err := r.client.Delete(ctx, &state)
+	if common.IsNotFoundErr(err) {
+		err = r.client.confirmRemoved(ctx, state)
+	}
+	if err != nil {
 		resp.Diagnostics.AddError(
 			"Error deleting group resource instance role assignment",
 			common.APIErrorDetail("delete", "group resource instance role assignment",
 				assignmentID(state), err),
 		)
+		return
 	}
 }
 

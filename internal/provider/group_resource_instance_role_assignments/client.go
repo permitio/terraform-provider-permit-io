@@ -104,7 +104,8 @@ func (c *groupResourceInstanceRoleAssignmentClient) Create(ctx context.Context, 
 }
 
 // Read returns data when the group has the role on the instance, with id set to
-// the group key, which an import leaves unset.
+// the group key, which an import leaves unset. The group's roles carry no tenant,
+// so Read cannot check data's tenant against the instance's.
 func (c *groupResourceInstanceRoleAssignmentClient) Read(ctx context.Context, data GroupResourceInstanceRoleAssignmentModel) (GroupResourceInstanceRoleAssignmentModel, error) {
 	rolesURL, err := c.rolesURL(data.Group.ValueString())
 	if err != nil {
@@ -223,6 +224,32 @@ func (c *groupResourceInstanceRoleAssignmentClient) listRolesPage(
 	}
 
 	return result, nil
+}
+
+// confirmRemoved checks, after the API answered the removal of the assignment in
+// data with 404, that the group no longer has the role on the instance. The API
+// answers 404 when the group, the role or the instance is gone, but may answer it
+// too for a tenant other than the instance's, which Read and an import cannot
+// check. It returns nil when the group or the role is gone, and otherwise an error
+// that does not count as not found.
+func (c *groupResourceInstanceRoleAssignmentClient) confirmRemoved(ctx context.Context,
+	data GroupResourceInstanceRoleAssignmentModel,
+) error {
+	_, err := c.Read(ctx, data)
+	if common.IsNotFoundErr(err) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("the API answered the removal with 404 Not Found, and listing the "+
+			"roles of group %q to check that it no longer has the role failed: %w",
+			data.Group.ValueString(), err)
+	}
+	return fmt.Errorf("the API answered the removal with 404 Not Found, but group %q still "+
+		"has role %q on %s:%s. Its tenant may not be %q: the provider cannot read the tenant "+
+		"back. Remove the assignment from the state with terraform state rm and import it "+
+		"with the tenant of the resource instance",
+		data.Group.ValueString(), data.Role.ValueString(), data.Resource.ValueString(),
+		data.ResourceInstance.ValueString(), data.Tenant.ValueString())
 }
 
 func (c *groupResourceInstanceRoleAssignmentClient) Delete(ctx context.Context, plan *GroupResourceInstanceRoleAssignmentModel) error {

@@ -67,7 +67,7 @@ resource "permitio_group_resource_instance_role_assignment" "finance_views_quart
 - `resource` (String) The key of the resource the instance belongs to, such as `document`. A value that has the form of an ID, a UUID, fails validation.
 - `resource_instance` (String) The key of the resource instance, such as `handbook`. Use the key, not the ID: Permit returns keys, so an ID can make the apply fail or show a change on every run.
 - `role` (String) The key of the role to assign, a role of `resource`. A value that has the form of an ID, a UUID, fails validation.
-- `tenant` (String) The key of the tenant the resource instance belongs to. Use the key, not the ID.
+- `tenant` (String) The key of the tenant the resource instance belongs to. Use the key, not the ID. Permit does not return the tenant of a group's role, so a refresh or an import cannot check it: an import with another tenant succeeds. When Permit answers the removal of the assignment with not found, the destroy fails if the group still has the role.
 
 ### Read-Only
 

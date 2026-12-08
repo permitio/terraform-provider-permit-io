@@ -145,7 +145,7 @@
         "tenant": {
           "type": "string",
           "required": true,
-          "description": "The key of the tenant the resource instance belongs to. Use the key, not the ID.",
+          "description": "The key of the tenant the resource instance belongs to. Use the key, not the ID. Permit does not return the tenant of a group's role, so a refresh or an import cannot check it: an import with another tenant succeeds. When Permit answers the removal of the assignment with not found, the destroy fails if the group still has the role.",
           "plan_modifiers": [
             "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
           ]
