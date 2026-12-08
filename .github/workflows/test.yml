@@ -761,10 +761,17 @@ jobs:
         (github.event_name != 'pull_request' ||
         github.event.pull_request.head.repo.full_name == github.repository) }}
     # Each Terraform version's leg uses its own fixed Permit environment, so only one
-    # leg per version runs at a time across all refs. This group never cancels a
-    # running leg, and the workflow has no run-level group, so a new push does not
-    # cancel one either. GitHub keeps one waiting leg per group: a newer leg from any
-    # ref cancels the waiting one, and that run's CI fails until it is re-run.
+    # leg per version runs at a time across pull requests, main and manual runs. This
+    # group never cancels a running leg, and the workflow has no run-level group, so a
+    # new push does not cancel one either. GitHub keeps one waiting leg per group: a
+    # newer leg from any ref cancels the waiting one, and that run's CI fails until it
+    # is re-run. A release's legs, which run on its tag, have a group of their own, so
+    # that a pull request cannot cancel one and fail the release; a release leg can
+    # then run beside another leg of its version. The acceptance tests allow that:
+    # each key they create, and each condition set name, carries the run's random ID,
+    # the destroy check asks only about the run's own objects, and no test lists or
+    # counts what else the environment holds. If a release leg still fails or is
+    # cancelled, Re-run failed jobs on the release run starts it again.
     # Runs without the API key reach no environment and get a group per ref. The
     # condition repeats HAS_PERMIT_SECRETS because env is not available here.
     concurrency:
@@ -772,7 +779,8 @@ jobs:
         acceptance-${{ (github.actor != 'dependabot[bot]' &&
         (github.event_name != 'pull_request' ||
         github.event.pull_request.head.repo.full_name == github.repository))
-        && 'permit' || github.ref }}-${{ matrix.terraform }}
+        && (startsWith(github.ref, 'refs/tags/') && 'release' || 'permit')
+        || github.ref }}-${{ matrix.terraform }}
       cancel-in-progress: false
     strategy:
       fail-fast: false
