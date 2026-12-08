@@ -173,11 +173,6 @@ func newConditionSetDataSourceModel(
 		return conditionSetDataSourceModel{}, fmt.Errorf("encoding the conditions: %w", err)
 	}
 
-	setType := types.StringNull()
-	if conditionSet.Type != nil {
-		setType = types.StringValue(string(*conditionSet.Type))
-	}
-
 	resource := types.StringNull()
 	if conditionSet.Resource != nil {
 		resource = types.StringValue(conditionSet.Resource.Key)
@@ -205,7 +200,7 @@ func newConditionSetDataSourceModel(
 		Key:            types.StringValue(conditionSet.Key),
 		Name:           types.StringValue(conditionSet.Name),
 		Description:    types.StringPointerValue(conditionSet.Description),
-		Type:           setType,
+		Type:           types.StringValue(string(typeOf(conditionSet))),
 		Resource:       resource,
 		Conditions:     conditions,
 		ParentId:       parentId,

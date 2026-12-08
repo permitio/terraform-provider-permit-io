@@ -81,11 +81,7 @@ func (c *ConditionSetClient) Read(ctx context.Context, conditionSetType models.C
 		return ConditionSetModel{}, err
 	}
 
-	// The API leaves out the type of a user set, its default.
-	setType := models.USERSET
-	if conditionSet.Type != nil {
-		setType = *conditionSet.Type
-	}
+	setType := typeOf(conditionSet)
 	if setType != conditionSetType {
 		return ConditionSetModel{}, wrongTypeError{
 			key: conditionSet.Key, want: conditionSetType, got: setType,
@@ -145,6 +141,15 @@ func (c *ConditionSetClient) Read(ctx context.Context, conditionSetType models.C
 	}
 
 	return state, nil
+}
+
+// typeOf returns the type of a condition set the API answered with. The API
+// leaves out the type of a user set, its default.
+func typeOf(conditionSet *models.ConditionSetRead) models.ConditionSetType {
+	if conditionSet.Type == nil {
+		return models.USERSET
+	}
+	return *conditionSet.Type
 }
 
 // NamesSetResource reports whether resource, the ID or the key of a resource,

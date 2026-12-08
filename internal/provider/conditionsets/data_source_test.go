@@ -13,6 +13,9 @@ import (
 // or parent; the resource set has all three. A third read passes the inputs older
 // configurations had to set, with values that differ from the user set's, and
 // checks that they are accepted and that the values read from Permit replace them.
+// A second step has the API answer for the user set with a null type, which the
+// SDK reads as no type, as the API may answer for a user set, and checks that the
+// data source still says userset.
 func TestConditionSetDataSourceRead(t *testing.T) {
 	m := mockpermit.New(t, mockpermit.Resources, mockpermit.ConditionSets)
 	const (
@@ -21,12 +24,7 @@ func TestConditionSetDataSourceRead(t *testing.T) {
 		legacy      = "data.permitio_condition_set.legacy"
 	)
 
-	resource.UnitTest(t, resource.TestCase{
-		ProtoV6ProviderFactories: providerFactories,
-		CheckDestroy:             m.CheckEmpty,
-		Steps: []resource.TestStep{
-			{
-				Config: documentConfig + `
+	const config = documentConfig + `
 resource "permitio_user_set" "contractors" {
   key  = "contractors"
   name = "Contractors"
@@ -51,7 +49,14 @@ data "permitio_condition_set" "legacy" {
   resource    = "document"
   conditions  = "{}"
 }
-`,
+`
+
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: providerFactories,
+		CheckDestroy:             m.CheckEmpty,
+		Steps: []resource.TestStep{
+			{
+				Config: config,
 				Check: resource.ComposeAggregateTestCheckFunc(
 					resource.TestCheckResourceAttrPair(userSet, "id",
 						"permitio_user_set.contractors", "id"),
@@ -96,6 +101,17 @@ data "permitio_condition_set" "legacy" {
 					resource.TestCheckNoResourceAttr(legacy, "resource"),
 					resource.TestCheckResourceAttr(legacy, "conditions",
 						`{"allOf":[{"allOf":[{"subject.contractor":{"equals":true}}]}]}`),
+				),
+			},
+			{
+				PreConfig: func() {
+					m.SetStored("condition_sets/contractors", map[string]any{"type": nil})
+				},
+				Config: config,
+				Check: resource.ComposeAggregateTestCheckFunc(
+					m.CheckStoredJSON("condition_sets/contractors", "type", "null"),
+					resource.TestCheckResourceAttr(userSet, "type", "userset"),
+					resource.TestCheckResourceAttr(legacy, "type", "userset"),
 				),
 			},
 		},
