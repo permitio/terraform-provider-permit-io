@@ -23,11 +23,13 @@ const (
 // that the provider sends itself with net/http. It checks the secret against the
 // auth mechanism as the API does: a non-empty token for Bearer, user:password for
 // Basic and an object of header values for Headers. It returns the secret as
-// stored, unmasked, as the API does, and a create stores the mapping rules in the
-// order sent, two with the same url and http_method included. An update merges the
-// rules it sends into the stored ones as the API does; see mergeMappingRules. The
-// API rejects an update without a secret, since it takes a missing auth_mechanism
-// as Bearer and requires a secret with it, and one whose mapping_rules is null.
+// stored, unmasked, as the API does to an API key that may update the proxy
+// config; the API masks it for any other key. A create stores the mapping rules
+// in the order sent, two with the same url and http_method included. An update
+// merges the rules it sends into the stored ones as the API does; see
+// mergeMappingRules. The API rejects an update without a secret, since it takes a
+// missing auth_mechanism as Bearer and requires a secret with it, and one whose
+// mapping_rules is null.
 var ProxyConfigs = Routes{
 	{"POST " + proxyConfigsPattern, "ProxyConfigs.Create", (*Server).createProxyConfig},
 	{"GET " + proxyConfigPattern, "ProxyConfigs.Get", (*Server).getProxyConfig},

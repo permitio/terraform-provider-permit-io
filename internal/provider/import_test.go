@@ -28,7 +28,8 @@ type importCase struct {
 
 // importCases returns how to import the object of each deleted object case, by
 // case name. None needs ImportStateVerifyIgnore: Read fills every attribute from
-// the API, the proxy config's secret included, as the API returns it unmasked.
+// the API, the proxy config's secret included, since the mock returns the secret
+// unmasked, as the API does only to an API key that may update the proxy config.
 func importCases() map[string]importCase {
 	return map[string]importCase{
 		"resource":           {id: "document"},
