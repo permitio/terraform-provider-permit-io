@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"go/build"
 	"io"
 	"io/fs"
 	"os"
@@ -264,6 +265,19 @@ func (r report) markdown(o outcome) string {
 	writeMutations(&b, "Surviving mutants", r.withStatus(statusLived))
 	writeMutations(&b, "Mutants on lines no test covers", r.withStatus(statusNotCovered))
 	writeMutations(&b, "Mutants skipped in the gate's scope or run outside it", o.listed)
+	if n := len(r.scope.notMutated); n > 0 {
+		what := "Changed files"
+		if r.scope.all {
+			what = "Files"
+		}
+		fmt.Fprintf(&b, "#### %s not mutated (%d)\n\nThe go command does not build them on "+
+			"%s/%s, so gremlins does not mutate them.\n\n", what, n, build.Default.GOOS,
+			build.Default.GOARCH)
+		for _, file := range r.scope.notMutated {
+			fmt.Fprintf(&b, "- `%s`\n", file)
+		}
+		b.WriteString("\n")
+	}
 	return b.String()
 }
 

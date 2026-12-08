@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"fmt"
 	"os"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -88,6 +90,53 @@ func TestParseAddedLinesErrors(t *testing.T) {
 				t.Fatalf("got %v and no error", got)
 			}
 		})
+	}
+}
+
+// writeFiles writes files, paths relative to root with their contents, under root.
+func writeFiles(t *testing.T, root string, files map[string]string) {
+	t.Helper()
+	for name, content := range files {
+		p := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestNotBuiltHere(t *testing.T) {
+	root := t.TempDir()
+	other := "plan9"
+	if runtime.GOOS == other {
+		other = "windows"
+	}
+	writeFiles(t, root, map[string]string{
+		"p/built.go":            "package p\n",
+		"p/os_" + other + ".go": "package p\n",
+		"p/ignored.go":          "//go:build ignore\n\npackage p\n",
+		"p/unreadable.go":       "//go:build (\n\npackage p\n",
+		"p/sub/tagged.go":       "//go:build e2e\n\npackage sub\n",
+		"p/sub/tagged_test.go":  "//go:build e2e\n\npackage sub\n",
+		"p/README.md":           "//go:build ignore\n",
+	})
+	files := []string{"p/built.go", "p/ignored.go", "p/missing.go", "p/os_" + other + ".go",
+		"p/unreadable.go"}
+	got := notBuiltHere(root, files)
+	want := []string{"p/ignored.go", "p/os_" + other + ".go"}
+	if !slices.Equal(got, want) {
+		t.Errorf("notBuiltHere: got %v, want %v", got, want)
+	}
+
+	got, err := moduleFilesNotBuilt(root)
+	want = []string{"p/ignored.go", "p/os_" + other + ".go", "p/sub/tagged.go"}
+	if err != nil || !slices.Equal(got, want) {
+		t.Errorf("moduleFilesNotBuilt: got %v, %v, want %v", got, err, want)
+	}
+	if _, err := moduleFilesNotBuilt(filepath.Join(root, "missing")); err == nil {
+		t.Error("moduleFilesNotBuilt of a missing root: no error")
 	}
 }
 

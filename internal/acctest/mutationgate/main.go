@@ -39,6 +39,10 @@
 //     one run of changed lines, as in the gate's own git diff -U0. It checks that
 //     git diff run as gremlins runs it reports the changed lines it reads itself,
 //     and fails when gremlins' changed lines differ from them.
+//   - gremlins does not mutate a file the go command does not build on this
+//     platform, such as limit_darwin.go on Linux, and does not say so. mutationgate
+//     lists those files, of the changed ones or with -all of the module's, as not
+//     mutated, and does not start gremlins when they are the only changed Go files.
 //   - gremlins reports a mutant that a //nomutant comment turns off as SKIPPED, as
 //     it does one on a line that did not change. mutationgate does not accept those
 //     comments: a skipped mutant on a changed line, or any skipped mutant with
@@ -63,8 +67,8 @@
 // Exit codes:
 //
 //	0  the tests detect at least -threshold percent of the mutants that ran, no
-//	   Go line changed, or the changed lines hold nothing to mutate or only
-//	   mutants that do not compile
+//	   Go line changed, or only in files the go command does not build here, or
+//	   the changed lines hold nothing to mutate or only mutants that do not compile
 //	1  the tests detect fewer than -threshold percent of the mutants that ran
 //	2  the run did not complete: the command line is wrong, the memory limit is
 //	   not enforced, git diff as gremlins runs it differs from the gate's, gremlins

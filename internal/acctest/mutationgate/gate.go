@@ -6,7 +6,9 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"go/build"
 	"io"
+	"io/fs"
 	"maps"
 	"os"
 	"os/exec"
@@ -120,19 +122,29 @@ func runGate(args []string, stdout, stderr io.Writer, t tools) int {
 		return out.didNotRun(err, nil)
 	}
 	s := scope{all: opts.all, base: opts.base}
-	if !opts.all {
+	var changed map[string][]lineRange
+	if opts.all {
+		s.notMutated, err = moduleFilesNotBuilt(root)
+		if err != nil {
+			return out.didNotRun(err, nil)
+		}
+	} else {
 		diff, err := t.diff(opts.base)
 		if err != nil {
 			return out.didNotRun(err, nil)
 		}
-		s.changed, err = parseAddedLines(diff)
+		changed, err = parseAddedLines(diff)
 		if err != nil {
 			return out.didNotRun(err, nil)
 		}
+		s.notMutated = notBuiltHere(root, slices.Sorted(maps.Keys(changed)))
+		s.changed = maps.Clone(changed)
+		for _, file := range s.notMutated {
+			delete(s.changed, file)
+		}
 		if len(s.changed) == 0 {
 			r := report{opts: opts, limits: limits, scope: s}
-			return r.finish(out, outcome{exit: exitPassed, notice: fmt.Sprintf("No non-test Go "+
-				"line was added or changed since the merge base with %s; nothing to mutate.", s.base)})
+			return r.finish(out, outcome{exit: exitPassed, notice: noChangeNotice(s)})
 		}
 	}
 
@@ -150,7 +162,7 @@ func runGate(args []string, stdout, stderr io.Writer, t tools) int {
 	}
 	env := gremlinsEnv(os.Environ(), t.self, opts, w)
 	if !opts.all {
-		if err := checkGremlinsDiff(t, root, opts.base, env, s.changed); err != nil {
+		if err := checkGremlinsDiff(t, root, opts.base, env, changed); err != nil {
 			return out.didNotRun(err, nil)
 		}
 	}
@@ -304,11 +316,13 @@ func newWorkFiles(dir string, t tools) (workFiles, error) {
 }
 
 // scope is what a run mutates: every file (all), or the lines changed since the
-// merge base with base.
+// merge base with base, less the files gremlins does not mutate because the go
+// command does not build them here (notMutated).
 type scope struct {
-	all     bool
-	base    string
-	changed map[string][]lineRange
+	all        bool
+	base       string
+	changed    map[string][]lineRange
+	notMutated []string
 }
 
 // lineRange is a run of added or edited lines, first to last.
@@ -321,6 +335,59 @@ func (s scope) isChanged(file string, line int) bool {
 		}
 	}
 	return false
+}
+
+func noChangeNotice(s scope) string {
+	if len(s.notMutated) > 0 {
+		return fmt.Sprintf("Go files changed since the merge base with %s, but only files the go "+
+			"command does not build on %s/%s (listed below); nothing was mutated.", s.base,
+			build.Default.GOOS, build.Default.GOARCH)
+	}
+	return fmt.Sprintf("No non-test Go line was added or changed since the merge base with %s; "+
+		"nothing to mutate.", s.base)
+}
+
+// notBuiltHere returns those of files, paths relative to the module root root,
+// that the go command does not build on this platform, which gremlins 0.7.0 does
+// not mutate. It decides as gremlins does, with go/build's default context, and
+// like gremlins counts a file whose build constraints it cannot read as built.
+func notBuiltHere(root string, files []string) []string {
+	var notBuilt []string
+	for _, file := range files {
+		p := filepath.Join(root, filepath.FromSlash(file))
+		built, err := build.Default.MatchFile(filepath.Dir(p), filepath.Base(p))
+		if err == nil && !built {
+			notBuilt = append(notBuilt, file)
+		}
+	}
+	return notBuilt
+}
+
+// moduleFilesNotBuilt returns the non-test Go files under root, the module root,
+// that the go command does not build on this platform. Like gremlins, it looks at
+// every directory under root.
+func moduleFilesNotBuilt(root string) ([]string, error) {
+	var files []string
+	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() || !isMutable(d.Name()) {
+			return nil
+		}
+		rel, err := filepath.Rel(root, p)
+		files = append(files, filepath.ToSlash(rel))
+		return err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("cannot list the module's Go files: %w", err)
+	}
+	return notBuiltHere(root, files), nil
+}
+
+// isMutable reports whether gremlins mutates a file of this name, if it builds.
+func isMutable(name string) bool {
+	return strings.HasSuffix(name, ".go") && !strings.HasSuffix(name, "_test.go")
 }
 
 var hunkHeader = regexp.MustCompile(`^@@ -[0-9]+(?:,([0-9]+))? \+([0-9]+)(?:,([0-9]+))? @@`)
@@ -356,7 +423,7 @@ func parseAddedLines(diff []byte) (map[string][]lineRange, error) {
 			default:
 				return nil, fmt.Errorf("git diff: cannot read the file name in %q", line)
 			}
-			if !strings.HasSuffix(file, ".go") || strings.HasSuffix(file, "_test.go") {
+			if !isMutable(file) {
 				file = ""
 			}
 		case strings.HasPrefix(line, "@@ "):

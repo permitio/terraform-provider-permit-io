@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -16,10 +17,13 @@ import (
 )
 
 // fakeRun is a gate run against fake tools: diff returns the fixture, the module
-// root is /repo unless rootErr is set, and gremlins writes results (when set) and
-// appends events (when set). git diff as gremlins runs it returns gremlinsDiff when
-// set, and the fixture otherwise, and records the module root it ran in.
+// root is root (with files written to it) unless rootErr is set, and gremlins writes
+// results (when set) and appends events (when set). git diff as gremlins runs it
+// returns gremlinsDiff when set, and the fixture otherwise, and records the module
+// root it ran in.
 type fakeRun struct {
+	root         string
+	files        map[string]string
 	diff         string
 	gremlinsDiff *string
 	results      string
@@ -54,7 +58,7 @@ func (f *fakeRun) tools() tools {
 			}
 			return []byte(f.diff), nil
 		},
-		moduleRoot: func() (string, error) { return "/repo", f.rootErr },
+		moduleRoot: func() (string, error) { return f.root, f.rootErr },
 		probe:      func(gateOptions) (int64, error) { return 1600, f.probeErr },
 		gremlins:   f.gremlins,
 	}
@@ -132,6 +136,33 @@ func TestRunGate(t *testing.T) {
 				rootErr: errors.New("run mutationgate in the module root")},
 			wantExit: exitDidNotRun, noGremlins: true,
 			wantOutput: []string{"run mutationgate in the module root", "DID NOT RUN"},
+		},
+		{
+			name: "only a file the go command does not build here changed",
+			args: base,
+			run: fakeRun{
+				files: map[string]string{"pkg/limit_windows.go": "package pkg\n"},
+				diff:  "--- a/pkg/limit_windows.go\n+++ b/pkg/limit_windows.go\n@@ -1 +1 @@\n-a\n+b\n",
+			},
+			wantExit: exitPassed, noGremlins: true,
+			wantOutput: []string{
+				"but only files the go command does not build on " + runtime.GOOS,
+				"#### Changed files not mutated (1)", "- `pkg/limit_windows.go`",
+			},
+		},
+		{
+			name: "a changed file the go command does not build here is listed",
+			args: base,
+			run: fakeRun{
+				files: map[string]string{"pkg/limit_windows.go": "package pkg\n"},
+				diff: newFileDiff +
+					"--- a/pkg/limit_windows.go\n+++ b/pkg/limit_windows.go\n@@ -1 +1 @@\n-a\n+b\n",
+				results: results(mutant(1, statusKilled)),
+			},
+			wantExit: exitPassed,
+			wantOutput: []string{
+				"changed files: 1.", "#### Changed files not mutated (1)", "- `pkg/limit_windows.go`",
+			},
 		},
 		{
 			name: "the memory limit is not enforced",
@@ -246,6 +277,8 @@ func TestRunGate(t *testing.T) {
 			name: "whole module",
 			args: []string{"-all", "-threshold", "0"},
 			run: fakeRun{results: results(mutant(1, statusLived)),
+				files: map[string]string{"pkg/new.go": "package pkg\n",
+					"cmd/limit_windows.go": "package main\n", "cmd/limit_test.go": "package main\n"},
 				events: "baseline\tpkg.test\t4s\nbaseline\tprovider.test\t1m1s\n" +
 					"cap\tpkg.test\tran longer than the 3m0s cap\n"},
 			wantExit: exitPassed,
@@ -254,12 +287,15 @@ func TestRunGate(t *testing.T) {
 				"Slowest test process without a mutant: `provider.test`, 1m1s.",
 				"#### Test processes exec stopped, and errors (1)",
 				"- `pkg.test` (cap): ran longer than the 3m0s cap",
+				"#### Files not mutated (1)", "- `cmd/limit_windows.go`",
 			},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			summary := filepath.Join(t.TempDir(), "summary.md")
+			tt.run.root = t.TempDir()
+			writeFiles(t, tt.run.root, tt.run.files)
 			var stdout, stderr bytes.Buffer
 			args := append(slices.Clone(tt.args), "-summary", summary)
 			exit := runGate(args, &stdout, &stderr, tt.run.tools())
@@ -297,7 +333,7 @@ func TestRunGate(t *testing.T) {
 // gremlins must find the go shim first on its PATH, run through the go subcommand
 // with the real go command, and go test must run at most -workers test processes.
 func TestRunGateGivesGremlinsTheGoShim(t *testing.T) {
-	run := fakeRun{diff: newFileDiff, results: results(mutant(1, statusKilled))}
+	run := fakeRun{root: t.TempDir(), diff: newFileDiff, results: results(mutant(1, statusKilled))}
 	args := []string{"-base", "main", "-workers", "1", "-summary", ""}
 	var shim []byte
 	tools := run.tools()
@@ -321,14 +357,14 @@ func TestRunGateGivesGremlinsTheGoShim(t *testing.T) {
 	if goflags := envValue(run.env, "GOFLAGS"); !strings.Contains(goflags, " -p=1 ") {
 		t.Errorf("GOFLAGS %q", goflags)
 	}
-	if run.diffRoot != "/repo" {
+	if run.diffRoot != run.root {
 		t.Errorf("git diff as gremlins runs it ran in %q, not the module root", run.diffRoot)
 	}
 }
 
 func TestRunGateAnnotatesUnderGitHubActions(t *testing.T) {
 	t.Setenv("GITHUB_ACTIONS", "true")
-	run := fakeRun{diff: newFileDiff, results: results(mutant(1, statusLived))}
+	run := fakeRun{root: t.TempDir(), diff: newFileDiff, results: results(mutant(1, statusLived))}
 	var stdout bytes.Buffer
 	args := []string{"-base", "main", "-summary", ""}
 	exit := runGate(args, &stdout, &bytes.Buffer{}, run.tools())
