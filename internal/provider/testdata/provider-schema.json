@@ -225,7 +225,7 @@
         "mapping_rules.action": {
           "type": "string",
           "optional": true,
-          "description": "The key of the action on `resource` that a matching request is checked for."
+          "description": "The key of the action on `resource` that a matching request is checked for. Without it, the action is `http_method`, such as `get`. When it creates the proxy config, the Permit API adds the action to `resource` if it lacks it; an update of the proxy config adds none. Declare the action in the `permitio_resource` that manages the resource, or that resource's next plan removes it."
         },
         "mapping_rules.headers": {
           "type": "map(string)",
@@ -245,12 +245,12 @@
         "mapping_rules.resource": {
           "type": "string",
           "required": true,
-          "description": "The key of the resource that a matching request acts on."
+          "description": "The key of the resource that a matching request acts on. When it creates the proxy config, the Permit API creates the resource if it doesn't exist, with the rule's action and URL placeholder attributes; an update of the proxy config creates none. Set it to the `key` of the `permitio_resource` that manages the resource, so that Terraform creates the resource first: a `permitio_resource` created after the proxy config fails, since its key is taken."
         },
         "mapping_rules.url": {
           "type": "string",
           "required": true,
-          "description": "The URL that a request must match, such as `https://billing.example.com/v1/invoices`, or a regular expression when `url_type` is `regex`. A placeholder in the URL, such as `{invoice_id}` in `.../invoices/{invoice_id}`, makes the Permit API add an attribute of that name to `resource`, so a `permitio_resource` that manages that resource no longer matches Permit and its next plan shows the change."
+          "description": "The URL that a request must match, such as `https://billing.example.com/v1/invoices`, or a regular expression when `url_type` is `regex`. When it creates the proxy config, the Permit API adds to `resource` a string attribute for each placeholder in the URL that it lacks, such as `invoice_id` for `.../invoices/{invoice_id}`. Any text in braces counts, `{3}` in a regular expression included. A `permitio_resource` that manages that resource then no longer matches Permit, and its next plan removes the attribute. An update of the proxy config adds no attribute."
         },
         "mapping_rules.url_type": {
           "type": "string",

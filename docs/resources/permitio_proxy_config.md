@@ -27,6 +27,19 @@ variable "billing_api_token" {
   sensitive   = true
 }
 
+# Creating the proxy config creates a missing resource, and adds to the resource
+# each action and URL placeholder attribute its rules name that it lacks. Declare
+# them here, and name the resource by reference so that Terraform creates it
+# first.
+resource "permitio_resource" "invoice" {
+  key  = "invoice"
+  name = "Invoice"
+  actions = {
+    read   = { name = "Read" }
+    create = { name = "Create" }
+  }
+}
+
 resource "permitio_proxy_config" "billing" {
   key            = "billing"
   name           = "Billing API"
@@ -38,22 +51,23 @@ resource "permitio_proxy_config" "billing" {
     {
       url         = "https://billing.example.com/v1/invoices"
       http_method = "get"
-      resource    = "invoice"
+      resource    = permitio_resource.invoice.key
       action      = "read"
     },
     {
       url         = "https://billing.example.com/v1/invoices"
       http_method = "post"
-      resource    = "invoice"
+      resource    = permitio_resource.invoice.key
       action      = "create"
     },
     # A regex matches every invoice. A placeholder such as {invoice_id} in a url
-    # would make Permit add an invoice_id attribute to the invoice resource.
+    # would make Permit add an invoice_id attribute to the invoice resource, which
+    # permitio_resource.invoice would then plan to remove.
     {
       url         = "^https://billing\\.example\\.com/v1/invoices/[0-9]+$"
       url_type    = "regex"
       http_method = "get"
-      resource    = "invoice"
+      resource    = permitio_resource.invoice.key
       action      = "read"
     },
   ]
@@ -101,12 +115,12 @@ Optional:
 Required:
 
 - `http_method` (String) The HTTP method that a request must use, in lower case: `get`, `post`, `put`, `patch`, `delete`, `head` or `options`.
-- `resource` (String) The key of the resource that a matching request acts on.
-- `url` (String) The URL that a request must match, such as `https://billing.example.com/v1/invoices`, or a regular expression when `url_type` is `regex`. A placeholder in the URL, such as `{invoice_id}` in `.../invoices/{invoice_id}`, makes the Permit API add an attribute of that name to `resource`, so a `permitio_resource` that manages that resource no longer matches Permit and its next plan shows the change.
+- `resource` (String) The key of the resource that a matching request acts on. When it creates the proxy config, the Permit API creates the resource if it doesn't exist, with the rule's action and URL placeholder attributes; an update of the proxy config creates none. Set it to the `key` of the `permitio_resource` that manages the resource, so that Terraform creates the resource first: a `permitio_resource` created after the proxy config fails, since its key is taken.
+- `url` (String) The URL that a request must match, such as `https://billing.example.com/v1/invoices`, or a regular expression when `url_type` is `regex`. When it creates the proxy config, the Permit API adds to `resource` a string attribute for each placeholder in the URL that it lacks, such as `invoice_id` for `.../invoices/{invoice_id}`. Any text in braces counts, `{3}` in a regular expression included. A `permitio_resource` that manages that resource then no longer matches Permit, and its next plan removes the attribute. An update of the proxy config adds no attribute.
 
 Optional:
 
-- `action` (String) The key of the action on `resource` that a matching request is checked for.
+- `action` (String) The key of the action on `resource` that a matching request is checked for. Without it, the action is `http_method`, such as `get`. When it creates the proxy config, the Permit API adds the action to `resource` if it lacks it; an update of the proxy config adds none. Declare the action in the `permitio_resource` that manages the resource, or that resource's next plan removes it.
 - `headers` (Map of String) Header values that a request must have to match the rule.
 - `priority` (Number) The priority of the rule when more than one rule matches a request: the higher the number, the higher the precedence.
 - `url_type` (String) How `url` matches the request URL. Set to `regex` to match it as a regular expression; omit it to match `url` as a URL. The API checks that `url` is a valid URL, or a valid regular expression, only when it creates the proxy config: an update stores `url` without checking it.
