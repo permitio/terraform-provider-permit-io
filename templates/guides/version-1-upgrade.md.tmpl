@@ -729,15 +729,16 @@ resource "permitio_resource_set" "drafts" {
 
 **What changed.** The provider retries:
 
-- a 429 response, for every method, after its `Retry-After`;
+- a 429 response, for every method;
 - a 502, 503 or 504 response, for GET, HEAD, OPTIONS, PUT and DELETE only, so a create (POST) or an update (PATCH) is never sent twice after a 5xx;
-- a connection that could not be opened.
+- a connection that could not be opened, for every method, because the API never saw the request; a host name that doesn't resolve isn't retried;
+- a connection that was reset or closed before the response arrived, for GET, HEAD, OPTIONS, PUT and DELETE only.
 
-It waits from 1 second, doubling up to 16 seconds, for at most 6 attempts, and never past the request's time limit. `timeout` is now the limit for a request together with all its retries; the default is 10 seconds. Requests carry the header `User-Agent: terraform-provider-permitio/<version>`.
+Before each retry it waits for the response's `Retry-After`, or, without one, 1 second, doubling with each retry. Each wait is capped at 16 seconds, `Retry-After` included, and then lengthened at random by up to a quarter, so that parallel requests don't retry together: a 429 that asks for 60 seconds is retried after 16 to 20 seconds. A request is sent at most 6 times. The provider doesn't retry when the wait would end past the request's time limit; it returns the last failure instead. `timeout` is now the limit for a request together with all its retries; the default is 10 seconds. Requests carry the header `User-Agent: terraform-provider-permitio/<version>`.
 
 **Who is affected.** Large configurations, and runs that hit the API's rate limit, which used to fail on the first 429.
 
-**What to do.** If 429 errors persist, raise `timeout`:
+**What to do.** If 429 errors persist, raise `timeout`, so that more of the 6 attempts fit in it:
 
 ```terraform
 provider "permitio" {
