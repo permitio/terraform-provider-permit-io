@@ -13,7 +13,8 @@ const LookupOnlyInputNote = "Setting it does not filter the lookup: Permit's val
 
 // KeyOnlyNote follows the description of each argument that names a resource,
 // role or relation by key and has the KeyNotID validator.
-const KeyOnlyNote = "A value that has the form of an ID, a UUID, fails validation."
+const KeyOnlyNote = "A value that has the form of an ID, a UUID with or without its " +
+	"dashes, fails validation."
 
 // UseKeyNote follows the description of each argument that names a user, tenant
 // or resource instance by key and that Permit returns as a key. Their keys can be

@@ -115,7 +115,7 @@
         "resource": {
           "type": "string",
           "required": true,
-          "description": "The key of the resource the instance belongs to, such as `document`. A value that has the form of an ID, a UUID, fails validation.",
+          "description": "The key of the resource the instance belongs to, such as `document`. A value that has the form of an ID, a UUID with or without its dashes, fails validation.",
           "plan_modifiers": [
             "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
           ],
@@ -134,7 +134,7 @@
         "role": {
           "type": "string",
           "required": true,
-          "description": "The key of the role to assign, a role of `resource`. A value that has the form of an ID, a UUID, fails validation.",
+          "description": "The key of the role to assign, a role of `resource`. A value that has the form of an ID, a UUID with or without its dashes, fails validation.",
           "plan_modifiers": [
             "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
           ],
@@ -343,7 +343,7 @@
         "object_resource": {
           "type": "string",
           "required": true,
-          "description": "The key of the object resource, which the relation is defined on: in \"folder is parent of file\", the file resource. A value that has the form of an ID, a UUID, fails validation. Changing it replaces the relation.",
+          "description": "The key of the object resource, which the relation is defined on: in \"folder is parent of file\", the file resource. A value that has the form of an ID, a UUID with or without its dashes, fails validation. Changing it replaces the relation.",
           "plan_modifiers": [
             "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
           ],
@@ -375,7 +375,7 @@
         "subject_resource": {
           "type": "string",
           "required": true,
-          "description": "The key of the subject resource: in \"folder is parent of file\", the folder resource. A value that has the form of an ID, a UUID, fails validation. Changing it replaces the relation.",
+          "description": "The key of the subject resource: in \"folder is parent of file\", the folder resource. A value that has the form of an ID, a UUID with or without its dashes, fails validation. Changing it replaces the relation.",
           "plan_modifiers": [
             "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
           ],
@@ -581,7 +581,7 @@
         "resource": {
           "type": "string",
           "required": true,
-          "description": "The key of the resource that this instance belongs to, such as `document`. A value that has the form of an ID, a UUID, fails validation. Changing it replaces the instance.",
+          "description": "The key of the resource that this instance belongs to, such as `document`. A value that has the form of an ID, a UUID with or without its dashes, fails validation. Changing it replaces the instance.",
           "plan_modifiers": [
             "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
           ],
@@ -660,7 +660,7 @@
         "resource": {
           "type": "string",
           "required": true,
-          "description": "The key of the resource the instance belongs to, such as `document`. A value that has the form of an ID, a UUID, fails validation.",
+          "description": "The key of the resource the instance belongs to, such as `document`. A value that has the form of an ID, a UUID with or without its dashes, fails validation.",
           "plan_modifiers": [
             "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
           ],
@@ -679,7 +679,7 @@
         "role": {
           "type": "string",
           "required": true,
-          "description": "The key of the role to assign, a role of `resource`. A value that has the form of an ID, a UUID, fails validation.",
+          "description": "The key of the role to assign, a role of `resource`. A value that has the form of an ID, a UUID with or without its dashes, fails validation.",
           "plan_modifiers": [
             "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
           ],
@@ -932,7 +932,7 @@
         "role": {
           "type": "string",
           "required": true,
-          "description": "The key of the role to assign. A value that has the form of an ID, a UUID, fails validation.",
+          "description": "The key of the role to assign. A value that has the form of an ID, a UUID with or without its dashes, fails validation.",
           "plan_modifiers": [
             "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
           ],
@@ -966,7 +966,7 @@
         "linked_by": {
           "type": "string",
           "required": true,
-          "description": "The key of the relation that links `on_resource` instances to `resource` instances. A value that has the form of an ID, a UUID, fails validation.",
+          "description": "The key of the relation that links `on_resource` instances to `resource` instances. A value that has the form of an ID, a UUID with or without its dashes, fails validation.",
           "plan_modifiers": [
             "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
           ],
@@ -977,7 +977,7 @@
         "on_resource": {
           "type": "string",
           "required": true,
-          "description": "The key of the related resource that `role` belongs to. A value that has the form of an ID, a UUID, fails validation.",
+          "description": "The key of the related resource that `role` belongs to. A value that has the form of an ID, a UUID with or without its dashes, fails validation.",
           "plan_modifiers": [
             "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
           ],
@@ -988,7 +988,7 @@
         "resource": {
           "type": "string",
           "required": true,
-          "description": "The key of the resource that `to_role` belongs to. Users get `to_role` on instances of this resource. A value that has the form of an ID, a UUID, fails validation.",
+          "description": "The key of the resource that `to_role` belongs to. Users get `to_role` on instances of this resource. A value that has the form of an ID, a UUID with or without its dashes, fails validation.",
           "plan_modifiers": [
             "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
           ],
@@ -999,7 +999,7 @@
         "role": {
           "type": "string",
           "required": true,
-          "description": "The key of a role on `on_resource`. Users who have this role on an `on_resource` instance get `to_role` on the linked `resource` instances. A value that has the form of an ID, a UUID, fails validation.",
+          "description": "The key of a role on `on_resource`. Users who have this role on an `on_resource` instance get `to_role` on the linked `resource` instances. A value that has the form of an ID, a UUID with or without its dashes, fails validation.",
           "plan_modifiers": [
             "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
           ],
@@ -1010,7 +1010,7 @@
         "to_role": {
           "type": "string",
           "required": true,
-          "description": "The key of the role on `resource` that users get through this derivation. A value that has the form of an ID, a UUID, fails validation.",
+          "description": "The key of the role on `resource` that users get through this derivation. A value that has the form of an ID, a UUID with or without its dashes, fails validation.",
           "plan_modifiers": [
             "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
           ],

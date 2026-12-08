@@ -14,13 +14,18 @@ import (
 	"github.com/permitio/terraform-provider-permit-io/internal/acctest/mockpermit"
 )
 
-// permitID has the form of the IDs Permit gives its objects.
-const permitID = "4f6c1e2a-7b3d-4c5e-9f8a-1b2c3d4e5f60"
+// permitID has the form of the IDs the Permit API returns: a UUID written as 32
+// hex digits, without dashes. dashedPermitID is the same ID with the dashes of a
+// UUID, which the API also takes.
+const (
+	permitID       = "4f6c1e2a7b3d4c5e9f8a1b2c3d4e5f60"
+	dashedPermitID = "4f6c1e2a-7b3d-4c5e-9f8a-1b2c3d4e5f60"
+)
 
 // keyOnlyArguments are, by resource type, the arguments that take the key of a
 // resource, role or relation and reject an ID. Developers choose those keys. The
 // other arguments of these types, such as user, tenant, group, resource_instance
-// and the instance's own key, accept a UUID, because those keys can be UUIDs.
+// and the instance's own key, accept an ID, because those keys can be UUIDs.
 var keyOnlyArguments = map[string][]string{
 	"permitio_relation":          {"subject_resource", "object_resource"},
 	"permitio_role_derivation":   {"resource", "role", "on_resource", "to_role", "linked_by"},
@@ -34,9 +39,15 @@ var keyOnlyArguments = map[string][]string{
 // TestKeyOnlyArgumentsRejectIDs validates, through the provider's protocol server
 // as Terraform does, a configuration of each resource type in keyOnlyArguments
 // for each string argument it has, with that argument set to an ID and every
-// other one null. It checks that exactly the key-only arguments reject the ID, and
-// that no other argument does.
+// other one null, for each form of ID. It checks that exactly the key-only
+// arguments reject the ID, and that no other argument does.
 func TestKeyOnlyArgumentsRejectIDs(t *testing.T) {
+	for _, id := range []string{permitID, dashedPermitID} {
+		t.Run(id, func(t *testing.T) { testKeyOnlyArgumentsRejectID(t, id) })
+	}
+}
+
+func testKeyOnlyArgumentsRejectID(t *testing.T, id string) {
 	server, err := providerserver.NewProtocol6WithError(New("test")())()
 	if err != nil {
 		t.Fatalf("starting the provider server: %v", err)
@@ -61,14 +72,14 @@ func TestKeyOnlyArgumentsRejectIDs(t *testing.T) {
 			if !configurable || !attribute.ValueType().Is(tftypes.String) {
 				continue
 			}
-			diagnostics := validateWithID(t, server, typeName, schema, attribute.Name)
+			diagnostics := validateWithID(t, server, typeName, schema, attribute.Name, id)
 			keyOnly := slices.Contains(keyOnlyArguments[typeName], attribute.Name)
 			switch {
 			case keyOnly && !hasError(diagnostics, "Expected a key, got an ID"):
 				t.Errorf("%s.%s accepts an ID; want the error \"Expected a key, got an "+
 					"ID\", got %q", typeName, attribute.Name, summaries(diagnostics))
 			case !keyOnly && hasError(diagnostics, "Expected a key, got an ID"):
-				t.Errorf("%s.%s rejects a UUID, which can be a key there: %q",
+				t.Errorf("%s.%s rejects an ID, which can be a key there: %q",
 					typeName, attribute.Name, summaries(diagnostics))
 			case keyOnly:
 				rejected++
@@ -89,22 +100,22 @@ func TestKeyOnlyArgumentsRejectIDs(t *testing.T) {
 	// own key, name, description and attributes.
 	const minAccepted = 14
 	if accepted < minAccepted {
-		t.Errorf("DID NOT RUN: %d other arguments accepted a UUID, want at least %d",
+		t.Errorf("DID NOT RUN: %d other arguments accepted an ID, want at least %d",
 			accepted, minAccepted)
 	}
 }
 
 // validateWithID asks server to validate a configuration of typeName that sets
-// argument to permitID and leaves every other attribute null.
+// argument to id and leaves every other attribute null.
 func validateWithID(t *testing.T, server tfprotov6.ProviderServer, typeName string,
-	schema *tfprotov6.Schema, argument string,
+	schema *tfprotov6.Schema, argument, id string,
 ) []*tfprotov6.Diagnostic {
 	t.Helper()
 	values := map[string]tftypes.Value{}
 	for _, attribute := range schema.Block.Attributes {
 		values[attribute.Name] = tftypes.NewValue(attribute.ValueType(), nil)
 	}
-	values[argument] = tftypes.NewValue(tftypes.String, permitID)
+	values[argument] = tftypes.NewValue(tftypes.String, id)
 	config, err := tfprotov6.NewDynamicValue(schema.ValueType(),
 		tftypes.NewValue(schema.ValueType(), values))
 	if err != nil {

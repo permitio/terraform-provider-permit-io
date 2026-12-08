@@ -86,8 +86,8 @@ OPTIONAL_DATA_ARGS = {
     "permitio_role": ("name",),
     "permitio_condition_set": ("name", "type", "conditions"),
 }
-# Arguments that take the key of a resource, role or relation, where 1.0 rejects an
-# ID, and any other UUID, at plan time (S15).
+# Arguments that take the key of a resource, role or relation, where 1.0 rejects a
+# value that has the form of an ID, an object's key included, at plan time (S15).
 KEY_ONLY_ARGS = {
     "permitio_relation": ("subject_resource", "object_resource"),
     "permitio_role_derivation": ("resource", "on_resource", "role", "to_role", "linked_by"),
@@ -147,7 +147,11 @@ API_URL_RE = re.compile(
     /?
     """
 )
-UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I)
+# A value that has the form of a Permit ID: a UUID with or without its dashes, in any
+# case. The API returns IDs as 32 hex digits, without dashes.
+ID_FORM_RE = re.compile(
+    r"^(?:[0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$", re.I
+)
 ID_REFERENCE_RE = re.compile(r"(?<![\w.])(?:data\.)?permitio_\w+\.[\w-]+(?:\[[^\]]*\])*\.id\b")
 # Text in braces in a mapping rule url, which Permit adds to the rule's resource as an
 # attribute when it creates the proxy config (K5), in a regular expression too. Only
@@ -1397,8 +1401,8 @@ class Scan:
         value = value_of(attribute.tokens)
         if ID_REFERENCE_RE.search(value.text):
             found = "names another object by ID"
-        elif value.kind == "string" and UUID_RE.match(value.text):
-            found = "is a UUID"
+        elif value.kind == "string" and ID_FORM_RE.match(value.text):
+            found = "has the form of an ID"
         else:
             return
         if kind == "permitio_role_derivation" and argument in KEPT_AS_WRITTEN:
@@ -1407,7 +1411,7 @@ class Scan:
                 "the state and imported again by its keys, only with the user's approval"
             )
         else:
-            change = "a UUID that is the object's own key means giving the object a new key"
+            change = "an object whose own key has the form of an ID needs a new key"
         self.report(
             path,
             attribute.line,
@@ -1445,16 +1449,16 @@ class Scan:
             )
             return
         texts = [item.text for item in value.items] if value.kind == "tuple" else [value.text]
-        if any(UUID_RE.match(text) and text not in keys for text in texts):
+        if any(ID_FORM_RE.match(text) and text not in keys for text in texts):
             self.report(
                 path,
                 attribute.line,
                 "K6",
                 INFO,
-                f"{argument} is a UUID that no permitio_ object in this module has as its key: "
-                "nothing to do if it is the object's key. If it is an ID, the plan shows a "
-                "change for it on every run or the apply fails: then ask the user about "
-                "using the key",
+                f"{argument} has the form of an ID, and no permitio_ object in this module has "
+                "it as its key: nothing to do if it is the object's key. If it is an ID, the "
+                "plan shows a change for it on every run or the apply fails: then ask the "
+                "user about using the key",
             )
 
     def _check_proxy_config(self, path: str, block: Block, index: dict) -> None:

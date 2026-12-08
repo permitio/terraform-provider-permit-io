@@ -10,9 +10,9 @@ import (
 )
 
 // TestKeyNotID checks that KeyNotID rejects a value shaped like a Permit ID, a
-// UUID in any case, and accepts keys, including keys made of hex digits or with
-// a UUID inside them, and unknown and null values. A rejection names the argument
-// and tells the user to reference the object's key.
+// UUID with or without its dashes, in any case, and accepts keys, including keys
+// made of hex digits or with a UUID inside them, and unknown and null values. A
+// rejection names the argument and tells the user to reference the object's key.
 func TestKeyNotID(t *testing.T) {
 	for _, tt := range []struct {
 		name   string
@@ -25,9 +25,16 @@ func TestKeyNotID(t *testing.T) {
 			reject: true},
 		{name: "mixed-case UUID", value: types.StringValue("4f6C1e2A-7b3D-4c5E-9f8A-1b2C3d4E5f60"),
 			reject: true},
+		{name: "ID as the API returns it",
+			value: types.StringValue("4f6c1e2a7b3d4c5e9f8a1b2c3d4e5f60"), reject: true},
+		{name: "upper-case ID without dashes",
+			value: types.StringValue("4F6C1E2A7B3D4C5E9F8A1B2C3D4E5F60"), reject: true},
 		{name: "key", value: types.StringValue("document")},
 		{name: "key of hex digits", value: types.StringValue("deadbeef")},
-		{name: "UUID without dashes", value: types.StringValue("4f6c1e2a7b3d4c5e9f8a1b2c3d4e5f60")},
+		{name: "31 hex digits", value: types.StringValue("4f6c1e2a7b3d4c5e9f8a1b2c3d4e5f6")},
+		{name: "33 hex digits", value: types.StringValue("4f6c1e2a7b3d4c5e9f8a1b2c3d4e5f601")},
+		{name: "32 digits with a non-hex one",
+			value: types.StringValue("4f6c1e2a7b3d4c5e9f8a1b2c3d4e5f6g")},
 		{name: "key that contains a UUID",
 			value: types.StringValue("doc-4f6c1e2a-7b3d-4c5e-9f8a-1b2c3d4e5f60")},
 		{name: "UUID followed by a suffix",

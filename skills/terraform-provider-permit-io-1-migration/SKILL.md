@@ -152,13 +152,14 @@ The usual recommendations:
 - **S8** (duplicate mapping rules): the user chooses which rule of each pair stays.
 - **S11** (timeout or api_url): a positive timeout, and an https URL of the API host, with
   no path, query or fragment.
-- **S15** (an ID or UUID where 1.0 takes only the key of a resource, role or relation):
-  use the key. Changing a role derivation's `resource` or `to_role` from an ID replaces
-  the derivation; offer `terraform state rm` and an import by its keys instead. A group
-  resource instance role assignment whose `role` or `resource` was an ID isn't in the
-  state although Permit has it; offer an import by its keys instead of the create the
-  plan shows. An object whose own key is a UUID needs a new key, which replaces it: the
-  user decides.
+- **S15** (an ID, or a value that has its form, where 1.0 takes only the key of a
+  resource, role or relation; the API returns IDs as 32 hex digits, and a UUID with
+  dashes has the same form): use the key. Changing a role derivation's `resource` or
+  `to_role` from an ID replaces the derivation; offer `terraform state rm` and an
+  import by its keys instead. A group resource instance role assignment whose `role`
+  or `resource` was an ID isn't in the state although Permit has it; offer an import
+  by its keys instead of the create the plan shows. An object whose own key has the
+  form of an ID needs a new key, which replaces it: the user decides.
 - **S16** (a resource instance without `tenant`): the user names the tenant key.
 - **S17** (an `http_method` the API doesn't take, such as `GET`): write it in lower case.
 - **B4** (`api_key` in the provider block): remove a placeholder; move a real key to a
@@ -171,8 +172,8 @@ The usual recommendations:
 - **K6** (an object named by ID where 1.0 doesn't check): use its key. The change plans a
   replacement where the argument forces one: a role's `resource`, a resource instance's
   `tenant`, and the user, group, instance and tenant of every kind of role assignment. A
-  K6 INFO finding is a UUID the scanner can't tell from a key:
-  ask only if the plan shows a change for it.
+  K6 INFO finding is a value with the form of an ID that the scanner can't tell from a
+  key: ask only if the plan shows a change for it.
 - **C1, C2** (Terraform or OpenTofu pins): raise them only when the user confirms the new
   version is available where the configuration runs.
 

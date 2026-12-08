@@ -74,11 +74,11 @@ resource "permitio_role_derivation" "folder_managers_edit_files" {
 
 ### Required
 
-- `linked_by` (String) The key of the relation that links `on_resource` instances to `resource` instances. A value that has the form of an ID, a UUID, fails validation.
-- `on_resource` (String) The key of the related resource that `role` belongs to. A value that has the form of an ID, a UUID, fails validation.
-- `resource` (String) The key of the resource that `to_role` belongs to. Users get `to_role` on instances of this resource. A value that has the form of an ID, a UUID, fails validation.
-- `role` (String) The key of a role on `on_resource`. Users who have this role on an `on_resource` instance get `to_role` on the linked `resource` instances. A value that has the form of an ID, a UUID, fails validation.
-- `to_role` (String) The key of the role on `resource` that users get through this derivation. A value that has the form of an ID, a UUID, fails validation.
+- `linked_by` (String) The key of the relation that links `on_resource` instances to `resource` instances. A value that has the form of an ID, a UUID with or without its dashes, fails validation.
+- `on_resource` (String) The key of the related resource that `role` belongs to. A value that has the form of an ID, a UUID with or without its dashes, fails validation.
+- `resource` (String) The key of the resource that `to_role` belongs to. Users get `to_role` on instances of this resource. A value that has the form of an ID, a UUID with or without its dashes, fails validation.
+- `role` (String) The key of a role on `on_resource`. Users who have this role on an `on_resource` instance get `to_role` on the linked `resource` instances. A value that has the form of an ID, a UUID with or without its dashes, fails validation.
+- `to_role` (String) The key of the role on `resource` that users get through this derivation. A value that has the form of an ID, a UUID with or without its dashes, fails validation.
 
 ## Import
 

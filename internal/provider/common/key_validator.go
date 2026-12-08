@@ -8,15 +8,17 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 )
 
-// idShape matches a value that has the form of a Permit ID: a UUID, in any case.
-var idShape = regexp.MustCompile(
-	`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
+// idShape matches a value that has the form of a Permit ID: a UUID, with or without
+// its dashes, in any case. The API returns IDs as 32 hex digits without dashes, and
+// takes either form.
+var idShape = regexp.MustCompile(`^(?:[0-9a-fA-F]{32}|` +
+	`[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$`)
 
 // KeyNotID returns a validator for an argument that names an object of
 // objectType, such as permitio_resource, by its key. It rejects a value that has
 // the form of a Permit ID. Use it only where developers choose the keys, such as
-// resources, roles and relations, because it also rejects a key that has the form
-// of a UUID. Unknown and null values pass.
+// resources, roles and relations, because it also rejects a key that has that
+// form. Unknown and null values pass.
 func KeyNotID(objectType string) validator.String {
 	return keyNotIDValidator{objectType: objectType}
 }
@@ -44,8 +46,8 @@ func (v keyNotIDValidator) ValidateString(
 		return
 	}
 	response.Diagnostics.AddAttributeError(request.Path, "Expected a key, got an ID",
-		fmt.Sprintf("%s is %q, which has the form of a Permit ID. %s takes the key of a %s, "+
-			"not its ID. Reference the key, such as %s.<name>.key, not its id. A key that "+
-			"has the form of a UUID is not accepted here either.",
+		fmt.Sprintf("%s is %q, which has the form of a Permit ID: a UUID, with or without "+
+			"its dashes. %s takes the key of a %s, not its ID. Reference the key, such as "+
+			"%s.<name>.key, not its id. A key that has this form is not accepted here either.",
 			request.Path, value, request.Path, v.objectType, v.objectType))
 }

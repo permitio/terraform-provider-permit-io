@@ -273,13 +273,16 @@ command.
 
 [Guide: S15](https://registry.terraform.io/providers/permitio/permit-io/latest/docs/guides/version-1-upgrade#s15-arguments-that-name-a-resource-role-or-relation-reject-ids)
 
-- Detect: an `.id` reference, such as `permitio_resource.document.id`, or a UUID in a
-  relation's `subject_resource` and `object_resource`, any argument of a role
-  derivation, a resource instance's `resource`, a role assignment's `role`, and the
-  `role` and `resource` of resource instance role assignments and group resource
-  instance role assignments. 1.0 rejects a UUID there even when it is an object's key.
-  An ID from a variable, a local or a module output shows up only in the plan, or in
-  the apply when the plan doesn't know it yet.
+- Detect: an `.id` reference, such as `permitio_resource.document.id`, or a value
+  that has the form of an ID, in a relation's `subject_resource` and
+  `object_resource`, any argument of a role derivation, a resource instance's
+  `resource`, a role assignment's `role`, and the `role` and `resource` of resource
+  instance role assignments and group resource instance role assignments. A Permit ID
+  is a UUID: the API returns it as 32 hex digits, such as
+  `4f6c1e2a7b3d4c5e9f8a1b2c3d4e5f60`, and 1.0 also rejects the form with dashes, in
+  any case. 1.0 rejects such a value there even when it is an object's key. An ID
+  from a variable, a local or a module output shows up only in the plan, or in the
+  apply when the plan doesn't know it yet.
 - Edit: use the key (`.key`). Where an ID never worked, the state already holds the key
   and the next plan shows no change for it. A role derivation's `resource` and
   `to_role` kept an ID as written, so changing them to the key replaces the
@@ -287,10 +290,10 @@ command.
   with its keys, run only with the user's approval. A group resource instance role
   assignment whose `role` or `resource` was an ID isn't in the state, although Permit
   has it, so the plan creates it; recommend `terraform import` with its keys instead,
-  run only with the user's approval. A resource, role or relation whose own key is a
-  UUID needs a new key, which replaces it and deletes what depends on it in Permit
-  ([S1](#s1-changing-key-replaces-the-object)); the alternative is to stay on 0.0.27
-  ([L1](#l1-staying-on-00x)): the user decides.
+  run only with the user's approval. A resource, role or relation whose own key has
+  the form of an ID needs a new key, which replaces it and deletes what depends on it
+  in Permit ([S1](#s1-changing-key-replaces-the-object)); the alternative is to stay
+  on 0.0.27 ([L1](#l1-staying-on-00x)): the user decides.
 - Safety: NEEDS-REVIEW.
 - Scanner: NEEDS-REVIEW.
 
@@ -638,18 +641,19 @@ command.
 
 [Guide: K6](https://registry.terraform.io/providers/permitio/permit-io/latest/docs/guides/version-1-upgrade#k6-name-other-objects-by-key)
 
-- Detect: an `.id` reference, such as `permitio_resource.document.id`, or a UUID, in an
-  argument that names another object and that 1.0 doesn't check
+- Detect: an `.id` reference, such as `permitio_resource.document.id`, or a value that
+  has the form of an ID (32 hex digits, or a UUID with dashes), in an argument that
+  names another object and that 1.0 doesn't check
   ([S15](#s15-arguments-that-name-a-resource-role-or-relation-reject-ids) covers the
   ones it rejects): a resource set's `resource`, a role's `resource`, `extends` and
   `permissions`, a resource instance's `tenant`, and the user, group, instance and
   tenant arguments of role assignments, resource instance role assignments and group
   resource instance role assignments. The plan shows a change on every run, or the
-  apply fails with an inconsistent result. A UUID can also be the object's key, as
-  when user keys come from an identity provider: it names the object by key when a
-  `permitio_` object has it as its `key`. Condition set rules, and the `group` and
-  `tenant` of a group resource instance role assignment, keep their arguments as
-  written, so an ID there doesn't drift. Permit doesn't return a group role's tenant,
+  apply fails with an inconsistent result. A value of that form can also be the
+  object's key, as when user keys come from an identity provider: it names the object
+  by key when a `permitio_` object has it as its `key`. Condition set rules, and the
+  `group` and `tenant` of a group resource instance role assignment, keep their
+  arguments as written, so an ID there doesn't drift. Permit doesn't return a group role's tenant,
   so nothing checks that this `tenant` is the resource instance's: when Permit answers
   the removal with a 404 and the group still has the role, the destroy fails and says
   to remove the assignment from the state and import it with the instance's tenant,
@@ -661,8 +665,9 @@ command.
   arguments of role assignments, resource instance role assignments and group resource
   instance role assignments.
 - Safety: NEEDS-REVIEW.
-- Scanner: NEEDS-REVIEW for an `.id` reference. INFO for a UUID that no `permitio_`
-  object in the module has as its key: the scanner can't tell an ID from a key there.
+- Scanner: NEEDS-REVIEW for an `.id` reference. INFO for a value with the form of an ID
+  that no `permitio_` object in the module has as its key: the scanner can't tell an ID
+  from a key there.
 
 ## KP: Kept on purpose
 
@@ -706,7 +711,7 @@ command.
 
 - Detect: nothing to find. This is the alternative to upgrading, when Terraform,
   OpenTofu, a CI pin or macOS is below the floors (C1 to C3) and can't move yet, when a
-  resource, role or relation that is referenced has a key in the form of a UUID
+  resource, role or relation that is referenced has a key in the form of an ID
   ([S15](#s15-arguments-that-name-a-resource-role-or-relation-reject-ids)), or the user
   decides not to upgrade now.
 - Edit: `version = "~> 0.0.27"`, which selects 0.0.27, the newest 0.0.x release, or a

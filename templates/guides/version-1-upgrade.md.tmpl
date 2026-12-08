@@ -528,7 +528,7 @@ data "permitio_role" "admin" {
 
 **Bug fix, except for a role derivation's `resource` and `to_role`: an ID never matched what Permit returns.**
 
-**What changed.** These arguments take the key of a resource, role or relation, and a value that has the form of a Permit ID, a UUID, fails validation:
+**What changed.** These arguments take the key of a resource, role or relation, and a value that has the form of a Permit ID fails validation:
 
 - `subject_resource` and `object_resource` on `permitio_relation`.
 - `resource`, `role`, `on_resource`, `to_role` and `linked_by` on `permitio_role_derivation`.
@@ -536,13 +536,15 @@ data "permitio_role" "admin" {
 - `role` on `permitio_role_assignment`.
 - `role` and `resource` on `permitio_resource_instance_role_assignment` and `permitio_group_resource_instance_role_assignment`.
 
-Permit returns keys for these arguments. In 0.0.x, an ID in them made the apply fail with an inconsistent result, or the plan showed a change on every run. The exceptions are a role derivation's `resource` and `to_role`, which the provider keeps as written, so an ID there worked. Because developers choose the keys of resources, roles and relations, the check also rejects a key that has the form of a UUID. Arguments that name users, tenants, groups and resource instances, whose keys can be UUIDs, still accept them ([K6](#k6-name-other-objects-by-key)).
+A Permit ID is a UUID. The API returns it as 32 hex digits without dashes, such as `4f6c1e2a7b3d4c5e9f8a1b2c3d4e5f60`, so the `id` of a `permitio_resource` has that form. The check rejects an ID in that form and in the form with dashes, such as `4f6c1e2a-7b3d-4c5e-9f8a-1b2c3d4e5f60`, in upper or lower case.
+
+Permit returns keys for these arguments. In 0.0.x, an ID in them made the apply fail with an inconsistent result, or the plan showed a change on every run. The exceptions are a role derivation's `resource` and `to_role`, which the provider keeps as written, so an ID there worked. Because developers choose the keys of resources, roles and relations, the check also rejects a key that has the form of an ID. Arguments that name users, tenants, groups and resource instances, whose keys can be UUIDs, still accept both forms ([K6](#k6-name-other-objects-by-key)).
 
 An ID that isn't known until apply, such as the `id` of a resource that the same apply creates, passes the plan. The apply then fails on it, after creating the objects it depends on.
 
-**Who is affected.** Configurations that set these arguments to an ID, such as `permitio_resource.document.id`, or to a key that has the form of a UUID.
+**Who is affected.** Configurations that set these arguments to an ID, such as `permitio_resource.document.id`, or to a key that has the form of an ID.
 
-**What to do.** Reference the key, such as `permitio_resource.document.key`. A resource, role or relation whose own key has the form of a UUID needs a new key, which replaces it and deletes what depends on it in Permit ([S1](#s1-changing-key-replaces-the-object)). 1.0 rejects such a key in these arguments; to keep it, stay on 0.0.27 ([L1](#l1-staying-on-00x)).
+**What to do.** Reference the key, such as `permitio_resource.document.key`. A resource, role or relation whose own key has the form of an ID needs a new key, which replaces it and deletes what depends on it in Permit ([S1](#s1-changing-key-replaces-the-object)). 1.0 rejects such a key in these arguments; to keep it, stay on 0.0.27 ([L1](#l1-staying-on-00x)).
 
 A role derivation whose `resource` or `to_role` was an ID is replaced when you change it to the key, which removes the roles it grants until the apply creates it again. To keep it, remove it from the state and import it by its keys ([ST1](#st1-import-works-on-every-resource)) instead:
 
@@ -579,7 +581,7 @@ resource "permitio_relation" "parent" {
 }
 ```
 
-**Plan impact:** Plan error (`Expected a key, got an ID`) until the configuration uses keys. After that, none where the state holds the key; Create of a group resource instance role assignment that the ID made Terraform drop from the state, until you import it; Replacement of a role derivation whose `resource` or `to_role` was an ID, unless you import it again; and Replacement of each resource, role or relation that you give a new key because its key has the form of a UUID. Permit then deletes what depends on it, such as role assignments, role derivations and condition set rules; [S1](#s1-changing-key-replaces-the-object) says how to create them again. Staying on 0.0.27 ([L1](#l1-staying-on-00x)) avoids that replacement.
+**Plan impact:** Plan error (`Expected a key, got an ID`) until the configuration uses keys. After that, none where the state holds the key; Create of a group resource instance role assignment that the ID made Terraform drop from the state, until you import it; Replacement of a role derivation whose `resource` or `to_role` was an ID, unless you import it again; and Replacement of each resource, role or relation that you give a new key because its key has the form of an ID. Permit then deletes what depends on it, such as role assignments, role derivations and condition set rules; [S1](#s1-changing-key-replaces-the-object) says how to create them again. Staying on 0.0.27 ([L1](#l1-staying-on-00x)) avoids that replacement.
 
 ### S16. `permitio_resource_instance.tenant` is required
 

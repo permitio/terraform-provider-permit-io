@@ -76,6 +76,22 @@ resource "permitio_role_assignment" "alice_admin" {
   tenant = "3f2b9a1c-5d4e-4f6a-8b7c-9d0e1f2a3b4c" # expect: K6 INFO
 }
 
+# The API returns IDs as 32 hex digits, without dashes, in either case: a role
+# is named by key only, so that form is S15, and a tenant key can have it, so it
+# is K6 INFO. 31 hex digits are no ID.
+resource "permitio_role_assignment" "bob_viewer" {
+  user   = "4f6c1e2a7b3d4c5e9f8a1b2c3d4e5f6"
+  role   = "4F6C1E2A7B3D4C5E9F8A1B2C3D4E5F60" # expect: S15 NEEDS-REVIEW
+  tenant = "9d0e1f2a3b4c4f6a8b7c3f2b9a1c5d4e" # expect: K6 INFO
+}
+
+# 33 hex digits are no ID either.
+resource "permitio_role_assignment" "carol_viewer" {
+  user   = "carol"
+  role   = "4f6c1e2a7b3d4c5e9f8a1b2c3d4e5f601"
+  tenant = "acme"
+}
+
 # Condition set rules keep the arguments as written, so an ID doesn't drift: no K6.
 resource "permitio_condition_set_rule" "reviewers_read_drafts" {
   user_set     = permitio_user_set.reviewers.id
