@@ -535,6 +535,36 @@ func TestTriageEntryValidate(t *testing.T) {
 	}
 }
 
+func TestParseTriage(t *testing.T) {
+	if _, err := parseTriage([]byte(testTriage)); err != nil {
+		t.Fatalf("the test triage: %v", err)
+	}
+	for _, tt := range []struct {
+		name, triage, want string
+	}{
+		{name: "empty", triage: "", want: "the triage file is empty"},
+		{name: "comments only", triage: "# nothing\n", want: "the triage file is empty"},
+		{
+			name:   "no operations",
+			triage: "operations: {}\n",
+			want:   "the triage file has no operations",
+		},
+		{
+			name:   "known failures only",
+			triage: "known_decode_failures: []\n",
+			want:   "the triage file has no operations",
+		},
+		{name: "not YAML", triage: "operations: [\n", want: "reading the triage file: "},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := parseTriage([]byte(tt.triage))
+			if err == nil || !strings.HasPrefix(err.Error(), tt.want) {
+				t.Errorf("error = %v, want one starting with %q", err, tt.want)
+			}
+		})
+	}
+}
+
 func TestParseSpec(t *testing.T) {
 	s, err := parseSpec([]byte(testSpec))
 	if err != nil {

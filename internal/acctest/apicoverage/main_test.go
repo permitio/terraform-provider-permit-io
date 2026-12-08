@@ -91,6 +91,33 @@ func TestRunUpdateLock(t *testing.T) {
 			t.Errorf("stderr %q does not say why", stderr.String())
 		}
 	})
+
+	t.Run("refuses a lock without a url", func(t *testing.T) {
+		spec := largeSpec(defaultMinimums.operations, defaultMinimums.tags)
+		dir := writeCoverage(t, testSpec, testTriage)
+		lock := `{"sha256": "x", "fetched_at": "2026-01-01T00:00:00Z"}`
+		for name, content := range map[string]string{specFile: spec, lockName: lock} {
+			if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var stdout, stderr bytes.Buffer
+		code := run([]string{"-dir", dir, "-update-lock"}, &stdout, &stderr, noWalk, now)
+		if code != exitDidNotRun {
+			t.Errorf("exit code %d, want %d", code, exitDidNotRun)
+		}
+		if want := filepath.Join(dir, lockName) + " has no url"; !strings.Contains(
+			stderr.String(), want) {
+			t.Errorf("stderr %q does not contain %q", stderr.String(), want)
+		}
+		after, err := os.ReadFile(filepath.Join(dir, specFile))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(after) != spec {
+			t.Errorf("the spec was rewritten")
+		}
+	})
 }
 
 func TestRunReport(t *testing.T) {
