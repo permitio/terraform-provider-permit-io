@@ -34,7 +34,9 @@ var Roles = Routes{
 
 // ResourceRoles serves the same operations as Roles for the roles of a resource,
 // which permitio_role manages when its resource is set. A resource role's
-// granted_to lists the derivations that grant it; see ImplicitGrants.
+// permissions list the action groups it grants after its actions; see
+// AddActionGroup. Its granted_to lists the derivations that grant it; see
+// ImplicitGrants.
 var ResourceRoles = Routes{
 	{"POST " + resourceRolesPattern, "ResourceRoles.Create", (*Server).createRole},
 	{"GET " + resourceRolePattern, "ResourceRoles.Get", (*Server).getRole},
@@ -206,19 +208,42 @@ func (s *Server) findRole(resource map[string]any, keyOrID string) (string, map[
 	return s.findChild(resourceRoleCollection, str(resource, "key"), keyOrID)
 }
 
-// roleRead returns a role as the API returns it. A resource role has granted_to,
-// with the derivations that grant it. The caller holds s.mu.
+// roleRead returns a role as the API returns it. A resource role lists the action
+// groups of its resource that it grants, by key, after its actions, and has
+// granted_to, with the derivations that grant it. A top-level role lists its
+// permissions as stored, including resource:group for a group it grants. The
+// caller holds s.mu.
 func (s *Server) roleRead(resource, role map[string]any) map[string]any {
 	if resource == nil {
 		return role
 	}
 	read := maps.Clone(role)
+	read["permissions"] = actionsThenGroups(role["permissions"], resource["action_groups"])
 	read["granted_to"] = map[string]any{
 		"id":              role["id"],
 		"users_with_role": s.grantsTo(str(resource, "key"), str(role, "key")),
 		"when":            map[string]any{"no_direct_roles_on_object": false},
 	}
 	return read
+}
+
+// actionsThenGroups returns a resource role's permissions in the order the API
+// lists them: the actions first, then the keys of the resource's action groups,
+// each part in the order the role was given them.
+func actionsThenGroups(permissions, actionGroups any) []any {
+	stored, _ := permissions.([]any)
+	groups, _ := actionGroups.(map[string]any)
+	ordered := []any{}
+	var granted []any
+	for _, permission := range stored {
+		key, _ := permission.(string)
+		if _, isGroup := groups[key]; isGroup {
+			granted = append(granted, permission)
+		} else {
+			ordered = append(ordered, permission)
+		}
+	}
+	return append(ordered, granted...)
 }
 
 // stringList reads a JSON list of strings.

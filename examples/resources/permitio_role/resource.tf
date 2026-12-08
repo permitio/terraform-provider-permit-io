@@ -36,7 +36,10 @@ resource "permitio_role" "admin" {
   extends     = [permitio_role.editor.key]
 }
 
-# A resource role belongs to one resource and grants its action keys.
+# A resource role belongs to one resource and grants its action keys. It can also
+# grant an action group of the resource, made in Permit, by the group's key. The
+# list is the role's full set: an apply removes any permission or action group
+# granted outside Terraform that the list leaves out.
 resource "permitio_role" "document_owner" {
   key         = "owner"
   name        = "Owner"

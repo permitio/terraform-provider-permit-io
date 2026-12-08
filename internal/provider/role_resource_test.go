@@ -1,7 +1,9 @@
 package provider
 
 import (
+	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -10,6 +12,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-testing/plancheck"
 	"github.com/hashicorp/terraform-plugin-testing/terraform"
 	"github.com/permitio/permit-golang/pkg/models"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
 )
 
 func TestAccResources(t *testing.T) {
@@ -487,5 +490,174 @@ func testAccCheckRoleGrantedTo(
 		}
 		return fmt.Errorf("role %s/%s is not derived from %s on %s via %s",
 			resourceKey, roleKey, want.Role, want.OnResource, want.LinkedByRelation)
+	}
+}
+
+// TestAccRoleActionGroupPermissions checks against the Permit API that roles whose
+// permissions grant an action group apply and then plan no changes: a resource role
+// lists the group by its key, and a top-level role as resource_key:group_key. The
+// groups are made through the API, since the provider has no action group resource.
+// When Permit holds another group grant on the resource role, made outside
+// Terraform, the plan updates the role and the apply removes that grant.
+func TestAccRoleActionGroupPermissions(t *testing.T) {
+	testID := acctest.RandomWithPrefix(testAccKeyPrefix)
+	documentKey := testID + "-doc"
+	editorKey := testID + "-editor"
+	managerKey := testID + "-manager"
+	editorsKey := testID + "-editors"
+	reviewersKey := testID + "-reviewers"
+	const (
+		editor  = "permitio_role.editor"
+		manager = "permitio_role.manager"
+	)
+	documentConfig := providerConfig + fmt.Sprintf(`
+		resource "permitio_resource" "doc" {
+			key  = %q
+			name = "Document"
+			actions = {
+				read  = { name = "Read" }
+				write = { name = "Write" }
+			}
+		}`, documentKey)
+	rolesConfig := documentConfig + fmt.Sprintf(`
+		resource "permitio_role" "editor" {
+			key         = %[1]q
+			name        = "Editor"
+			resource    = permitio_resource.doc.key
+			permissions = ["read", %[3]q]
+		}
+		resource "permitio_role" "manager" {
+			key  = %[2]q
+			name = "Manager"
+			permissions = [
+				"${permitio_resource.doc.key}:read",
+				"${permitio_resource.doc.key}:%[3]s",
+			]
+		}`, editorKey, managerKey, editorsKey)
+	grantReadAndEditors := resource.ComposeAggregateTestCheckFunc(
+		resource.TestCheckResourceAttr(editor, "permissions.#", "2"),
+		resource.TestCheckTypeSetElemAttr(editor, "permissions.*", "read"),
+		resource.TestCheckTypeSetElemAttr(editor, "permissions.*", editorsKey),
+		resource.TestCheckResourceAttr(manager, "permissions.#", "2"),
+		resource.TestCheckTypeSetElemAttr(manager, "permissions.*", documentKey+":read"),
+		resource.TestCheckTypeSetElemAttr(manager, "permissions.*",
+			documentKey+":"+editorsKey),
+		testAccCheckResourceRolePermissions(t, documentKey, editorKey, "read", editorsKey),
+	)
+
+	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { testAccPreCheck(t) },
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		CheckDestroy: resource.ComposeAggregateTestCheckFunc(
+			testAccCheckDestroy,
+			testAccCheckActionGroupsGone(documentKey, editorsKey, reviewersKey),
+		),
+		Steps: []resource.TestStep{
+			{
+				Config: documentConfig,
+			},
+			{
+				PreConfig: func() {
+					testAccCreateActionGroup(t, documentKey, editorsKey, "read", "write")
+				},
+				Config: rolesConfig,
+				Check:  grantReadAndEditors,
+			},
+			{
+				Config:   rolesConfig,
+				PlanOnly: true,
+			},
+			{
+				PreConfig: func() {
+					testAccCreateActionGroup(t, documentKey, reviewersKey, "read")
+					_, err := testAccClient(t).Api.ResourceRoles.AssignPermissions(t.Context(),
+						documentKey, editorKey,
+						*models.NewAddRolePermissions([]string{reviewersKey}))
+					if err != nil {
+						t.Fatalf("granting %s to %s:%s outside Terraform: %v",
+							reviewersKey, documentKey, editorKey, err)
+					}
+				},
+				Config: rolesConfig,
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectResourceAction(editor, plancheck.ResourceActionUpdate),
+						plancheck.ExpectResourceAction(manager, plancheck.ResourceActionNoop),
+					},
+				},
+				Check: grantReadAndEditors,
+			},
+		},
+	})
+}
+
+// testAccCreateActionGroup creates an action group of a resource through the API,
+// since the provider has no action group resource. The group is deleted when the
+// test ends, even when it fails; one already deleted with its resource is not an
+// error.
+func testAccCreateActionGroup(t *testing.T, resourceKey, key string, actions ...string) {
+	t.Helper()
+	client := testAccClient(t)
+	t.Cleanup(func() {
+		// The test's context is canceled before cleanup runs.
+		err := client.Api.ResourceActionGroups.Delete(context.WithoutCancel(t.Context()),
+			resourceKey, key)
+		if err != nil && !common.IsNotFoundErr(err) {
+			t.Errorf("deleting action group %s of %s: %v", key, resourceKey, err)
+		}
+	})
+	group := models.NewResourceActionGroupCreate(key, key)
+	group.SetActions(actions)
+	if _, err := client.Api.ResourceActionGroups.Create(t.Context(), resourceKey,
+		*group); err != nil {
+		t.Fatalf("creating action group %s of %s: %v", key, resourceKey, err)
+	}
+}
+
+// testAccCheckResourceRolePermissions checks through the API that the role of the
+// resource grants exactly the permissions in want, in any order.
+func testAccCheckResourceRolePermissions(
+	t *testing.T, resourceKey, roleKey string, want ...string,
+) resource.TestCheckFunc {
+	return func(*terraform.State) error {
+		client, err := testAccPermitClient()
+		if err != nil {
+			return fmt.Errorf("building the client to check role %s:%s: %w",
+				resourceKey, roleKey, err)
+		}
+		role, err := client.Api.ResourceRoles.Get(t.Context(), resourceKey, roleKey)
+		if err != nil {
+			return fmt.Errorf("getting role %s:%s: %w", resourceKey, roleKey, err)
+		}
+		got := slices.Sorted(slices.Values(role.Permissions))
+		if !slices.Equal(got, slices.Sorted(slices.Values(want))) {
+			return fmt.Errorf("role %s:%s grants %q in Permit, want %q",
+				resourceKey, roleKey, got, want)
+		}
+		return nil
+	}
+}
+
+// testAccCheckActionGroupsGone is a CheckDestroy function that fails while the API
+// still has one of the action groups of the resource.
+func testAccCheckActionGroupsGone(resourceKey string, keys ...string) resource.TestCheckFunc {
+	return func(*terraform.State) error {
+		client, err := testAccPermitClient()
+		if err != nil {
+			return fmt.Errorf("building the client for the action group destroy check: %w", err)
+		}
+		for _, key := range keys {
+			_, err := client.Api.ResourceActionGroups.Get(context.Background(), resourceKey, key)
+			exists, err := testAccExistsFromErr(err)
+			if err != nil {
+				return fmt.Errorf("checking that action group %s of %s was deleted: %w",
+					key, resourceKey, err)
+			}
+			if exists {
+				return fmt.Errorf("action group %s of %s still exists in Permit after destroy",
+					key, resourceKey)
+			}
+		}
+		return nil
 	}
 }

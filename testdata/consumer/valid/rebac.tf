@@ -13,6 +13,15 @@ resource "permitio_role" "document_editor" {
   permissions = ["read", "write"]
 }
 
+# A resource role grants an action group of its resource by the group's key. The
+# group is made in Permit; the provider doesn't manage action groups.
+resource "permitio_role" "document_reviewer" {
+  key         = "reviewer"
+  name        = "Reviewer"
+  resource    = permitio_resource.document.key
+  permissions = ["read", "reviewers"]
+}
+
 resource "permitio_relation" "parent" {
   key              = "parent"
   name             = "Parent"

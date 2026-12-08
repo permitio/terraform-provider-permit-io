@@ -96,7 +96,9 @@ func (d *RoleDataSource) Schema(_ context.Context, _ datasource.SchemaRequest, r
 				MarkdownDescription: "The permissions the role grants: " +
 					"`resource_key:action_key` pairs for a top-level role, such as " +
 					"`document:read`, and action keys of `resource` for a resource role, such " +
-					"as `read`. " + common.LookupOnlyInputNote,
+					"as `read`. The action groups the role grants are listed by key the same " +
+					"way, such as `document:editors` or `editors`. " +
+					common.LookupOnlyInputNote,
 			},
 			"extends": schema.SetAttribute{
 				ElementType: types.StringType,

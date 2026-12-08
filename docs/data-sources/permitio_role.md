@@ -55,7 +55,7 @@ output "document_owner_permissions" {
 - `description` (String) The description of the role, or null when it has none. Setting it does not filter the lookup: Permit's value replaces it.
 - `extends` (Set of String) The keys of the roles whose permissions this role inherits. Setting it does not filter the lookup: Permit's value replaces it.
 - `name` (String) The name of the role. Setting it does not filter the lookup: Permit's value replaces it.
-- `permissions` (Set of String) The permissions the role grants: `resource_key:action_key` pairs for a top-level role, such as `document:read`, and action keys of `resource` for a resource role, such as `read`. Setting it does not filter the lookup: Permit's value replaces it.
+- `permissions` (Set of String) The permissions the role grants: `resource_key:action_key` pairs for a top-level role, such as `document:read`, and action keys of `resource` for a resource role, such as `read`. The action groups the role grants are listed by key the same way, such as `document:editors` or `editors`. Setting it does not filter the lookup: Permit's value replaces it.
 - `resource` (String) The key of the resource the role belongs to. Set it to read a resource role; leave it out to read a top-level role, and it is then null.
 
 ### Read-Only

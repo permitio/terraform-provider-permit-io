@@ -279,3 +279,111 @@ resource "permitio_role" "editor" {
 
 	m.AssertRoutesHit(mockpermit.ResourceRoles)
 }
+
+// actionGroupRolesConfig has a resource role and a top-level role that each grant
+// the document's read action and its editors action group. A resource role names
+// the group by its key and a top-level role as document:editors, as for an action.
+const actionGroupRolesConfig = documentConfig + `
+resource "permitio_role" "editor" {
+  key         = "editor"
+  name        = "Editor"
+  resource    = permitio_resource.document.key
+  permissions = ["read", "editors"]
+  extends     = []
+}
+
+resource "permitio_role" "manager" {
+  key  = "manager"
+  name = "Manager"
+  permissions = [
+    "${permitio_resource.document.key}:read",
+    "${permitio_resource.document.key}:editors",
+  ]
+  extends = []
+}
+`
+
+// TestRoleActionGroupPermissions runs roles whose permissions grant an action group
+// through Terraform against the mock Permit API, which lists the groups a role
+// grants in its permissions the way the API does. After the apply, a plan shows no
+// changes. When Permit also holds a group grant that permissions leaves out, made
+// outside Terraform, the plan updates each role and the apply removes that grant.
+func TestRoleActionGroupPermissions(t *testing.T) {
+	m := mockpermit.New(t, mockpermit.Resources, mockpermit.Roles, mockpermit.ResourceRoles)
+	const (
+		editor  = "permitio_role.editor"
+		manager = "permitio_role.manager"
+	)
+	grantReadAndEditors := resource.ComposeAggregateTestCheckFunc(
+		resource.TestCheckResourceAttr(editor, "permissions.#", "2"),
+		resource.TestCheckTypeSetElemAttr(editor, "permissions.*", "read"),
+		resource.TestCheckTypeSetElemAttr(editor, "permissions.*", "editors"),
+		resource.TestCheckResourceAttr(manager, "permissions.#", "2"),
+		resource.TestCheckTypeSetElemAttr(manager, "permissions.*", "document:read"),
+		resource.TestCheckTypeSetElemAttr(manager, "permissions.*", "document:editors"),
+	)
+
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: providerFactories,
+		CheckDestroy:             m.CheckEmpty,
+		Steps: []resource.TestStep{
+			{
+				Config: documentConfig,
+			},
+			{
+				PreConfig: func() {
+					m.AddActionGroup("document", "editors", "read", "write")
+					m.AddActionGroup("document", "reviewers", "read")
+				},
+				Config: actionGroupRolesConfig,
+				Check: resource.ComposeAggregateTestCheckFunc(
+					grantReadAndEditors,
+					m.CheckRequests(http.MethodPost, resourceRolesPath,
+						`{"key": "editor", "name": "Editor", "permissions": ["editors", "read"],
+						  "extends": []}`),
+					m.CheckRequests(http.MethodPost, rolesPath,
+						`{"key": "manager", "name": "Manager",
+						  "permissions": ["document:editors", "document:read"], "extends": []}`),
+				),
+			},
+			{
+				Config:   actionGroupRolesConfig,
+				PlanOnly: true,
+			},
+			{
+				PreConfig: func() {
+					m.SetStored("resource_roles/document:editor", map[string]any{
+						"permissions": []any{"read", "editors", "reviewers"},
+					})
+					m.SetStored("roles/manager", map[string]any{
+						"permissions": []any{
+							"document:read", "document:editors", "document:reviewers",
+						},
+					})
+				},
+				Config: actionGroupRolesConfig,
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectResourceAction(editor, plancheck.ResourceActionUpdate),
+						plancheck.ExpectResourceAction(manager, plancheck.ResourceActionUpdate),
+						plancheck.ExpectResourceAction("permitio_resource.document",
+							plancheck.ResourceActionNoop),
+					},
+				},
+				Check: resource.ComposeAggregateTestCheckFunc(
+					grantReadAndEditors,
+					m.CheckRequests(http.MethodDelete, resourceRolesPath+"/editor/permissions",
+						`{"permissions": ["reviewers"]}`),
+					m.CheckRequests(http.MethodDelete, rolesPath+"/manager/permissions",
+						`{"permissions": ["document:reviewers"]}`),
+					m.CheckRequests(http.MethodPost, resourceRolesPath+"/editor/permissions"),
+					m.CheckRequests(http.MethodPost, rolesPath+"/manager/permissions"),
+					m.CheckStoredJSON("resource_roles/document:editor", "permissions",
+						`["read","editors"]`),
+					m.CheckStoredJSON("roles/manager", "permissions",
+						`["document:read","document:editors"]`),
+				),
+			},
+		},
+	})
+}

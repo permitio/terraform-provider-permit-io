@@ -43,6 +43,14 @@ resource "permitio_role" "writer" {
   depends_on  = [permitio_resource.document]
 }
 
+# A top-level role grants an action group as resource_key:group_key.
+resource "permitio_role" "auditor" {
+  key         = "auditor"
+  name        = "Auditor"
+  permissions = ["document:read", "document:reviewers"]
+  depends_on  = [permitio_resource.document]
+}
+
 resource "permitio_user_attribute" "department" {
   key         = "department"
   type        = "string"

@@ -44,7 +44,12 @@ func (r *RoleResource) Schema(_ context.Context, _ resource.SchemaRequest, resp 
 		ElementType: types.StringType,
 		MarkdownDescription: "The permissions the role grants: `resource_key:action_key` " +
 			"pairs for a top-level role, such as `document:read`, and action keys of " +
-			"`resource` for a resource role, such as `read`. Leaving it out keeps the " +
+			"`resource` for a resource role, such as `read`. An action group, which the " +
+			"provider doesn't manage, is listed by its key the same way: " +
+			"`document:editors` on a top-level role, `editors` on a resource role. When " +
+			"set, it is the role's full set of permissions: the apply removes any " +
+			"permission or action group the role has in Permit that it doesn't list, " +
+			"including one granted outside Terraform. Leaving it out keeps the " +
 			"permissions the role has; set it to `[]` to remove them all.",
 		Computed: true,
 		Optional: true,

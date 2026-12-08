@@ -29,9 +29,10 @@ const (
 type blocks = map[string]map[string]any
 
 // Resources serves the resource operations permitio_resource calls: create, and
-// get, update and delete by key or ID. The fake keeps a resource's actions in the
-// resource and its attributes as resource attributes, and returns both in the
-// resource the way the API does.
+// get, update and delete by key or ID. The fake keeps a resource's actions and
+// action groups in the resource and its attributes as resource attributes, and
+// returns them all in the resource the way the API does. The provider manages no
+// action groups, so a test adds them with AddActionGroup.
 var Resources = Routes{
 	{"POST " + resourcesPattern, "Resources.Create", (*Server).createResource},
 	{"GET " + resourcePattern, "Resources.Get", (*Server).getResource},
@@ -263,11 +264,56 @@ func (s *Server) parentResource(w http.ResponseWriter, keyOrID string) (map[stri
 	return resource, ok
 }
 
-// resourceRead returns a resource as the API returns it, with its attributes.
+// AddActionGroup stores an action group of the resource with key resourceKey, made
+// of the resource's actions in actions, the way the API creates one. The provider
+// manages no action groups, so a test of a role that grants one adds it this way,
+// as a change made outside Terraform. The resource then lists the group in its
+// action_groups, and a resource role that grants it lists it after its actions, as
+// the API does. AddActionGroup fails the test when the resource does not exist,
+// when an action or another group of the resource has the key, or when actions
+// names an action the resource does not have.
+func (s *Server) AddActionGroup(resourceKey, key string, actions ...string) {
+	s.t.Helper()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	resource, ok := s.collection(resourceCollection)[resourceKey]
+	if !ok {
+		s.t.Errorf("mockpermit: AddActionGroup: the resource %s does not exist", resourceKey)
+		return
+	}
+	resourceActions, _ := resource["actions"].(blocks)
+	groups, _ := resource["action_groups"].(map[string]any)
+	_, isAction := resourceActions[key]
+	_, isGroup := groups[key]
+	if key == "" || isAction || isGroup {
+		s.t.Errorf("mockpermit: AddActionGroup: %q is empty, or an action or group of %s "+
+			"already has it as its key", key, resourceKey)
+		return
+	}
+	members := []any{}
+	for _, action := range actions {
+		if _, ok := resourceActions[action]; !ok {
+			s.t.Errorf("mockpermit: AddActionGroup: %s has no action %s", resourceKey, action)
+			return
+		}
+		members = append(members, action)
+	}
+	if groups == nil {
+		groups = map[string]any{}
+		resource["action_groups"] = groups
+	}
+	groups[key] = members
+}
+
+// resourceRead returns a resource as the API returns it, with its attributes and
+// its action groups, which are none unless a test added some with AddActionGroup.
 // The caller holds s.mu.
 func (s *Server) resourceRead(resource map[string]any) map[string]any {
 	read := maps.Clone(resource)
 	read["attributes"] = s.attributeBlocks(resource)
+	if _, ok := read["action_groups"]; !ok {
+		read["action_groups"] = map[string]any{}
+	}
 	return read
 }
 

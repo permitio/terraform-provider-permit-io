@@ -84,7 +84,8 @@ func TestResourceState(t *testing.T) {
 			"owner": {"id": "` + ObjectID(4) + `", "key": "owner", "type": "string",
 				"description": "o"},
 			"pages": {"id": "` + ObjectID(5) + `", "key": "pages", "type": "number"}
-		}
+		},
+		"action_groups": {}
 	}`
 	wantFields(t, created, wantResource)
 	wantFields(t, send(t, m, http.MethodGet, resourcesPath+"/document", "", http.StatusOK),
@@ -355,4 +356,60 @@ func TestAttributesOfAResource(t *testing.T) {
 	}`)
 	wantFields(t, send(t, m, http.MethodGet, resourcesPath+"/document/attributes/owner", "",
 		http.StatusOK), `{"resource_id": "`+ObjectID(1)+`", "resource_key": "document"}`)
+}
+
+// TestAddActionGroup checks that an action group added with AddActionGroup is in
+// the resource's action_groups, survives an update of the resource and goes with
+// the resource, and that AddActionGroup fails the test, changing nothing, on a group
+// the API would not create.
+func TestAddActionGroup(t *testing.T) {
+	rec := &errorRecorder{TB: t}
+	m := New(rec, Resources)
+	send(t, m, http.MethodPost, resourcesPath, `{"key": "document", "name": "Document",
+		"actions": {"read": {"name": "Read"}, "write": {"name": "Write"}}}`, http.StatusOK)
+	send(t, m, http.MethodPost, resourcesPath, `{"key": "folder", "name": "Folder",
+		"actions": {"list": {"name": "List"}}}`, http.StatusOK)
+
+	m.AddActionGroup("document", "editors", "read", "write")
+	m.AddActionGroup("document", "nobody")
+
+	if got := rec.take(); len(got) != 0 {
+		t.Errorf("AddActionGroup() of new groups failed the test: %q", got)
+	}
+	wantGroups := `{"action_groups": {"editors": ["read", "write"], "nobody": []}}`
+	wantFields(t, send(t, m, http.MethodGet, resourcesPath+"/document", "", http.StatusOK),
+		wantGroups)
+	wantFields(t, send(t, m, http.MethodPatch, resourcesPath+"/document",
+		`{"description": "d"}`, http.StatusOK), wantGroups)
+	wantFields(t, send(t, m, http.MethodGet, resourcesPath+"/folder", "", http.StatusOK),
+		`{"action_groups": {}}`)
+
+	for _, tt := range []struct {
+		name, resource, key string
+		actions             []string
+		wantErr             string
+	}{
+		{"missing resource", "page", "editors", nil, "the resource page does not exist"},
+		{"empty key", "document", "", nil, `"" is empty`},
+		{"key of an action", "document", "read", nil, "already has it as its key"},
+		{"key of a group", "document", "editors", []string{"read"}, "already has it"},
+		{"unknown action", "document", "listers", []string{"list"}, "document has no action list"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			m.AddActionGroup(tt.resource, tt.key, tt.actions...)
+
+			got := rec.take()
+			if len(got) != 1 || !strings.Contains(got[0], tt.wantErr) {
+				t.Errorf("test errors = %q, want one containing %q", got, tt.wantErr)
+			}
+			wantFields(t, send(t, m, http.MethodGet, resourcesPath+"/document", "",
+				http.StatusOK), wantGroups)
+		})
+	}
+
+	send(t, m, http.MethodDelete, resourcesPath+"/document", "", http.StatusNoContent)
+	send(t, m, http.MethodPost, resourcesPath, `{"key": "document", "name": "Document",
+		"actions": {"read": {"name": "Read"}}}`, http.StatusOK)
+	wantFields(t, send(t, m, http.MethodGet, resourcesPath+"/document", "", http.StatusOK),
+		`{"action_groups": {}}`)
 }

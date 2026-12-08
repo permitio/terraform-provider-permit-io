@@ -498,6 +498,21 @@ command.
 - Safety: NEEDS-REVIEW.
 - Scanner: NEEDS-REVIEW where they look reversed; INFO where the scanner can't tell.
 
+### B15. Role `permissions` lists action groups
+
+[Guide: B15](https://registry.terraform.io/providers/permitio/permit-io/latest/docs/guides/version-1-upgrade#b15-role-permissions-lists-action-groups)
+
+- Detect: nothing certain in the configuration. The plan shows an in-place update of a
+  `permitio_role` with a `resource` that removes a key from `permitio_role.permissions`:
+  an action group granted to the role outside Terraform, which the Permit API now lists.
+  The change is in the API, so 0.0.x plans it too. A group key that the configuration
+  lists, bare on a resource role or as `resource_key:group_key` on a top-level role, is
+  valid.
+- Edit: add the group's key to `permissions` to keep the grant, or confirm with the user
+  that the role loses it on apply.
+- Safety: NEEDS-REVIEW.
+- Scanner: not reported.
+
 ## D: Deprecations
 
 ### D. Deprecations

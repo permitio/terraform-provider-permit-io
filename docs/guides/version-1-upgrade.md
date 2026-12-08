@@ -81,6 +81,7 @@ Each entry has an ID, such as `S4`, that stays the same across versions of this 
 | [B12](#b12-removing-a-resources-attributes-clears-them) | Removing a resource's `attributes` clears them | In-place update |
 | [B13](#b13-proxy-mapping-rules-match-the-configuration-after-every-apply) | Proxy mapping rules match the configuration after every apply | In-place update |
 | [B14](#b14-role-derivation-role-and-to_role) | Role derivation `role` and `to_role` | Replacement, if you swap them |
+| [B15](#b15-role-permissions-lists-action-groups) | Role `permissions` lists action groups | None, or in-place update |
 | [D](#d-deprecations) | Deprecations | None in 1.0 |
 | [K1](#k1-object-and-object_array-attribute-types) to [K6](#k6-name-other-objects-by-key) | Known issues | |
 | [KP1](#kp1-role-permissions-and-extends) to [KP3](#kp3-the-provider-name-permitio-and-the-registry-name-permit-io) | Kept on purpose | |
@@ -926,6 +927,27 @@ resource "permitio_role_derivation" "folder_file_admin" {
 ```
 
 **Plan impact:** Replacement of the derivation, when you swap them. Every argument of a role derivation forces a replacement.
+
+### B15. Role `permissions` lists action groups
+
+**What changed.** The Permit API now lists the action groups a resource role grants in the role's `permissions`, by the group's key, after its actions. It already listed them on top-level roles, as `resource_key:group_key`. So `permissions` on `permitio_role` can hold action group keys: `editors` on a resource role, `document:editors` on a top-level role. A resource role that lists a group key no longer fails the apply with `inconsistent result after apply`. The change is in the API, not in the provider, so 0.0.x plans the same.
+
+A role that sets `permissions` owns the full set: an apply removes every permission the role has in Permit that the list doesn't have. Terraform now sees the action groups granted to a resource role outside Terraform, in the Permit UI or through the API, so the plan removes them too.
+
+**Who is affected.** Resource roles that set `permissions` while Permit holds an action group grant that the list doesn't have, and configurations that list an action group key.
+
+**What to do.** Add the key of every action group grant you want to keep to the role's `permissions`, or leave `permissions` out to keep what the role has in Permit ([KP1](#kp1-role-permissions-and-extends)). The provider doesn't manage action groups: create them in Permit before a role lists them.
+
+```terraform
+resource "permitio_role" "reviewer" {
+  key         = "reviewer"
+  name        = "Reviewer"
+  resource    = "document"
+  permissions = ["read", "editors"]
+}
+```
+
+**Plan impact:** In-place update that removes the action group grant, for each resource role whose `permissions` leaves out a group it has in Permit. None otherwise.
 
 ## D: Deprecations
 

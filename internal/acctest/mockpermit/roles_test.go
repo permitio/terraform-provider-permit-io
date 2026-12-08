@@ -113,3 +113,34 @@ func TestResourceRoleState(t *testing.T) {
 	wantStoredKeys(t, m, "resource_roles/folder:editor", "resources/document", "resources/folder")
 	send(t, m, http.MethodGet, documentRoles+"/editor", "", http.StatusNotFound)
 }
+
+// TestRolesListActionGroups checks that a resource role lists the action groups it
+// grants after its actions, however it was given them, and that a top-level role
+// lists a group it grants as resource:group, as stored.
+func TestRolesListActionGroups(t *testing.T) {
+	m := New(t, Resources, Roles, ResourceRoles)
+	documentRoles := resourcesPath + "/document/roles"
+	send(t, m, http.MethodPost, resourcesPath, `{"key": "document", "name": "Document",
+		"actions": {"read": {"name": "Read"}, "write": {"name": "Write"}}}`, http.StatusOK)
+	m.AddActionGroup("document", "editors", "read", "write")
+	m.AddActionGroup("document", "readers", "read")
+
+	created := send(t, m, http.MethodPost, documentRoles,
+		`{"key": "editor", "name": "Editor", "permissions": ["editors", "read"]}`,
+		http.StatusOK)
+
+	wantFields(t, created, `{"permissions": ["read", "editors"]}`)
+	wantFields(t, send(t, m, http.MethodGet, documentRoles+"/editor", "", http.StatusOK),
+		`{"permissions": ["read", "editors"]}`)
+	wantFields(t, send(t, m, http.MethodPost, documentRoles+"/editor/permissions",
+		`{"permissions": ["readers", "write"]}`, http.StatusOK),
+		`{"permissions": ["read", "write", "editors", "readers"]}`)
+	wantFields(t, send(t, m, http.MethodDelete, documentRoles+"/editor/permissions",
+		`{"permissions": ["editors"]}`, http.StatusOK),
+		`{"permissions": ["read", "write", "readers"]}`)
+
+	send(t, m, http.MethodPost, rolesPath, `{"key": "manager", "name": "Manager",
+		"permissions": ["document:editors", "document:read"]}`, http.StatusOK)
+	wantFields(t, send(t, m, http.MethodGet, rolesPath+"/manager", "", http.StatusOK),
+		`{"permissions": ["document:editors", "document:read"]}`)
+}

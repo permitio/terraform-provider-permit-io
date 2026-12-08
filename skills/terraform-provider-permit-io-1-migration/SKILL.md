@@ -190,7 +190,7 @@ terraform plan -input=false -no-color -detailed-exitcode -out=<scratch dir>/perm
    | The plan shows | Documented by | What to do |
    |----------------|---------------|------------|
    | `must be replaced` (`-/+`) | S1, S2, S3, S15, B14, K6 | Stop. Name each replacement, the attribute with `# forces replacement` and what Permit deletes with it. Continue only with the user's approval of that replacement. |
-   | `will be updated in-place` (`~`) | S3, S9, B9, B10, B12, B13, ST3, K6 | Show each change. Removed descriptions, attributes and mapping rules are deleted in Permit on apply. |
+   | `will be updated in-place` (`~`) | S3, S9, B9, B10, B12, B13, B15, ST3, K6 | Show each change. Removed descriptions, attributes, mapping rules and role permissions, including action groups granted outside Terraform, are deleted in Permit on apply. |
    | `will be created` (`+`) | B1, B7, S15 | B1, B7: objects deleted outside Terraform. Ask whether each was deleted on purpose. S15: a group resource instance role assignment whose `role` or `resource` was an ID still exists in Permit. Recommend importing it by its keys (ST1) instead of creating it, run only with the user's approval. |
    | `will be destroyed` (`-`) | none | Stop: no 1.0 change destroys an object. Something else changed. |
 
