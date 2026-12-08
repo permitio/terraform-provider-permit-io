@@ -273,6 +273,17 @@ the state or ask Permit. So it misses:
   directory, or into a directory it skips, and a directory it can't read. Each is a
   warning, and the scan exits 2. A symlinked directory that points elsewhere inside
   the scanned directory is scanned where it points.
+- **CI versions it can't see:** it reads the Terraform and OpenTofu versions that GitHub
+  Actions workflows, composite actions (`action.yml`), `.gitlab-ci.yml`, `atlantis.yaml`
+  and Dockerfiles set in a setting whose name says so (`terraform_version`,
+  `TF_VERSION`, a matrix's `terraform`, an `ARG` or `ENV`) or in a `hashicorp/terraform`
+  or `opentofu/opentofu` image tag. It follows `${{ env.X }}`, `${{ matrix.X }}`,
+  `${{ inputs.X }}` (to the input's default) and `$X` to a value set in the same file,
+  and reports a reference it can't follow, such as `${{ vars.X }}` or a secret, as C1 or
+  C2 NEEDS-REVIEW: ask the user which version it is. It misses a version that a script
+  installs (`tfenv install 1.3.9`, a download URL), one set under another name or in
+  another file, one a caller passes to a reusable workflow or action, YAML anchors and
+  flow collections split over several lines, and other CI systems.
 - **Settings outside the repository:** Terraform Cloud or Enterprise workspace versions,
   environment variables set in CI or shells (`PERMITIO_API_KEY`, `PERMITIO_API_URL`,
   `PERMITIO_TIMEOUT`, `PERMITIO_DEBUG`, `PERMIT_API_KEY`), and scripts that call

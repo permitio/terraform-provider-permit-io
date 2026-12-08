@@ -1,0 +1,29 @@
+# Supported versions, set through inputs, env, a matrix and an image tag: nothing
+# to report.
+name: ci
+on:
+  workflow_call:
+    inputs:
+      terraform_version:
+        type: string
+        default: 1.17.2
+env:
+  TF_VERSION: 1.5.7
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    container: hashicorp/terraform:${{ matrix.terraform }}
+    strategy:
+      matrix:
+        terraform: ['1.5.7', '1.17.2']
+        tofu:
+          - 1.11.0
+          - '1.13'
+    steps:
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ inputs.terraform_version }}
+      - uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: ${{ matrix.tofu }}
+      - run: terraform plan

@@ -137,12 +137,23 @@ CONSTRAINT_RE = re.compile(
     r"^\s*(=|!=|>=|<=|>|<|~>)?\s*v?(\d+(?:\.\d+){0,2})(?:-[0-9A-Za-z.-]+)?\s*$"
 )
 PIN_RE = re.compile(r"^[v~^=]*(\d+(?:\.\d+){0,2})$")
-CI_PIN_RES = (
-    (re.compile(r"\bterraform_version\s*:\s*['\"]?([^\s'\"#]+)"), "C1"),
-    (re.compile(r"\btofu_version\s*:\s*['\"]?([^\s'\"#]+)"), "C2"),
-    (re.compile(r"\bhashicorp/terraform:([^\s'\"#]+)"), "C1"),
-    (re.compile(r"\bopentofu/opentofu:([^\s'\"#]+)"), "C2"),
+# CI settings whose name says they hold a Terraform (C1) or OpenTofu (C2) version,
+# such as terraform_version, TF_VERSION or a matrix's terraform.
+CI_PIN_NAMES = (
+    (re.compile(r"(?:tfenv_)?(?:terraform|tf)(?:_version)?"), "C1"),
+    (re.compile(r"(?:tofuenv_)?(?:open)?tofu(?:_version)?"), "C2"),
 )
+CI_IMAGE_RES = (
+    (re.compile(r"\bhashicorp/terraform:(\$\{\{[^}]*\}\}|[^\s'\"#@]+)"), "C1"),
+    (re.compile(r"\bopentofu/opentofu:(\$\{\{[^}]*\}\}|[^\s'\"#@]+)"), "C2"),
+)
+# A reference to a variable the same file sets: ${{ env.X }}, ${{ matrix.x }} or
+# ${{ inputs.x }} in GitHub Actions, $X or ${X} in GitLab CI and Dockerfiles.
+GITHUB_REFERENCE_RE = re.compile(r"^\$\{\{\s*(env|matrix|inputs)\.([\w-]+)\s*\}\}$")
+SHELL_REFERENCE_RE = re.compile(r"^\$(?:\{(\w+)\}|(\w+))$")
+YAML_KEY_RE = re.compile(r"""^("[^"]*"|'[^']*'|[^\s"'#{\[][^:#]*?)\s*:(?:\s+(.*))?$""")
+YAML_BLOCK_SCALAR_RE = re.compile(r"^[|>][-+0-9]*$")
+DOCKER_SETTING_RE = re.compile(r"^\s*(ARG|ENV)\s+(.+)$", re.I)
 
 
 class ParseError(Exception):
@@ -582,6 +593,206 @@ def floor_version(name: str) -> tuple[int, int, int]:
 
 
 # ---------------------------------------------------------------------------
+# CI files: YAML and Dockerfiles, read for the Terraform and OpenTofu versions they
+# set.
+
+
+def yaml_scalars(text: str) -> list[tuple[int, tuple[str, ...], str, str]]:
+    """Reads a YAML file's scalar values, each with its key and the keys above it.
+
+    It reads what CI files use: block mappings and sequences, one-line flow
+    sequences and mappings, quoted and plain scalars, and comments. A block scalar,
+    such as a run: | script, is skipped. Anchors, aliases, multi-line flow
+    collections and multi-line plain or quoted scalars are not read.
+
+    Args:
+        text: The file's content.
+
+    Returns:
+        (line, parent keys, key, value) for each scalar. An item of a block
+        sequence has the sequence's key, and each item of a flow sequence is a
+        value of its own.
+    """
+    scalars = []
+    stack: list[tuple[int, str]] = []
+    block_indent = None
+    for number, raw in enumerate(text.splitlines(), start=1):
+        content = _strip_yaml_comment(raw).rstrip()
+        indent = len(content) - len(content.lstrip(" "))
+        body = content.strip()
+        if not body or (block_indent is not None and indent > block_indent):
+            continue
+        block_indent = None
+        if body == "-" or body.startswith("- "):
+            while stack and stack[-1][0] > indent:
+                stack.pop()
+            item = body[1:].lstrip()
+            indent += len(body) - len(item)
+            body = item
+            pairs = _yaml_flow_mapping(body)
+            if pairs is not None:
+                parents = tuple(key for _, key in stack)
+                scalars.extend((number, parents, key, value) for key, value in pairs)
+                continue
+            if YAML_KEY_RE.match(body) is None:
+                if body and stack:
+                    parents = tuple(key for _, key in stack[:-1])
+                    values = _yaml_values(body)
+                    scalars.extend((number, parents, stack[-1][1], value) for value in values)
+                continue
+        else:
+            while stack and stack[-1][0] >= indent:
+                stack.pop()
+        match = YAML_KEY_RE.match(body)
+        if match is None:
+            continue
+        key, value = _unquote(match.group(1)), match.group(2) or ""
+        parents = tuple(key for _, key in stack)
+        pairs = _yaml_flow_mapping(value)
+        if not value:
+            stack.append((indent, key))
+        elif YAML_BLOCK_SCALAR_RE.match(value):
+            block_indent = indent
+        elif pairs is not None:
+            scalars.extend((number, parents + (key,), name, item) for name, item in pairs)
+        else:
+            scalars.extend((number, parents, key, item) for item in _yaml_values(value))
+    return scalars
+
+
+def _strip_yaml_comment(line: str) -> str:
+    quote = None
+    for index, char in enumerate(line):
+        if quote:
+            if char == quote:
+                quote = None
+        elif char in "'\"" and (index == 0 or line[index - 1] in " \t[{,"):
+            quote = char
+        elif char == "#" and (index == 0 or line[index - 1] in " \t"):
+            return line[:index]
+    return line
+
+
+def _yaml_values(value: str) -> list[str]:
+    if value.startswith("[") and value.endswith("]"):
+        return [_unquote(item.strip()) for item in value[1:-1].split(",") if item.strip()]
+    return [_unquote(value)]
+
+
+def _yaml_flow_mapping(value: str) -> list[tuple[str, str]] | None:
+    if not (value.startswith("{") and value.endswith("}")):
+        return None
+    pairs = []
+    for part in value[1:-1].split(","):
+        key, separator, item = part.partition(":")
+        if separator and key.strip():
+            pairs.append((_unquote(key.strip()), _unquote(item.strip())))
+    return pairs
+
+
+def _unquote(text: str) -> str:
+    if len(text) >= 2 and text[0] == text[-1] and text[0] in "'\"":
+        return text[1:-1]
+    return text
+
+
+def _ci_settings(
+    scalars: list[tuple[int, tuple[str, ...], str, str]],
+) -> list[tuple[int, str | None, str, str]]:
+    """Names each YAML scalar for pin checks: (line, context, name, value).
+
+    The context is where a reference can find it: env for env and variables, matrix
+    for a strategy matrix and its include items, inputs for an input's default, and
+    None for any other setting. A matrix's exclude items are left out: they run no
+    version.
+    """
+    settings = []
+    for line, parents, key, value in scalars:
+        if "exclude" in parents:
+            continue
+        if parents[-1:] in (("env",), ("variables",)):
+            settings.append((line, "env", key, value))
+        elif parents[-1:] == ("matrix",) or parents[-2:] == ("matrix", "include"):
+            settings.append((line, "matrix", key, value))
+        elif key == "default" and parents[-2:-1] == ("inputs",):
+            settings.append((line, "inputs", parents[-1], value))
+        elif key == "value" and parents[-2:-1] == ("variables",):
+            settings.append((line, "env", parents[-1], value))
+        else:
+            settings.append((line, None, key, value))
+    return settings
+
+
+def _dockerfile_settings(text: str) -> list[tuple[int, str | None, str, str]]:
+    """Reads a Dockerfile's ARG and ENV values as (line, "env", name, value)."""
+    settings = []
+    for number, raw in enumerate(text.splitlines(), start=1):
+        match = DOCKER_SETTING_RE.match(raw)
+        if match is None:
+            continue
+        words = match.group(2).split()
+        if match.group(1).upper() == "ENV" and len(words) >= 2 and "=" not in words[0]:
+            settings.append((number, "env", words[0], _unquote(" ".join(words[1:]))))
+            continue
+        for word in words:
+            name, separator, value = word.partition("=")
+            if separator:
+                settings.append((number, "env", name, _unquote(value)))
+    return settings
+
+
+def _floor_of(entry: str) -> tuple[str, str]:
+    """The floor and the CLI name for C1 (Terraform) or C2 (OpenTofu)."""
+    return (OPENTOFU_FLOOR, "OpenTofu") if entry == "C2" else (TERRAFORM_FLOOR, "Terraform")
+
+
+def _pin_entry(name: str) -> str | None:
+    normalized = name.lower().replace("-", "_")
+    for pattern, entry in CI_PIN_NAMES:
+        if pattern.fullmatch(normalized):
+            return entry
+    return None
+
+
+def resolve(
+    value: str,
+    line: int,
+    variables: dict[tuple[str, str], list[tuple[int, str]]],
+    seen: frozenset = frozenset(),
+) -> tuple[list[tuple[int, str]], list[tuple[int, str]]]:
+    """Follows a CI value through the variables its file sets.
+
+    Args:
+        value: A literal, or a reference such as ${{ matrix.terraform }} or $TF_VERSION.
+        line: The value's line.
+        variables: The file's settings, by (context, name), as (line, value) lists.
+        seen: The references already followed, so that a cycle ends.
+
+    Returns:
+        The literals the value can take, as (line, literal) at the line that sets
+        each, and the references it can't follow, as (line, reference).
+    """
+    if "$" not in value:
+        return [(line, value)], []
+    github = GITHUB_REFERENCE_RE.match(value)
+    shell = SHELL_REFERENCE_RE.match(value)
+    if github:
+        reference = (github.group(1), github.group(2))
+    elif shell:
+        reference = ("env", shell.group(1) or shell.group(2))
+    else:
+        return [], [(line, value)]
+    if reference in seen or reference not in variables:
+        return [], [(line, value)]
+    literals, unresolved = [], []
+    for found_line, found in variables[reference]:
+        more, missing = resolve(found, found_line, variables, seen | {reference})
+        literals += more
+        unresolved += missing
+    return literals, unresolved
+
+
+# ---------------------------------------------------------------------------
 # The scan.
 
 
@@ -742,17 +953,61 @@ class Scan:
                     self._check_pin(relative, number, entry, version)
 
     def _scan_ci_file(self, path: Path, relative: str) -> None:
+        """Checks every Terraform and OpenTofu version a CI file sets.
+
+        A version is set by a setting whose name says so, such as terraform_version
+        or TF_VERSION, or by the tag of a hashicorp/terraform or opentofu/opentofu
+        image. Each is followed through the variables the same file sets, and
+        checked at the line that sets the literal. A reference it can't follow is
+        reported where it is used.
+        """
         text = self._read(path, relative)
-        for number, raw in enumerate((text or "").splitlines(), start=1):
-            for pattern, entry in CI_PIN_RES:
-                for match in pattern.finditer(raw):
-                    self._check_pin(relative, number, entry, match.group(1))
+        if text is None:
+            return
+        lines = text.splitlines()
+        if path.name.startswith("Dockerfile"):
+            settings = _dockerfile_settings(text)
+            code = [
+                (n, line) for n, line in enumerate(lines, 1) if not line.lstrip().startswith("#")
+            ]
+        else:
+            settings = _ci_settings(yaml_scalars(text))
+            code = [(n, _strip_yaml_comment(line)) for n, line in enumerate(lines, 1)]
+        variables: dict[tuple[str, str], list[tuple[int, str]]] = {}
+        pins = []
+        for line, context, name, value in settings:
+            if context is not None:
+                variables.setdefault((context, name), []).append((line, value))
+            entry = _pin_entry(name)
+            if entry is not None:
+                pins.append((line, entry, value))
+        for number, source in code:
+            for pattern, entry in CI_IMAGE_RES:
+                pins.extend((number, entry, m.group(1)) for m in pattern.finditer(source))
+        literals, unresolved = set(), set()
+        for line, entry, value in pins:
+            found, missing = resolve(value, line, variables)
+            literals.update((at, entry, literal) for at, literal in found)
+            unresolved.update((at, entry, reference) for at, reference in missing)
+        for line, entry, literal in sorted(literals):
+            self._check_pin(relative, line, entry, literal)
+        for line, entry, reference in sorted(unresolved):
+            self._report_unresolved(relative, line, entry, reference)
+
+    def _report_unresolved(self, relative: str, line: int, entry: str, reference: str) -> None:
+        floor, cli = _floor_of(entry)
+        self.report(
+            relative,
+            line,
+            entry,
+            REVIEW,
+            f"sets the {cli} version from {reference}, which the scan can't follow: check "
+            f"that it is {floor} or later where this runs",
+        )
 
     def _check_pin(self, relative: str, line: int, entry: str, version: str) -> None:
         pinned = parse_pin(version)
-        floor, cli = (
-            (OPENTOFU_FLOOR, "OpenTofu") if entry == "C2" else (TERRAFORM_FLOOR, "Terraform")
-        )
+        floor, cli = _floor_of(entry)
         if pinned is not None and pinned < floor_version(floor):
             self.report(
                 relative,
@@ -1466,7 +1721,8 @@ def _is_ci_file(relative: str) -> bool:
     in_workflows = parts[-3:-1] == [".github", "workflows"]
     return (
         (in_workflows and name.endswith((".yml", ".yaml")))
-        or name == ".gitlab-ci.yml"
+        or name in (".gitlab-ci.yml", "action.yml", "action.yaml")
+        or name in ("atlantis.yaml", "atlantis.yml")
         or name.startswith("Dockerfile")
     )
 

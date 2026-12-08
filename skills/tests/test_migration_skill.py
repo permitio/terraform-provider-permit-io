@@ -459,6 +459,17 @@ class ScannerCommandTest(unittest.TestCase):
         self.assertIn(("shared/main.tf", "NEEDS-REVIEW"), s4)
         self.assertFalse([path for path, _ in s4 if path.startswith("modules/")])
 
+    def test_a_reference_cycle_in_ci_ends_as_a_version_to_check(self) -> None:
+        root = materialize("v1", self.dir)
+        (root / "Dockerfile").write_text(
+            "ARG FIRST=$SECOND\nARG SECOND=$FIRST\nFROM hashicorp/terraform:$FIRST\n",
+            encoding="utf-8",
+        )
+        code, document = scan_json(root)
+        self.assertEqual(code, 0, document["warnings"])
+        c1 = [(f["path"], f["safety"]) for f in document["findings"] if f["id"] == "C1"]
+        self.assertEqual(c1, [("Dockerfile", "NEEDS-REVIEW")])
+
     def test_a_parse_warning_never_prints_a_literal(self) -> None:
         values = {
             "a quoted string": '"permit_key_SECRET1"',
