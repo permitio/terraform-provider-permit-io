@@ -31,7 +31,7 @@ resource "permitio_proxy_config" "billing" {
       action      = "read"
     },
     {
-      url         = "^https://billing\\.example\\.com/v1/items/[0-9]{4}$"
+      url         = "^https://billing\\.example\\.com/v1/items/[0-9]{4}$" # expect: K5 NEEDS-REVIEW
       url_type    = "regex"
       http_method = "get"
       resource    = "invoice"

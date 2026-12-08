@@ -990,12 +990,22 @@ The provider can't detach a user set or resource set from its parent in place, b
 
 ### K5. A URL placeholder in a mapping rule adds a resource attribute
 
-A mapping rule `url` with a placeholder, such as `{invoice_id}` in `https://billing.example.com/v1/invoices/{invoice_id}`, makes Permit add an attribute of that name to the rule's resource. A `permitio_resource` that manages that resource then plans to remove the attribute ([B12](#b12-removing-a-resources-attributes-clears-them)). Declare the attribute in the resource's `attributes` with the type Permit gives it, or match the URL with a regular expression instead:
+When a proxy config is created, a mapping rule `url` with a placeholder, such as `{invoice_id}` in `https://billing.example.com/v1/invoices/{invoice_id}`, makes Permit add a string attribute of that name to the rule's resource, if the resource lacks it. Any text in braces counts, `{3}` in a regular expression included. A `permitio_resource` that manages that resource then plans to remove the attribute ([B12](#b12-removing-a-resources-attributes-clears-them)). Declare the attribute in the resource's `attributes` with the type Permit gives it, or match the URL with a regular expression that has no braces instead.
+
+Creating the proxy config also adds each rule's action to its resource when the resource lacks it: the rule's `action`, or its `http_method` when it has no `action`. When no resource has the rule's `resource` as its key, Permit creates one, with that action and the placeholder attributes. An update of the proxy config does none of this. Declare the actions and attributes in the `permitio_resource`, and set each rule's `resource` to the `permitio_resource`'s `key`, so that Terraform creates the resource first: a `permitio_resource` created after the proxy config fails, because its key is taken.
 
 ```terraform
 variable "billing_api_token" {
   type      = string
   sensitive = true
+}
+
+resource "permitio_resource" "invoice" {
+  key  = "invoice"
+  name = "Invoice"
+  actions = {
+    read = { name = "Read" }
+  }
 }
 
 resource "permitio_proxy_config" "billing" {
@@ -1010,7 +1020,7 @@ resource "permitio_proxy_config" "billing" {
       url         = "^https://billing\\.example\\.com/v1/invoices/[0-9]+$"
       url_type    = "regex"
       http_method = "get"
-      resource    = "invoice"
+      resource    = permitio_resource.invoice.key
       action      = "read"
     },
   ]

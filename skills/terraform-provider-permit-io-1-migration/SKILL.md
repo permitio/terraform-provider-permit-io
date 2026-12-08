@@ -158,8 +158,9 @@ The usual recommendations:
   sensitive variable or `PERMITIO_API_KEY`, and tell the user it has been in the file.
 - **B14** (role derivations that look reversed): swapping `role` and `to_role` replaces the
   derivation and changes who gets which role. Confirm the intent for each one.
-- **K5** (a url placeholder): declare the attribute on the resource, or use
-  `url_type = "regex"`.
+- **K5** (a url placeholder, or braces in a regular expression): declare the attribute on
+  the resource, or match the url with a regular expression without braces
+  (`url_type = "regex"`).
 - **K6** (an object named by ID where 1.0 doesn't check): use its key. The change plans a
   replacement where the argument forces one: a role's `resource`, a resource instance's
   `tenant`, and the user, group, instance and tenant of every kind of role assignment. A

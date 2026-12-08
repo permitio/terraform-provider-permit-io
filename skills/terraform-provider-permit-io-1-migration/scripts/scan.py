@@ -131,7 +131,10 @@ UNSUPPORTED_TYPES = ("object", "object_array")
 PLACEHOLDER_RE = re.compile(r"your|<|>|xxx|change.?me|replace|placeholder|example|^$", re.I)
 UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I)
 ID_REFERENCE_RE = re.compile(r"(?<![\w.])(?:data\.)?permitio_\w+\.[\w-]+(?:\[[^\]]*\])*\.id\b")
-URL_PLACEHOLDER_RE = re.compile(r"(?<![$%])\{([^\W\d]\w*)\}")
+# Text in braces in a mapping rule url, which Permit adds to the rule's resource as an
+# attribute when it creates the proxy config (K5), in a regular expression too. Only
+# text that is a valid attribute key; ${ and %{ start HCL templates.
+URL_PLACEHOLDER_RE = re.compile(r"(?<![$%])\{([\w-]+)\}", re.ASCII)
 PROXY_REFERENCE_RE = re.compile(r"(?<![\w.])permitio_proxy_config\.[\w-]+((?:\[[^\]]*\])*)(\.\w+)?")
 CONSTRAINT_RE = re.compile(
     r"^\s*(=|!=|>=|<=|>|<|~>)?\s*v?(\d+(?:\.\d+){0,2})(?:-[0-9A-Za-z.-]+)?\s*$"
@@ -1472,9 +1475,7 @@ class Scan:
                     )
                 else:
                     seen[pair] = position
-            url_type = rule.item("url_type")
-            if url_type is None or url_type.kind != "string" or url_type.text != "regex":
-                self._check_url_placeholders(path, line, url, rule.item("resource"), index)
+            self._check_url_placeholders(path, line, url, rule.item("resource"), index)
 
     def _check_url_placeholders(
         self, path: str, line: int, url: Value, resource: Value | None, index: dict
@@ -1512,7 +1513,7 @@ class Scan:
                     REVIEW,
                     f"{added}, which permitio_resource.{target[1].labels[1]} ({target[0]}:"
                     f"{target[1].line}) doesn't declare, so its plans remove it: declare it, "
-                    'or match the url with url_type = "regex"',
+                    "or match the url with a regular expression without braces",
                 )
 
     def _resource_block(self, value: Value | None, index: dict) -> tuple[str, Block] | None:

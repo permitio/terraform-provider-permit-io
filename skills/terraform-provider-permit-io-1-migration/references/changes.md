@@ -593,13 +593,18 @@ command.
 
 [Guide: K5](https://registry.terraform.io/providers/permitio/permit-io/latest/docs/guides/version-1-upgrade#k5-a-url-placeholder-in-a-mapping-rule-adds-a-resource-attribute)
 
-- Detect: a mapping rule `url` with a placeholder such as `{invoice_id}`, without
-  `url_type = "regex"`. Permit adds an attribute of that name to the rule's `resource`.
-  When a `permitio_resource` in the same module manages that resource, by reference or
-  key, and doesn't declare the attribute, its plans remove it
+- Detect: a mapping rule `url` with a placeholder such as `{invoice_id}`, or text in
+  braces in a regular expression, such as `{3}`. When Permit creates the proxy config,
+  it adds a string attribute of that name to the rule's `resource`, and the rule's
+  action (its `http_method` when it has no `action`), when the resource lacks them; it
+  creates the resource when no resource has that key. An update of the proxy config
+  adds nothing. When a `permitio_resource` in the same module manages that resource, by
+  reference or key, its plans remove the attribute or action it doesn't declare
   ([B12](#b12-removing-a-resources-attributes-clears-them)).
 - Edit: declare the attribute in the resource's `attributes` with the type Permit gives
-  it, or rewrite the url as a regular expression with `url_type = "regex"`.
+  it, and the action in its `actions`, or rewrite the url as a regular expression
+  without braces, with `url_type = "regex"`. Set the rule's `resource` to the
+  `permitio_resource`'s `key` attribute, so that Terraform creates the resource first.
 - Safety: NEEDS-REVIEW.
 - Scanner: NEEDS-REVIEW when a managed resource doesn't declare the attribute; INFO when
   the scanner can't find the resource in the module.
