@@ -60,7 +60,9 @@ Work in the root module directory, the one where the user runs `terraform plan`.
    (their Terraform version is a workspace setting), containers, other people's machines.
    The scan in step 2 reports the pins it can see as C1 and C2. Treat each pin like the
    local CLI: below the floor, stop until the user raises it or approves raising it; newer
-   than the tested versions, tell the user it is not tested.
+   than the tested versions, tell the user it is not tested. A C1 or C2 finding can also be
+   a version the scan can't follow, such as `${{ vars.TF_VERSION }}`: ask the user which
+   version it is.
 
 2. **Operating system.** On a Mac, run `sw_vers -productVersion`. Below 12, STOP
    ([C3](references/changes.md#c3-macos-12-or-later-and-the-published-platforms)): 1.0
@@ -88,17 +90,20 @@ Work in the root module directory, the one where the user runs `terraform plan`.
 python3 <this skill's directory>/scripts/scan.py <configuration root> --json > <scratch dir>/permit-scan.json
 ```
 
-It reads, under the directory, every `.tf` file (skipping `.terraform` and `.git`), the lock
-file, `.terraform-version`, `.opentofu-version`, `.tool-versions`, GitHub Actions workflows,
-`.gitlab-ci.yml` and Dockerfiles. It never writes a file. Without `--json` it prints one line
-per finding. When the configuration is in a subdirectory of its repository, scan the
-repository root too, for the Terraform and OpenTofu pins in its CI files.
+It reads, under the directory, every `.tf` file (skipping `.git`, `.terraform`,
+`.terragrunt-cache` and `node_modules`), the lock file, `.terraform-version`,
+`.opentofu-version`, `.tool-versions`, GitHub Actions workflows and composite actions
+(`action.yml`), `.gitlab-ci.yml`, `atlantis.yaml` and Dockerfiles. It never writes a file.
+Without `--json` it prints one line per finding. When the configuration is in a
+subdirectory of its repository, scan the repository root too, for the Terraform and
+OpenTofu pins in its CI files.
 
 - Exit status 0: the scan completed, whatever it found.
 - Exit status 2: it could not scan, or not completely: a bad path, no `.tf` file that uses
-  the provider, a file it could not read or parse, or a block with a shape its checks
-  don't expect. `warnings` names each file or block; review those by hand. Never treat
-  exit status 2 as a clean result.
+  the provider, a file or directory it could not read, a file it could not parse, a
+  symlink it doesn't follow, a `.tf.json` file that names the provider, or a block with a
+  shape its checks don't expect. `warnings` names each path or block; review those by
+  hand. Never treat exit status 2 as a clean result.
 - Any other exit status, or a traceback, is a scanner bug: review the configuration by
   hand with `references/changes.md`, and say so in the report.
 

@@ -46,28 +46,37 @@ command.
 
 - Detect: `terraform version` wherever the configuration runs (SKILL.md, step 1); a
   `required_version` that allows versions below 1.5.7; Terraform pins in
-  `.terraform-version`, `.tool-versions`, CI workflows (`terraform_version:`) and
-  `hashicorp/terraform:` images. A Terraform Cloud or Enterprise workspace sets its
-  version in the workspace settings, which only the user can check.
+  `.terraform-version`, `.tool-versions`, and CI files: GitHub Actions workflows and
+  composite actions (`action.yml`), `.gitlab-ci.yml`, `atlantis.yaml` and Dockerfiles.
+  In those, a setting whose name says it holds the version, such as `terraform_version`,
+  `TF_VERSION` or a matrix's `terraform`, as a step input, an `env` value, a matrix
+  value, an input's default or a Dockerfile `ARG` or `ENV`, and `hashicorp/terraform:`
+  image tags, each followed through the variables the same file sets. A Terraform Cloud
+  or Enterprise workspace sets its version in the workspace settings, which only the
+  user can check.
 - Edit: upgrade Terraform where it runs and raise the pins. Optionally set
   `required_version = ">= 1.5.7"`.
 - Safety: NEEDS-REVIEW. It changes which Terraform versions can run the configuration.
   Where Terraform is below 1.5.7, stop (SKILL.md, step 1). Where it is newer than 1.17,
   tell the user that 1.0 is not tested on it, and continue.
-- Scanner: NEEDS-REVIEW for each pin and `required_version` below 1.5.7.
+- Scanner: NEEDS-REVIEW for each pin and `required_version` below 1.5.7, and for a CI
+  version set by a reference it can't follow, such as `${{ vars.TF_VERSION }}` or a
+  secret: ask the user which version it is.
 
 ### C2. OpenTofu 1.11 through 1.13
 
 [Guide: C2](https://registry.terraform.io/providers/permitio/permit-io/latest/docs/guides/version-1-upgrade#c2-opentofu-111-through-113)
 
 - Detect: `tofu version` wherever the configuration runs; OpenTofu pins in
-  `.opentofu-version`, `.tool-versions` (`opentofu`), CI workflows (`tofu_version:`) and
-  `opentofu/opentofu:` images.
+  `.opentofu-version`, `.tool-versions` (`opentofu`), and the CI files and settings that
+  [C1](#c1-terraform-157-through-117) lists, named for OpenTofu (`tofu_version`, a
+  matrix's `tofu`), and `opentofu/opentofu:` image tags.
 - Edit: upgrade OpenTofu where it runs and raise the pins. The source stays
   `permitio/permit-io`.
 - Safety: NEEDS-REVIEW. Where OpenTofu is below 1.11, stop. Where it is newer than 1.13,
   tell the user that 1.0 is not tested on it, and continue.
-- Scanner: NEEDS-REVIEW for each pin below 1.11.
+- Scanner: NEEDS-REVIEW for each pin below 1.11, and for a CI version set by a reference
+  it can't follow.
 
 ### C3. macOS 12 or later, and the published platforms
 
