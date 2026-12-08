@@ -25,6 +25,7 @@ var (
 	_ resource.ResourceWithConfigure   = &UserSetResource{}
 	_ resource.Resource                = &ResourceSetResource{}
 	_ resource.ResourceWithConfigure   = &ResourceSetResource{}
+	_ resource.ResourceWithModifyPlan  = &UserSetResource{}
 	_ resource.ResourceWithModifyPlan  = &ResourceSetResource{}
 	_ resource.ResourceWithImportState = &UserSetResource{}
 	_ resource.ResourceWithImportState = &ResourceSetResource{}
@@ -97,12 +98,26 @@ func (c *ResourceSetResource) Schema(_ context.Context, _ resource.SchemaRequest
 	}
 }
 
-// ModifyPlan replaces a resource set when its resource changes, as the API cannot
-// move a set to another resource. The configuration may name the resource by ID
-// or by key, so a change between the ID and the key of the set's own resource
-// updates the set in place: a replacement would also delete the rules on the set.
+// ModifyPlan replaces a resource set when its resource changes, and then fails a
+// plan that removes the parent of a set it updates in place; see
+// refuseParentRemoval.
 func (c *ResourceSetResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest,
 	resp *resource.ModifyPlanResponse,
+) {
+	c.replaceOnResourceChange(ctx, req, resp)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	refuseParentRemoval(ctx, req, resp)
+}
+
+// replaceOnResourceChange replaces a resource set when its resource changes, as
+// the API cannot move a set to another resource. The configuration may name the
+// resource by ID or by key, so a change between the ID and the key of the set's
+// own resource updates the set in place: a replacement would also delete the
+// rules on the set.
+func (c *ResourceSetResource) replaceOnResourceChange(ctx context.Context,
+	req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse,
 ) {
 	if req.State.Raw.IsNull() || req.Plan.Raw.IsNull() {
 		return
@@ -129,6 +144,14 @@ func (c *ResourceSetResource) ModifyPlan(ctx context.Context, req resource.Modif
 	if !same {
 		resp.RequiresReplace = append(resp.RequiresReplace, path.Root("resource"))
 	}
+}
+
+// ModifyPlan fails a plan that removes the parent of a user set it updates in
+// place; see refuseParentRemoval.
+func (c *UserSetResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest,
+	resp *resource.ModifyPlanResponse,
+) {
+	refuseParentRemoval(ctx, req, resp)
 }
 
 func (c *UserSetResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
@@ -206,48 +229,48 @@ func (c *conditionSetResource) baseAttributes() map[string]schema.Attribute {
 		"parent_id": schema.StringAttribute{
 			MarkdownDescription: "The parent condition set id. Allows creating a nested " +
 				"condition set hierarchy. A plan that removes it from a set that has a parent " +
-				"fails: the provider cannot detach a set from its parent in place. To remove " +
-				"it from such a set, run `terraform taint` on the set and apply: Terraform " +
-				"replaces the set, which deletes its condition set rules. `terraform apply " +
-				"-replace` fails with the same error.",
+				"fails unless the plan also replaces the set: the provider cannot detach a " +
+				"set from its parent in place. To remove it from such a set, run `terraform " +
+				"taint` on the set and apply: Terraform replaces the set, which deletes its " +
+				"condition set rules. `terraform apply -replace` fails with the same error.",
 			Optional: true,
-			PlanModifiers: []planmodifier.String{
-				refuseParentRemoval{},
-			},
 		},
 	}
 }
 
-// refuseParentRemoval is the plan modifier of parent_id that fails a plan that
-// removes the parent of a set that has one. The API detaches a set only when an
-// update sends parent_id as null, and the Go SDK leaves a null parent_id out of
-// the request, so the apply would keep the parent.
-type refuseParentRemoval struct{}
-
-func (refuseParentRemoval) Description(context.Context) string {
-	return "Fails a plan that removes the parent of a condition set that has one."
-}
-
-func (m refuseParentRemoval) MarkdownDescription(ctx context.Context) string {
-	return m.Description(ctx)
-}
-
-func (refuseParentRemoval) PlanModifyString(_ context.Context, req planmodifier.StringRequest,
-	resp *planmodifier.StringResponse,
+// refuseParentRemoval fails a plan that removes the parent of a set that has one
+// and updates the set in place. The API detaches a set only when an update sends
+// parent_id as null, and the Go SDK leaves a null parent_id out of the request,
+// so the update would keep the parent. A plan that replaces the set passes, as
+// Permit creates the set again without a parent: one that changes the key, or
+// one that an earlier check in ModifyPlan marked for replacement. Plan modifiers
+// of attributes run before ModifyPlan, so the check cannot be one of parent_id.
+func refuseParentRemoval(ctx context.Context, req resource.ModifyPlanRequest,
+	resp *resource.ModifyPlanResponse,
 ) {
-	if req.Plan.Raw.IsNull() || req.StateValue.IsNull() || !req.PlanValue.IsNull() {
+	if req.State.Raw.IsNull() || req.Plan.Raw.IsNull() || len(resp.RequiresReplace) > 0 {
 		return
 	}
-	resp.Diagnostics.AddAttributeError(req.Path, "Cannot remove the parent of a condition set",
+	var priorKey, plannedKey, priorParent, plannedParent types.String
+	resp.Diagnostics.Append(req.State.GetAttribute(ctx, path.Root("key"), &priorKey)...)
+	resp.Diagnostics.Append(req.Plan.GetAttribute(ctx, path.Root("key"), &plannedKey)...)
+	resp.Diagnostics.Append(req.State.GetAttribute(ctx, path.Root("parent_id"), &priorParent)...)
+	resp.Diagnostics.Append(req.Plan.GetAttribute(ctx, path.Root("parent_id"), &plannedParent)...)
+	if resp.Diagnostics.HasError() || !plannedKey.Equal(priorKey) || priorParent.IsNull() ||
+		!plannedParent.IsNull() {
+		return
+	}
+	resp.Diagnostics.AddAttributeError(path.Root("parent_id"),
+		"Cannot remove the parent of a condition set",
 		fmt.Sprintf("The condition set has the parent %s. The Permit API detaches a set "+
 			"from its parent only when an update sends parent_id as null, which the "+
-			"Permit Go SDK the provider uses cannot send, so an apply would keep the "+
+			"Permit Go SDK the provider uses cannot send, so an update would keep the "+
 			"parent. Keep parent_id in the configuration, detach the set outside "+
 			"Terraform and then remove parent_id, or mark the set for replacement with "+
 			"terraform taint and then apply, which creates it again without a parent; "+
 			"Permit deletes the set's condition set rules when it deletes the set. "+
 			"terraform apply -replace does not help: its plan still starts from the "+
-			"set that has the parent, and fails with this error.", req.StateValue))
+			"set that has the parent, and fails with this error.", priorParent))
 }
 
 // modelSource is a plan or a state, which get reads a condition set from.

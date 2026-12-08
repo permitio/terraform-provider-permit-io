@@ -759,10 +759,7 @@
         "parent_id": {
           "type": "string",
           "optional": true,
-          "description": "The parent condition set id. Allows creating a nested condition set hierarchy. A plan that removes it from a set that has a parent fails: the provider cannot detach a set from its parent in place. To remove it from such a set, run `terraform taint` on the set and apply: Terraform replaces the set, which deletes its condition set rules. `terraform apply -replace` fails with the same error.",
-          "plan_modifiers": [
-            "conditionsets.refuseParentRemoval: Fails a plan that removes the parent of a condition set that has one."
-          ]
+          "description": "The parent condition set id. Allows creating a nested condition set hierarchy. A plan that removes it from a set that has a parent fails unless the plan also replaces the set: the provider cannot detach a set from its parent in place. To remove it from such a set, run `terraform taint` on the set and apply: Terraform replaces the set, which deletes its condition set rules. `terraform apply -replace` fails with the same error."
         },
         "project_id": {
           "type": "string",
@@ -1245,10 +1242,7 @@
         "parent_id": {
           "type": "string",
           "optional": true,
-          "description": "The parent condition set id. Allows creating a nested condition set hierarchy. A plan that removes it from a set that has a parent fails: the provider cannot detach a set from its parent in place. To remove it from such a set, run `terraform taint` on the set and apply: Terraform replaces the set, which deletes its condition set rules. `terraform apply -replace` fails with the same error.",
-          "plan_modifiers": [
-            "conditionsets.refuseParentRemoval: Fails a plan that removes the parent of a condition set that has one."
-          ]
+          "description": "The parent condition set id. Allows creating a nested condition set hierarchy. A plan that removes it from a set that has a parent fails unless the plan also replaces the set: the provider cannot detach a set from its parent in place. To remove it from such a set, run `terraform taint` on the set and apply: Terraform replaces the set, which deletes its condition set rules. `terraform apply -replace` fails with the same error."
         },
         "project_id": {
           "type": "string",

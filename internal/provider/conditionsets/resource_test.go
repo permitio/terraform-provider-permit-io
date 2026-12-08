@@ -477,6 +477,133 @@ func TestUserSetParentCannotBeRemoved(t *testing.T) {
 	})
 }
 
+// TestReplacedSetDropsParent checks that a plan that removes parent_id passes
+// when it also replaces the set, which Permit then creates again without a
+// parent: a resource set moved to another resource, and a user set whose key
+// changes. A resource set whose resource changes between the key and the ID of
+// the same resource is updated in place, so removing its parent_id still fails.
+func TestReplacedSetDropsParent(t *testing.T) {
+	m := mockpermit.New(t, mockpermit.Resources, mockpermit.ConditionSets)
+	const (
+		interns = "permitio_user_set.interns"
+		reports = "permitio_resource_set.internal_reports"
+	)
+	config := func(internsKey string, internsParent bool, reportsResource string,
+		reportsParent bool,
+	) string {
+		parent := func(set string, keep bool) string {
+			if !keep {
+				return ""
+			}
+			return "parent_id = " + set + ".id"
+		}
+		return fmt.Sprintf(`
+resource "permitio_resource" "document" {
+  key  = "document"
+  name = "Document"
+  actions = {
+    read = { name = "Read" }
+  }
+}
+
+resource "permitio_resource" "folder" {
+  key  = "folder"
+  name = "Folder"
+  actions = {
+    list = { name = "List" }
+  }
+}
+
+resource "permitio_user_set" "employees" {
+  key  = "employees"
+  name = "Employees"
+  conditions = jsonencode({
+    allOf = [{ allOf = [{ "subject.employed" = { equals = true } }] }]
+  })
+}
+
+resource "permitio_user_set" "interns" {
+  key  = %q
+  name = "Interns"
+  conditions = jsonencode({
+    allOf = [{ allOf = [{ "subject.role" = { equals = "intern" } }] }]
+  })
+  %s
+}
+
+resource "permitio_resource_set" "internal_documents" {
+  key      = "internal_documents"
+  name     = "Internal documents"
+  resource = permitio_resource.document.key
+  conditions = jsonencode({
+    allOf = [{ allOf = [{ "resource.classification" = { equals = "internal" } }] }]
+  })
+}
+
+resource "permitio_resource_set" "internal_reports" {
+  key      = "internal_reports"
+  name     = "Internal reports"
+  resource = %s
+  conditions = jsonencode({
+    allOf = [{ allOf = [{ "resource.type" = { equals = "report" } }] }]
+  })
+  %s
+}
+`, internsKey, parent("permitio_user_set.employees", internsParent), reportsResource,
+			parent("permitio_resource_set.internal_documents", reportsParent))
+	}
+
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: providerFactories,
+		CheckDestroy:             m.CheckEmpty,
+		Steps: []resource.TestStep{
+			{
+				Config: config("interns", true, "permitio_resource.document.key", true),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttrPair(interns, "parent_id",
+						"permitio_user_set.employees", "id"),
+					resource.TestCheckResourceAttrPair(reports, "parent_id",
+						"permitio_resource_set.internal_documents", "id"),
+				),
+			},
+			{
+				Config: config("interns", true, "permitio_resource.document.id", false),
+				ExpectError: regexp.MustCompile(`(?s)Cannot remove the parent of a condition ` +
+					`set.*with permitio_resource_set\.internal_reports`),
+			},
+			{
+				Config: config("interns", true, "permitio_resource.folder.key", false),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectResourceAction(reports,
+							plancheck.ResourceActionDestroyBeforeCreate),
+						plancheck.ExpectResourceAction(interns, plancheck.ResourceActionNoop),
+					},
+					PostApplyPostRefresh: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
+				},
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(reports, "resource", "folder"),
+					resource.TestCheckNoResourceAttr(reports, "parent_id"),
+				),
+			},
+			{
+				Config: config("trainees", false, "permitio_resource.folder.key", false),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectResourceAction(interns,
+							plancheck.ResourceActionDestroyBeforeCreate),
+					},
+					PostApplyPostRefresh: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
+				},
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(interns, "key", "trainees"),
+					resource.TestCheckNoResourceAttr(interns, "parent_id"),
+				),
+			},
+		},
+	})
+}
+
 // documentConfig is the resource that the resource sets are on, the
 // internal_documents set that the other resource sets get as their parent, and
 // internal_reports, a resource set created with it as its parent.
