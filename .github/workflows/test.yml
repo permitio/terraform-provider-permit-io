@@ -201,8 +201,10 @@ jobs:
   # Runs every hook in .pre-commit-config.yaml on every file: golangci-lint, go mod tidy, the unit
   # tests, govulncheck, actionlint and zizmor; their revs set the versions. zizmor gets the job's
   # read-only token for its online audits: a GitHub API outage or rate limit fails the job, and a
-  # re-run settles it. PREK_SHA256 is the release's linux x86_64 archive checksum, from the
-  # release's .sha256 asset.
+  # re-run settles it. Dependabot doesn't update PREK_VERSION and PREK_SHA256, so bump them by hand
+  # when you run `prek update --freeze --cooldown-days 7`: PREK_VERSION to the newest prek release
+  # at least 7 days old, PREK_SHA256 to its linux x86_64 archive checksum from that release's
+  # .sha256 asset.
   prek:
     name: prek
     runs-on: ubuntu-24.04
