@@ -204,7 +204,8 @@ command.
 
 - Detect: nothing certain in the configuration. The plan fails with
   `Cannot remove the parent of a condition set` for a set that has no `parent_id` in the
-  configuration and a parent in Permit.
+  configuration and a parent in Permit, unless the same plan replaces the set because its
+  `key` changes, or a resource set's `resource` changes to another resource.
 - Edit: recommend adding `parent_id` back, which changes nothing in Permit. The other
   choices: detach the set outside Terraform, then remove `parent_id`; or replace the set
   with `terraform taint` and an apply, which deletes its condition set rules in Permit.

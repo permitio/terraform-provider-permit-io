@@ -431,9 +431,9 @@ variable "reports_api_token" {
 
 **Bug fix: removing it never detached the set.**
 
-**What changed.** `parent_id` on `permitio_user_set` and `permitio_resource_set` is no longer computed. A plan that removes it from a set that has a parent fails. The API detaches a set from its parent only on an explicit null, which the Go SDK the provider uses can't send ([K4](#k4-removing-a-parent-from-a-condition-set)). In 0.0.x, removing `parent_id` changed nothing, and the set kept its parent.
+**What changed.** `parent_id` on `permitio_user_set` and `permitio_resource_set` is no longer computed. A plan that removes it from a set that has a parent fails, unless the same plan replaces the set: when its `key` changes ([S1](#s1-changing-key-replaces-the-object)), or a resource set's `resource` changes to another resource ([S3](#s3-changing-permitio_resource_setresource-to-another-resource-replaces-the-set)). Permit then creates the set again without a parent. The API detaches a set from its parent only on an explicit null, which the Go SDK the provider uses can't send ([K4](#k4-removing-a-parent-from-a-condition-set)). In 0.0.x, removing `parent_id` changed nothing, and the set kept its parent.
 
-**Who is affected.** Sets whose configuration has no `parent_id` while the set has a parent in Permit, including a parent set outside Terraform.
+**Who is affected.** Sets whose configuration has no `parent_id` while the set has a parent in Permit, including a parent set outside Terraform, unless the plan replaces them.
 
 **What to do.** Choose one:
 
