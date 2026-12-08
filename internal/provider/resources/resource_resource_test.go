@@ -239,7 +239,7 @@ resource "permitio_resource" "folder" {
 // TestResourceRemovingAttributesClearsThem checks that removing a resource's
 // attributes block sends "attributes": {}, which deletes them in Permit, and
 // leaves them null in the state. The API keeps the attributes when a PATCH nulls
-// them, which failed the apply with an inconsistent result (PER-16604).
+// them, so sending null failed the apply with an inconsistent result.
 func TestResourceRemovingAttributesClearsThem(t *testing.T) {
 	m := mockpermit.New(t, mockpermit.Resources)
 	const address = "permitio_resource.document"
