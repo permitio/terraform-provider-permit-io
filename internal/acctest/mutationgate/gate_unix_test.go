@@ -18,7 +18,8 @@ import (
 
 // fakeRun is a gate run against fake tools: diff returns the fixture, the module
 // root is root (with files written to it) unless rootErr is set, and gremlins writes
-// results (when set) and appends events (when set). git diff as gremlins runs it
+// results (when set) and events: events when set, none with noEvents, and otherwise
+// a test process of the coverage run and one with a mutant. git diff as gremlins runs it
 // returns gremlinsDiff when set, and the fixture otherwise, and records the module
 // root it ran in.
 type fakeRun struct {
@@ -28,6 +29,7 @@ type fakeRun struct {
 	gremlinsDiff *string
 	results      string
 	events       string
+	noEvents     bool
 	gremlinsExit int
 	probeErr     error
 	rootErr      error
@@ -73,13 +75,17 @@ func (f *fakeRun) gremlins(_ string, args, env []string) (int, error) {
 			return 0, err
 		}
 	}
-	if f.events != "" {
+	events := f.events
+	if events == "" {
+		events = "baseline\tpkg.test\t4s\nrun\tpkg.test\t3s\n"
+	}
+	if !f.noEvents {
 		// The gate appends its -exec to any GOFLAGS it runs with, as when these
 		// tests run under the gate itself, so its -log is the last one.
 		goflags := envValue(env, "GOFLAGS")
 		log := goflags[strings.LastIndex(goflags, "-log=")+len("-log="):]
 		log = strings.TrimSuffix(log, "'")
-		if err := os.WriteFile(log, []byte(f.events), 0o600); err != nil {
+		if err := os.WriteFile(log, []byte(events), 0o600); err != nil {
 			return 0, err
 		}
 	}
@@ -235,8 +241,17 @@ func TestRunGate(t *testing.T) {
 				"**PASSED**", "detected 2 of the 3 mutants that ran: 66.67%, threshold 50%",
 				"1 mutants that do not compile are not counted",
 				"#### Surviving mutants (1)", "| `pkg/new.go:2:2` | CONDITIONALS_NEGATION | LIVED |",
-				" --diff main\n",
+				" --diff main\n", "Slowest test process without a mutant: `pkg.test`, 4s.",
+				"Slowest test process with a mutant: `pkg.test`, 3s.",
 			},
+		},
+		{
+			name: "go test did not run the tests through exec",
+			args: base,
+			run: fakeRun{diff: newFileDiff, results: results(mutant(1, statusKilled)),
+				noEvents: true},
+			wantExit:   exitDidNotRun,
+			wantOutput: []string{"exec logged no test process of gremlins' coverage run"},
 		},
 		{
 			name: "a //nomutant comment turned off a mutant on a changed line",

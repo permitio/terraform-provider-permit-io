@@ -19,8 +19,8 @@ import (
 
 // The kinds of event exec logs: why it stopped a test process, that a test
 // process ran out of memory, that it could not apply a limit, which the gate
-// treats as a run that did not complete, or how long an unmutated test process
-// ran (baseline).
+// treats as a run that did not complete, or how long a test process it let finish
+// ran, without a mutant (baseline) or with one (run).
 const (
 	eventCap      = "cap"
 	eventMemory   = "memory"
@@ -29,7 +29,12 @@ const (
 	eventSignal   = "signal"
 	eventError    = "error"
 	eventBaseline = "baseline"
+	eventRun      = "run"
 )
+
+// isStop reports whether an event of this kind is a stop or an error, not the
+// duration of a test process exec let finish.
+func isStop(kind string) bool { return kind != eventBaseline && kind != eventRun }
 
 // pollInterval is how often exec checks a test process's memory and whether the go
 // command that started it is still running.
@@ -155,7 +160,8 @@ func superviseTest(opts execOptions, m monitor, stdout, stderr io.Writer) int {
 		reportEvent(opts, stderr, eventError, fmt.Sprintf("cannot start: %v", err))
 		return exitFailed
 	}
-	t := &testProcess{opts: opts, stderr: stderr, cmd: cmd, watch: watch, done: make(chan error, 1)}
+	t := &testProcess{opts: opts, stderr: stderr, cmd: cmd, watch: watch, done: make(chan error, 1),
+		baseline: baseline, start: start}
 	go func() { t.done <- cmd.Wait() }()
 	deadline := time.NewTimer(limit)
 	defer deadline.Stop()
@@ -164,11 +170,7 @@ func superviseTest(opts execOptions, m monitor, stdout, stderr io.Writer) int {
 	for {
 		select {
 		case err := <-t.done:
-			if baseline {
-				logEvent(opts.logPath, stderr, event{kind: eventBaseline,
-					binary: commandName(opts.command), detail: time.Since(start).Round(time.Second).String()})
-			}
-			return t.exitCode(err)
+			return t.finished(err)
 		case <-deadline.C:
 			if baseline {
 				return t.stop(eventCap, fmt.Sprintf("ran longer than %s without a mutant, half the %s "+
@@ -190,7 +192,7 @@ func superviseTest(opts execOptions, m monitor, stdout, stderr io.Writer) int {
 			if err != nil {
 				select {
 				case err := <-t.done:
-					return t.exitCode(err)
+					return t.finished(err)
 				case <-time.After(exitGrace):
 				}
 				return t.stop(eventError, fmt.Sprintf("cannot read its memory use: %v", err))
@@ -248,11 +250,25 @@ func (ww *watchedWriter) scanForOOM(p []byte) {
 
 // testProcess is a running test process and the result of its Wait.
 type testProcess struct {
-	opts   execOptions
-	stderr io.Writer
-	cmd    *exec.Cmd
-	watch  *outputWatch
-	done   chan error
+	opts     execOptions
+	stderr   io.Writer
+	cmd      *exec.Cmd
+	watch    *outputWatch
+	done     chan error
+	baseline bool
+	start    time.Time
+}
+
+// finished logs how long the test process ran, which shows the gate that go test
+// ran it through exec, and returns its exit code.
+func (t *testProcess) finished(err error) int {
+	kind := eventRun
+	if t.baseline {
+		kind = eventBaseline
+	}
+	logEvent(t.opts.logPath, t.stderr, event{kind: kind, binary: commandName(t.opts.command),
+		detail: time.Since(t.start).Round(time.Second).String()})
+	return t.exitCode(err)
 }
 
 func (t *testProcess) stop(kind, detail string) int {

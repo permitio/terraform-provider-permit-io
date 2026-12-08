@@ -145,6 +145,11 @@ func (r report) evaluate() outcome {
 				"the gate's exec or go subcommand could not do its part: %s: %s", e.binary, e.detail)}
 		}
 	}
+	if !slices.ContainsFunc(r.events, func(e event) bool { return e.kind == eventBaseline }) {
+		return outcome{exit: exitDidNotRun, notice: "exec logged no test process of gremlins' " +
+			"coverage run: go test did not run the tests through the gate's exec, so its limits " +
+			"did not apply"}
+	}
 	var mismatched []mutation
 	counts := map[string]int{}
 	for _, m := range r.mutations {
@@ -163,6 +168,17 @@ func (r report) evaluate() outcome {
 	if counts[statusRunnable] > 0 {
 		return outcome{exit: exitDidNotRun, counts: counts, notice: fmt.Sprintf(
 			"gremlins left %d mutants unrun", counts[statusRunnable])}
+	}
+	// A mutant that lived ran its package's test binary, and so did nearly every one
+	// that was killed: only a mutant that breaks the build of the package's tests is
+	// killed without one.
+	tested := counts[statusKilled] + counts[statusLived]
+	if tested > 0 && !slices.ContainsFunc(r.events, func(e event) bool {
+		return e.kind != eventBaseline
+	}) {
+		return outcome{exit: exitDidNotRun, counts: counts, notice: fmt.Sprintf(
+			"gremlins killed or kept %d mutants, but exec logged no test process with a mutant: go "+
+				"test did not run them through the gate's exec, so its limits did not apply", tested)}
 	}
 	inScope := len(r.mutations) - counts[statusSkipped]
 	if inScope == 0 {
@@ -260,7 +276,7 @@ func (r report) markdown(o outcome) string {
 		b.WriteString("Killed and timed-out mutants count as detected; efficacy is detected / " +
 			"(detected + lived). Mutants that do not compile are not counted.\n\n")
 	}
-	writeBaseline(&b, r.events)
+	writeSlowest(&b, r.events)
 	writeEvents(&b, r.events)
 	writeMutations(&b, "Surviving mutants", r.withStatus(statusLived))
 	writeMutations(&b, "Mutants on lines no test covers", r.withStatus(statusNotCovered))
@@ -291,21 +307,28 @@ func (r report) withStatus(status string) []mutation {
 	return out
 }
 
-// writeBaseline reports the slowest test process of gremlins' coverage run, which
-// ran the tests without a mutant.
-func writeBaseline(b *strings.Builder, events []event) {
-	var slowest event
-	var longest time.Duration
-	for _, e := range events {
-		if e.kind != eventBaseline {
-			continue
+// writeSlowest reports the slowest test process exec let finish, of gremlins'
+// coverage run, which ran the tests without a mutant, and of the mutant runs.
+func writeSlowest(b *strings.Builder, events []event) {
+	for _, kind := range []string{eventBaseline, eventRun} {
+		var slowest event
+		var longest time.Duration
+		for _, e := range events {
+			if e.kind != kind {
+				continue
+			}
+			if d, err := time.ParseDuration(e.detail); err == nil && d >= longest {
+				slowest, longest = e, d
+			}
 		}
-		if d, err := time.ParseDuration(e.detail); err == nil && d >= longest {
-			slowest, longest = e, d
+		what := "without"
+		if kind == eventRun {
+			what = "with"
 		}
-	}
-	if slowest.binary != "" {
-		fmt.Fprintf(b, "Slowest test process without a mutant: `%s`, %s.\n\n", slowest.binary, longest)
+		if slowest.binary != "" {
+			fmt.Fprintf(b, "Slowest test process %s a mutant: `%s`, %s.\n\n", what, slowest.binary,
+				longest)
+		}
 	}
 }
 
@@ -314,7 +337,7 @@ func writeBaseline(b *strings.Builder, events []event) {
 func writeEvents(b *strings.Builder, events []event) {
 	var listed []event
 	for _, e := range events {
-		if e.kind != eventBaseline {
+		if isStop(e.kind) {
 			listed = append(listed, e)
 		}
 	}

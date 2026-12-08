@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -14,11 +15,14 @@ func m(file string, line int, status string) mutation {
 func TestEvaluate(t *testing.T) {
 	diffScope := scope{base: "main", changed: map[string][]lineRange{"a.go": {{10, 12}}}}
 	tests := []struct {
-		name       string
-		scope      scope
-		threshold  float64
-		mutations  []mutation
-		events     []event
+		name      string
+		scope     scope
+		threshold float64
+		mutations []mutation
+		events    []event
+		// execEvents are the events of the test processes exec let finish: by
+		// default one of the coverage run and one with a mutant.
+		execEvents []event
 		wantExit   int
 		wantNotice string
 	}{
@@ -130,14 +134,45 @@ func TestEvaluate(t *testing.T) {
 			wantExit:  exitDidNotRun, wantNotice: "a //nomutant comment, which the gate does not accept",
 		},
 		{
+			name: "exec saw no test process of the coverage run", scope: diffScope, threshold: 90,
+			mutations:  []mutation{m("a.go", 10, statusKilled)},
+			execEvents: []event{{eventRun, "a.test", "3s"}},
+			wantExit:   exitDidNotRun,
+			wantNotice: "exec logged no test process of gremlins' coverage run",
+		},
+		{
+			name: "exec saw no test process with a mutant", scope: diffScope, threshold: 90,
+			mutations:  []mutation{m("a.go", 10, statusKilled), m("a.go", 11, statusLived)},
+			execEvents: []event{{eventBaseline, "a.test", "4s"}},
+			wantExit:   exitDidNotRun,
+			wantNotice: "gremlins killed or kept 2 mutants, but exec logged no test process with a",
+		},
+		{
+			name: "a test process exec stopped shows a mutant ran through it", scope: diffScope,
+			threshold: 90, mutations: []mutation{m("a.go", 10, statusKilled)},
+			execEvents: []event{{eventBaseline, "a.test", "4s"}},
+			events:     []event{{kind: eventCap, binary: "a.test", detail: "ran longer than the cap"}},
+			wantExit:   exitPassed, wantNotice: "100.00%",
+		},
+		{
+			name: "no mutant needs a test process when none was tested", scope: diffScope,
+			threshold: 90, mutations: []mutation{m("a.go", 10, statusNotViable)},
+			execEvents: []event{{eventBaseline, "a.test", "4s"}},
+			wantExit:   exitPassed, wantNotice: "None of the 1 mutants",
+		},
+		{
 			name: "whole module with nothing to mutate", scope: scope{all: true}, threshold: 50,
 			wantExit: exitDidNotRun, wantNotice: "found nothing to mutate in the module",
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			execEvents := tt.execEvents
+			if execEvents == nil {
+				execEvents = []event{{eventBaseline, "a.test", "4s"}, {eventRun, "a.test", "3s"}}
+			}
 			r := report{opts: gateOptions{threshold: tt.threshold}, scope: tt.scope, mutations: tt.mutations,
-				events: tt.events}
+				events: append(slices.Clone(execEvents), tt.events...)}
 			o := r.evaluate()
 			if o.exit != tt.wantExit || !strings.Contains(o.notice, tt.wantNotice) {
 				t.Errorf("got exit %d %q, want exit %d and %q", o.exit, o.notice, tt.wantExit, tt.wantNotice)

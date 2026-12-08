@@ -65,7 +65,7 @@ func TestSuperviseTestPassesTheExitCode(t *testing.T) {
 	mon := monitor{interval: 10 * time.Millisecond, orphaned: notOrphaned}
 	for command, want := range map[string]int{"exit 0": 0, "exit 3": 3} {
 		exit, _, log := supervise(t, time.Minute, mon, "sh", "-c", command)
-		if exit != want || log != "" {
+		if exit != want || log != "run\tsh\t0s\n" {
 			t.Errorf("%s: exit %d, log %q", command, exit, log)
 		}
 	}
@@ -77,7 +77,7 @@ func TestSuperviseTestWaitsForAnExitingProcess(t *testing.T) {
 	gone := func(int) (int64, error) { return 0, errors.New("no such process") }
 	mon := monitor{interval: 10 * time.Millisecond, memoryKiB: gone, orphaned: notOrphaned}
 	exit, stderr, log := supervise(t, time.Minute, mon, "sh", "-c", "sleep 0.2; exit 3")
-	if exit != 3 || log != "" {
+	if exit != 3 || log != "run\tsh\t0s\n" {
 		t.Errorf("exit %d, log %q, stderr %q", exit, log, stderr)
 	}
 }
@@ -119,7 +119,7 @@ func TestSuperviseTestStops(t *testing.T) {
 			name: "killed by a signal", cap: time.Minute,
 			mon:     monitor{interval: tick, orphaned: notOrphaned},
 			command: []string{"sh", "-c", "kill -KILL $$"},
-			wantLog: "signal\tsh\tkilled by a signal: killed\n",
+			wantLog: "run\tsh\t0s\nsignal\tsh\tkilled by a signal: killed\n",
 		},
 		{
 			name: "past the output budget", cap: time.Minute,
@@ -172,12 +172,12 @@ func TestSuperviseTestLogsOutOfMemory(t *testing.T) {
 	mon := monitor{interval: 10 * time.Millisecond, orphaned: notOrphaned}
 	crash := `echo "fatal error: runtime: out of memory" >&2; exit 2`
 	exit, _, log := supervise(t, time.Minute, mon, "sh", "-c", crash)
-	want := "memory\tsh\tran out of memory under the 4096 MiB limit and exited 2\n"
+	want := "run\tsh\t0s\nmemory\tsh\tran out of memory under the 4096 MiB limit and exited 2\n"
 	if exit != 2 || log != want {
 		t.Errorf("exit %d, log %q", exit, log)
 	}
 	exit, _, log = supervise(t, time.Minute, mon, "sh", "-c", "echo out of memory >&2; exit 1")
-	if exit != 1 || log != "" {
+	if exit != 1 || log != "run\tsh\t0s\n" {
 		t.Errorf("a test that prints out of memory: exit %d, log %q", exit, log)
 	}
 }

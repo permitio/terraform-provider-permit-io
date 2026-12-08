@@ -217,7 +217,7 @@ func (s sink) didNotRun(err error, events []event) int {
 func stopReasons(events []event) string {
 	var reasons []string
 	for _, e := range events {
-		if e.kind != eventBaseline {
+		if isStop(e.kind) {
 			reasons = append(reasons, e.binary+": "+e.detail)
 		}
 	}

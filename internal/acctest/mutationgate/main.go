@@ -39,6 +39,10 @@
 //     one run of changed lines, as in the gate's own git diff -U0. It checks that
 //     git diff run as gremlins runs it reports the changed lines it reads itself,
 //     and fails when gremlins' changed lines differ from them.
+//   - Nothing in gremlins' results shows that go test ran the tests through exec.
+//     exec logs every test process it lets finish, and the gate fails the run with
+//     exit code 2 when exec logged no test process of gremlins' coverage run, or
+//     none with a mutant though mutants were killed or lived.
 //   - gremlins does not mutate a file the go command does not build on this
 //     platform, such as limit_darwin.go on Linux, and does not say so. mutationgate
 //     lists those files, of the changed ones or with -all of the module's, as not
@@ -74,8 +78,8 @@
 //	   not enforced, git diff as gremlins runs it differs from the gate's, gremlins
 //	   failed or wrote no results, its changed lines differ from git diff's or a
 //	   //nomutant comment turned off a mutant in scope, a mutant was left unrun,
-//	   exec or go could not do their part, or Go lines changed and no mutant on
-//	   them ran
+//	   exec or go could not do their part, exec saw no test process of the
+//	   coverage run or with a mutant, or Go lines changed and no mutant on them ran
 package main
 
 import (
