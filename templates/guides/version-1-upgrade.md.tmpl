@@ -11,7 +11,7 @@ description: |-
 
 Version 1.0 of the `permitio/permit-io` provider follows the 0.0.x releases. It fixes bugs, checks more of the configuration at plan time, and declares the Terraform, OpenTofu and operating system versions it supports.
 
-Most configurations upgrade with an empty plan. The provider's upgrade test applies 26 objects, of all 14 resource types, with 0.0.25, then plans the same configuration with 1.0 and expects no changes. The entries below cover the configurations that do change. Read the entries for the arguments you use.
+Most configurations upgrade with an empty plan. The provider's upgrade test applies 26 objects, of all 14 resource types, with 0.0.27, then plans the same configuration with 1.0 and expects no changes. It also checks the plans that entries S3, S9, S10, S15 and B10 describe. The entries below cover the configurations that do change. Read the entries for the arguments you use.
 
 Each entry has an ID, such as `S4`, that stays the same across versions of this guide. Each says what changed, who is affected, what to do, and the plan impact. Entries marked **Bug fix: this could never work** describe behaviour that always failed in 0.0.x, so no working configuration relied on it.
 
