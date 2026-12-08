@@ -59,9 +59,9 @@ func TestUnsetDescriptionIsLeftOut(t *testing.T) {
 			`{"name": "Document renamed", "actions": {"read": {"name": "Read"}},
 			  "attributes": null}`),
 		m.CheckRequests(http.MethodPatch, rolesPath+"/viewer",
-			`{"name": "Viewer renamed", "extends": []}`),
+			`{"name": "Viewer renamed"}`),
 		m.CheckRequests(http.MethodPatch, documentPath+"/roles/reader",
-			`{"name": "Reader renamed", "extends": []}`),
+			`{"name": "Reader renamed"}`),
 		m.CheckRequests(http.MethodPatch, tenantsPath+"/acme",
 			`{"name": "Acme renamed", "attributes": {}}`),
 	}

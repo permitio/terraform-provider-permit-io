@@ -144,15 +144,20 @@ func (r *RoleResource) Read(ctx context.Context, request resource.ReadRequest, r
 }
 
 func (r *RoleResource) Update(ctx context.Context, request resource.UpdateRequest, response *resource.UpdateResponse) {
-	var plan roleModel
+	var plan, config roleModel
 
 	response.Diagnostics.Append(request.Plan.Get(ctx, &plan)...)
+	response.Diagnostics.Append(request.Config.Get(ctx, &config)...)
 
 	if response.Diagnostics.HasError() {
 		return
 	}
 
-	roleRead, err := r.client.Update(ctx, plan)
+	configured := configuredSets{
+		permissions: !config.Permissions.IsNull(),
+		extends:     !config.Extends.IsNull(),
+	}
+	roleRead, err := r.client.Update(ctx, plan, configured)
 
 	if err != nil {
 		response.Diagnostics.AddError(
@@ -160,6 +165,16 @@ func (r *RoleResource) Update(ctx context.Context, request resource.UpdateReques
 			common.APIErrorDetail("update", "role", roleID(plan), err),
 		)
 		return
+	}
+
+	// For a set the configuration leaves out, the plan holds the set from the prior
+	// state, and Permit may have changed it since. The state keeps the planned set,
+	// as Terraform requires, and the next refresh reads what Permit has.
+	if !configured.permissions && !plan.Permissions.IsUnknown() {
+		roleRead.Permissions = plan.Permissions
+	}
+	if !configured.extends && !plan.Extends.IsUnknown() {
+		roleRead.Extends = plan.Extends
 	}
 
 	response.Diagnostics.Append(response.State.Set(ctx, roleRead)...)
