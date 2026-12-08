@@ -22,6 +22,7 @@ import (
 	permitConfig "github.com/permitio/permit-golang/pkg/config"
 	"github.com/permitio/permit-golang/pkg/openapi"
 	"github.com/permitio/permit-golang/pkg/permit"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
 	conditionsetrules "github.com/permitio/terraform-provider-permit-io/internal/provider/conditionset_rules"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/conditionsets"
 	globalconfig "github.com/permitio/terraform-provider-permit-io/internal/provider/config"
@@ -168,7 +169,7 @@ func (p *PermitProvider) Configure(ctx context.Context, req provider.ConfigureRe
 	permitContext, err := resolveAPIKeyScope(ctx, clientConfig)
 	if err != nil {
 		resp.Diagnostics.AddError("Unable to read the Permit.io API key scope",
-			err.Error()+"\n\n"+scopeErrorHint(err))
+			common.RedactCredentials(err.Error(), settings.apiKey)+"\n\n"+scopeErrorHint(err))
 		return
 	}
 	permitClient := permit.NewPermit(clientConfig.WithContext(permitContext).Build())
@@ -300,7 +301,8 @@ const apiKeyScopePath = "/v2/api-key/scope"
 // the requests the provider sends itself need the project and environment IDs.
 // Asking here fails Configure, before any object is read, with the API's status,
 // its message and a hint. Left to ask on its first call, the SDK reports a failure
-// without the API's message.
+// without the API's message. The credentials in the API's answer are redacted
+// before its message is taken out of it, as APIErrorDetail does.
 func resolveAPIKeyScope(
 	ctx context.Context, cfg *permitConfig.PermitConfig,
 ) (*permitConfig.PermitContext, error) {
@@ -311,9 +313,10 @@ func resolveAPIKeyScope(
 		if httpResp != nil && httpResp.StatusCode >= http.StatusMultipleChoices &&
 			errors.As(err, &apiErr) {
 			err = &apiStatusError{
-				code:    httpResp.StatusCode,
-				status:  httpResp.Status,
-				message: apiErrorMessage(apiErr.Body()),
+				code:   httpResp.StatusCode,
+				status: httpResp.Status,
+				message: apiErrorMessage(
+					common.RedactCredentials(string(apiErr.Body()), cfg.GetToken())),
 			}
 		}
 		return nil, fmt.Errorf("GET %s: %w", apiKeyScopePath, err)
@@ -358,14 +361,14 @@ const maxErrorBodyBytes = 512
 
 // apiErrorMessage returns the message of a Permit API error body, or else the start
 // of the body.
-func apiErrorMessage(body []byte) string {
+func apiErrorMessage(body string) string {
 	var apiError struct {
 		Message string `json:"message"`
 	}
-	if err := json.Unmarshal(body, &apiError); err == nil && apiError.Message != "" {
+	if err := json.Unmarshal([]byte(body), &apiError); err == nil && apiError.Message != "" {
 		return apiError.Message
 	}
-	trimmed := strings.TrimSpace(string(body))
+	trimmed := strings.TrimSpace(body)
 	if trimmed == "" {
 		return "(empty response body)"
 	}

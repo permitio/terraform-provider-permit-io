@@ -95,7 +95,7 @@ func (c *groupResourceInstanceRoleAssignmentClient) Create(ctx context.Context, 
 	}
 
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
-		return &common.APIStatusError{StatusCode: resp.StatusCode, Body: string(respBody)}
+		return common.NewAPIStatusError(resp.StatusCode, respBody, c.api.Key)
 	}
 
 	// Generate ID for Terraform state
@@ -214,8 +214,7 @@ func (c *groupResourceInstanceRoleAssignmentClient) listRolesPage(
 	}
 
 	if resp.StatusCode != http.StatusOK {
-		return groupRolesPage{},
-			&common.APIStatusError{StatusCode: resp.StatusCode, Body: string(respBody)}
+		return groupRolesPage{}, common.NewAPIStatusError(resp.StatusCode, respBody, c.api.Key)
 	}
 
 	var result groupRolesPage
@@ -267,7 +266,7 @@ func (c *groupResourceInstanceRoleAssignmentClient) Delete(ctx context.Context, 
 	}
 
 	if resp.StatusCode != http.StatusNoContent && resp.StatusCode != http.StatusOK {
-		return &common.APIStatusError{StatusCode: resp.StatusCode, Body: string(respBody)}
+		return common.NewAPIStatusError(resp.StatusCode, respBody, c.api.Key)
 	}
 
 	return nil

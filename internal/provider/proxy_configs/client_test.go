@@ -3,10 +3,15 @@ package proxy_configs
 import (
 	"context"
 	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/permitio/terraform-provider-permit-io/internal/acctest/mockpermit"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/config"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/httpclient"
 )
@@ -58,5 +63,49 @@ func TestUpdateNeedsAConfiguredEnvironment(t *testing.T) {
 				t.Errorf("update error = %v, want %v", err, tt.want)
 			}
 		})
+	}
+}
+
+// TestUpdateErrorRedactsCredentials answers the update with a 422 that echoes the
+// API key and the proxy config's credentials, and checks that neither the update's
+// error nor the diagnostic the resource makes of it shows them, and that the
+// diagnostic shows the answer as the SDK redacts its own errors. The provider is
+// not configured in this test, so only the client can redact the API key it sent.
+func TestUpdateErrorRedactsCredentials(t *testing.T) {
+	model := proxyConfigModel{
+		Key:           types.StringValue("billing"),
+		Name:          types.StringValue("Billing"),
+		AuthMechanism: types.StringValue("Bearer"),
+		AuthSecret:    authSecretModel{Bearer: types.StringValue("bearer-s3cr3t-value")},
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPatch {
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		_, _ = io.WriteString(w, mockpermit.CredentialsBody)
+	}))
+	defer server.Close()
+	client := proxyConfigClient{api: &config.API{
+		HTTPClient: httpclient.New("test"), URL: server.URL, Key: mockpermit.APIKey,
+		ProjectID: mockpermit.ProjectID, EnvironmentID: mockpermit.EnvironmentID,
+	}}
+
+	_, err := client.update(t.Context(), model, model)
+
+	if err == nil {
+		t.Fatal("update error = nil, want the API's 422")
+	}
+	for _, credential := range mockpermit.Credentials {
+		if strings.Contains(err.Error(), credential) {
+			t.Errorf("update error = %q, want it without %q", err, credential)
+		}
+	}
+	detail := common.APIErrorDetail("update", "proxy config", "billing", err)
+	want := `Unable to update proxy config "billing": 422 Unprocessable Entity: ` +
+		mockpermit.RedactedCredentialsBody
+	if detail != want {
+		t.Errorf("APIErrorDetail =\n%q, want\n%q", detail, want)
 	}
 }

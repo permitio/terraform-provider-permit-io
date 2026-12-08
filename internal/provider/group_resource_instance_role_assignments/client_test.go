@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -427,6 +428,44 @@ func TestRequestsGoThroughTheProviderClient(t *testing.T) {
 			if len(agents) != 2 || agents[0] != want || agents[1] != want {
 				t.Errorf("%s() sent requests with the User-Agents %q, want two with %q",
 					name, agents, want)
+			}
+		})
+	}
+}
+
+// TestErrorsRedactCredentials answers each call with an error that echoes the API
+// key and other credentials, and checks that neither the call's error nor the
+// diagnostic the resource makes of it shows them, and that the diagnostic shows
+// the answer as the SDK redacts its own errors. The provider is not configured in
+// this test, so only the client can redact the API key it sent.
+func TestErrorsRedactCredentials(t *testing.T) {
+	for name, call := range clientCalls {
+		t.Run(name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(
+				func(w http.ResponseWriter, _ *http.Request) {
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(http.StatusBadRequest)
+					_, _ = io.WriteString(w, mockpermit.CredentialsBody)
+				}))
+			defer server.Close()
+			api := testAPI(httpclient.New("test"), server.URL)
+			api.Key = mockpermit.APIKey
+
+			err := call(t.Context(), &groupResourceInstanceRoleAssignmentClient{api: api})
+
+			if err == nil {
+				t.Fatalf("%s() error = nil, want the API's 400", name)
+			}
+			for _, credential := range mockpermit.Credentials {
+				if strings.Contains(err.Error(), credential) {
+					t.Errorf("%s() error = %q, want it without %q", name, err, credential)
+				}
+			}
+			detail := common.APIErrorDetail(strings.ToLower(name),
+				"group resource instance role assignment", "developers", err)
+			want := "400 Bad Request: " + mockpermit.RedactedCredentialsBody
+			if !strings.HasSuffix(detail, want) {
+				t.Errorf("APIErrorDetail =\n%q, want it to end with\n%q", detail, want)
 			}
 		})
 	}

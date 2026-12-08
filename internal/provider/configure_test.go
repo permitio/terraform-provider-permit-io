@@ -234,6 +234,65 @@ func TestConfigureFailsWithScopeError(t *testing.T) {
 	}
 }
 
+// TestConfigureRedactsCredentialsInTheScopeError checks that the error of a failed
+// API key scope read shows no API key or other credential, whether they come in
+// the API's answer, in its message, or in the text of an error without an answer,
+// and that an answer without a message is shown as the SDK redacts its own errors.
+func TestConfigureRedactsCredentialsInTheScopeError(t *testing.T) {
+	closed := httptest.NewServer(http.NotFoundHandler())
+	closed.Close()
+	tests := []struct {
+		name string
+		// setup points the provider at an API that fails the scope read.
+		setup func(t *testing.T)
+		want  []string
+	}{
+		{
+			name: "answer without a message",
+			setup: func(t *testing.T) {
+				scopeServer(t, func(w http.ResponseWriter) {
+					w.WriteHeader(http.StatusUnauthorized)
+					_, _ = io.WriteString(w, mockpermit.CredentialsBody)
+				})
+			},
+			want: []string{"401 Unauthorized: " + mockpermit.RedactedCredentialsBody},
+		},
+		{
+			name: "message with API keys",
+			setup: func(t *testing.T) {
+				scopeServer(t, func(w http.ResponseWriter) {
+					w.WriteHeader(http.StatusForbidden)
+					_, _ = io.WriteString(w, `{"message":"The key `+mockpermit.APIKey+
+						` is not permit_key_FAKEleaked0123"}`)
+				})
+			},
+			want: []string{"403 Forbidden: The key [REDACTED] is not [REDACTED]"},
+		},
+		{
+			name: "error without an answer, about a URL that holds an API key",
+			setup: func(t *testing.T) {
+				t.Setenv("PERMITIO_API_URL", closed.URL+"/permit_key_FAKEleaked0123")
+			},
+			want: []string{apiKeyScopePath, "[REDACTED]"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tt.setup(t)
+			t.Setenv("PERMITIO_API_KEY", mockpermit.APIKey)
+			t.Setenv("PERMITIO_TIMEOUT", "1")
+
+			detail := configureError(t, tt.want...)
+
+			for _, credential := range mockpermit.Credentials {
+				if strings.Contains(detail, credential) {
+					t.Errorf("error detail = %q, want it without %q", detail, credential)
+				}
+			}
+		})
+	}
+}
+
 func TestConfigureFailsWhenAPIUnreachable(t *testing.T) {
 	server := httptest.NewServer(http.NotFoundHandler())
 	server.Close()

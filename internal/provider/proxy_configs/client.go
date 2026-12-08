@@ -112,9 +112,7 @@ func (c *proxyConfigClient) update(
 		return proxyConfigModel{}, fmt.Errorf("reading the proxy config update response: %w", err)
 	}
 	if resp.StatusCode != http.StatusOK {
-		return proxyConfigModel{}, &common.APIStatusError{
-			StatusCode: resp.StatusCode, Body: string(respBody),
-		}
+		return proxyConfigModel{}, common.NewAPIStatusError(resp.StatusCode, respBody, c.api.Key)
 	}
 
 	// The body holds the secret, so the error does not quote it.

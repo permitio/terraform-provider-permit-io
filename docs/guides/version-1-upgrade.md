@@ -794,7 +794,7 @@ provider "permitio" {}
 
 ### B6. Errors show the HTTP status and the API's message
 
-**What changed.** Every create, read, update and delete error names the operation, the object and its key, the HTTP status, and the API's message. API keys are replaced with `[REDACTED]`. When an error shows the API's answer, the values of its fields that name a credential, such as `secret`, `token` or `password`, are replaced too, and an answer with such a field is shown as compact JSON with its keys sorted. Errors of the `permitio_user_attribute` resource and data source, of `permitio_group_resource_instance_role_assignment`, and of `permitio_proxy_config` updates replace only API keys. Some error summaries that named the wrong object type are corrected. Some configurations that used to crash the provider now get an error instead.
+**What changed.** Every create, read, update and delete error names the operation, the object and its key, the HTTP status, and the API's message. The API key and any other value that starts with `permit_key_` are replaced with `[REDACTED]`. When an error shows the API's answer, the values of its fields that name a credential, such as `secret`, `token` or `password`, are replaced too, and an answer with such a field is shown as compact JSON with its keys sorted. This holds for the errors of every resource and data source, and for the error of the API key check ([B3](#b3-the-provider-checks-the-api-key-on-every-run)). Some error summaries that named the wrong object type are corrected. Some configurations that used to crash the provider now get an error instead.
 
 **Who is affected.** Scripts that match on the text of the provider's errors.
 

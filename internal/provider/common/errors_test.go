@@ -12,6 +12,8 @@ import (
 
 	permitErrors "github.com/permitio/permit-golang/pkg/errors"
 	"github.com/permitio/permit-golang/pkg/openapi"
+	"github.com/permitio/terraform-provider-permit-io/internal/acctest/mockpermit"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/config"
 )
 
 // TestIsNotFoundErr checks that IsNotFoundErr decides from the error's type and
@@ -38,15 +40,15 @@ func TestIsNotFoundErr(t *testing.T) {
 		{"OpenAPI 404, wrapped", fmt.Errorf("x: %w", openAPIError(t, http.StatusNotFound)), true},
 		{"OpenAPI 400", openAPIError(t, http.StatusBadRequest), false},
 		{"OpenAPI 500", openAPIError(t, http.StatusInternalServerError), false},
-		{"HTTP 404", &APIStatusError{StatusCode: http.StatusNotFound, Body: "{}"}, true},
+		{"HTTP 404", &APIStatusError{statusCode: http.StatusNotFound, body: "{}"}, true},
 		{
 			"HTTP 404, wrapped",
-			fmt.Errorf("list roles: %w", &APIStatusError{StatusCode: http.StatusNotFound}),
+			fmt.Errorf("list roles: %w", &APIStatusError{statusCode: http.StatusNotFound}),
 			true,
 		},
 		{
 			"HTTP 500 with a not found body",
-			&APIStatusError{StatusCode: http.StatusInternalServerError, Body: "group not found"},
+			&APIStatusError{statusCode: http.StatusInternalServerError, body: "group not found"},
 			false,
 		},
 		{"lookup miss", fmt.Errorf("role assignment %w", ErrNotFound), true},
@@ -68,7 +70,7 @@ func TestNotFoundErrorMessages(t *testing.T) {
 	if got, want := ErrNotFound.Error(), "not found"; got != want {
 		t.Errorf("ErrNotFound = %q, want %q", got, want)
 	}
-	statusErr := &APIStatusError{StatusCode: http.StatusConflict, Body: `{"detail":"exists"}`}
+	statusErr := &APIStatusError{statusCode: http.StatusConflict, body: `{"detail":"exists"}`}
 	if got, want := statusErr.Error(),
 		`API request failed with status 409: {"detail":"exists"}`; got != want {
 		t.Errorf("APIStatusError = %q, want %q", got, want)
@@ -142,7 +144,7 @@ func TestAPIErrorDetail(t *testing.T) {
 		{
 			"HTTP 409 from the provider's own request",
 			fmt.Errorf("assign: %w", &APIStatusError{
-				StatusCode: http.StatusConflict, Body: `{"message":"Already assigned"}`,
+				statusCode: http.StatusConflict, body: `{"message":"Already assigned"}`,
 			}),
 			prefix + "assign: 409 Conflict: Already assigned",
 		},
@@ -173,8 +175,8 @@ func TestAPIErrorDetail(t *testing.T) {
 		{
 			"API key in the body of the provider's own request",
 			&APIStatusError{
-				StatusCode: http.StatusUnauthorized,
-				Body:       `{"message":"Bad key permit_key_AbC123-x_y for this environment"}`,
+				statusCode: http.StatusUnauthorized,
+				body:       `{"message":"Bad key permit_key_AbC123-x_y for this environment"}`,
 			},
 			prefix + "401 Unauthorized: Bad key [REDACTED] for this environment",
 		},
@@ -198,6 +200,109 @@ func TestAPIErrorDetail(t *testing.T) {
 	if want := "Unable to read role assignment: boom"; got != want {
 		t.Errorf("APIErrorDetail without a key = %q, want %q", got, want)
 	}
+}
+
+// TestAPIErrorDetailRedactsCredentials gives APIErrorDetail the same answer full
+// of credentials in each kind of error the provider shows, and checks that every
+// one is redacted the same way, as the SDK redacts its own errors: the provider's
+// API key, permit_key_ values and the values under keys that name credentials,
+// with the answer encoded again, compact and with sorted keys. Only the SDK's error
+// for a request that carried the API key comes redacted already.
+func TestAPIErrorDetailRedactsCredentials(t *testing.T) {
+	useProviderAPIKey(t, mockpermit.APIKey)
+	const prefix = `Unable to update proxy config "billing": `
+	body := mockpermit.CredentialsBody
+	redacted := "400 Bad Request: " + mockpermit.RedactedCredentialsBody
+	tests := []struct {
+		name string
+		err  error
+		want string
+	}{
+		{
+			"SDK error for a request that carried the API key",
+			sdkErrorForRequest(t, http.StatusBadRequest, body, mockpermit.APIKey),
+			prefix + redacted,
+		},
+		{
+			"SDK error without the request, so without the API key",
+			sdkErrorWithBody(t, http.StatusBadRequest, body),
+			prefix + redacted,
+		},
+		{
+			"generated client's error, which ResourceAttributes returns for user attributes",
+			openAPIErrorWithBody(t, http.StatusBadRequest, body),
+			prefix + redacted,
+		},
+		{
+			"error of the provider's own request",
+			NewAPIStatusError(http.StatusBadRequest, []byte(body), mockpermit.APIKey),
+			prefix + redacted,
+		},
+		{
+			"error of the provider's own request that holds the body it got",
+			&APIStatusError{statusCode: http.StatusBadRequest, body: body},
+			prefix + redacted,
+		},
+		{
+			"error of the provider's own request, wrapped with the provider's context",
+			fmt.Errorf(`list roles of group "developers" (page 1): %w`,
+				&APIStatusError{statusCode: http.StatusBadRequest, body: body}),
+			prefix + `list roles of group "developers" (page 1): ` + redacted,
+		},
+		{
+			"provider's context that holds API keys",
+			fmt.Errorf("role %s of permit_key_FAKEcontext01: %w", mockpermit.APIKey,
+				openAPIErrorWithBody(t, http.StatusBadRequest, body)),
+			prefix + "role [REDACTED] of [REDACTED]: " + redacted,
+		},
+		{
+			"error without a response",
+			fmt.Errorf("sending the request with %s: %w", mockpermit.APIKey,
+				errors.New("permit_key_FAKEsent0123 was refused")),
+			prefix + "sending the request with [REDACTED]: [REDACTED] was refused",
+		},
+		{
+			"error of a successful response to the provider's own request",
+			NewAPIStatusError(http.StatusCreated, []byte(body), mockpermit.APIKey),
+			prefix + "API request failed with status 201: " + mockpermit.RedactedCredentialsBody,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := APIErrorDetail("update", "proxy config", "billing", tt.err)
+			if got != tt.want {
+				t.Errorf("APIErrorDetail =\n%q, want\n%q", got, tt.want)
+			}
+		})
+	}
+}
+
+// TestNewAPIStatusErrorRedactsCredentials checks that the error of the provider's
+// own request holds no credential, so its text shows none wherever it is printed.
+func TestNewAPIStatusErrorRedactsCredentials(t *testing.T) {
+	err := NewAPIStatusError(http.StatusBadRequest, []byte(mockpermit.CredentialsBody),
+		mockpermit.APIKey)
+
+	want := "API request failed with status 400: " + mockpermit.RedactedCredentialsBody
+	if got := err.Error(); got != want {
+		t.Errorf("NewAPIStatusError().Error() =\n%q, want\n%q", got, want)
+	}
+}
+
+// useProviderAPIKey makes apiKey the API key of the provider's configuration until
+// the test ends.
+func useProviderAPIKey(t *testing.T, apiKey string) {
+	t.Helper()
+	previous := config.GetAPI()
+	config.SetAPI(config.API{Key: apiKey})
+	t.Cleanup(func() {
+		if previous == nil {
+			config.SetAPI(config.API{})
+			return
+		}
+		config.SetAPI(*previous)
+	})
 }
 
 // TestAPIErrorDetailHidesSuccessfulResponses answers a request with a 200 whose
@@ -257,6 +362,21 @@ func sdkErrorWithBody(t *testing.T, status int, body string) error {
 	err := permitErrors.HttpErrorHandle(errors.New("object not found"), &http.Response{
 		StatusCode: status,
 		Body:       io.NopCloser(strings.NewReader(body)),
+	})
+	if err == nil {
+		t.Fatalf("the SDK made no error for status %d", status)
+	}
+	return err
+}
+
+// sdkErrorForRequest returns the error the SDK makes for a response with this
+// status and body to a request sent with apiKey.
+func sdkErrorForRequest(t *testing.T, status int, body, apiKey string) error {
+	t.Helper()
+	err := permitErrors.HttpErrorHandle(errors.New("bad request"), &http.Response{
+		StatusCode: status,
+		Body:       io.NopCloser(strings.NewReader(body)),
+		Request:    &http.Request{Header: http.Header{"Authorization": {"Bearer " + apiKey}}},
 	})
 	if err == nil {
 		t.Fatalf("the SDK made no error for status %d", status)

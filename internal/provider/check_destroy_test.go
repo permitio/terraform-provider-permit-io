@@ -243,7 +243,7 @@ func testAccGroupsRequest(ctx context.Context, method, path string, body any) ([
 		return nil, fmt.Errorf("reading the answer to %s groups%s: %w", method, path, err)
 	}
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		return nil, &common.APIStatusError{StatusCode: resp.StatusCode, Body: string(answer)}
+		return nil, common.NewAPIStatusError(resp.StatusCode, answer, cfg.GetToken())
 	}
 	return answer, nil
 }

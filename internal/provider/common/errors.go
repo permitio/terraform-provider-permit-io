@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -20,14 +19,23 @@ import (
 var ErrNotFound = errors.New("not found")
 
 // APIStatusError is a failed response to a request the provider sends itself with
-// net/http instead of through the SDK.
+// net/http instead of through the SDK. NewAPIStatusError is the only way to make
+// one outside this package, so its body never holds a credential.
 type APIStatusError struct {
-	StatusCode int
-	Body       string
+	statusCode int
+	body       string
+}
+
+// NewAPIStatusError returns the error of a response with this status and body to a
+// request the provider sent with apiKey. It holds body with its credentials
+// redacted by RedactCredentials, as the SDK redacts the body of its own errors, so
+// the error's text has no credential wherever it is printed.
+func NewAPIStatusError(statusCode int, body []byte, apiKey string) *APIStatusError {
+	return &APIStatusError{statusCode: statusCode, body: RedactCredentials(string(body), apiKey)}
 }
 
 func (e *APIStatusError) Error() string {
-	return fmt.Sprintf("API request failed with status %d: %s", e.StatusCode, e.Body)
+	return fmt.Sprintf("API request failed with status %d: %s", e.statusCode, e.body)
 }
 
 // IsNotFoundErr reports whether err says the Permit API has no such object. It
@@ -51,7 +59,7 @@ func IsNotFoundErr(err error) bool {
 	}
 	var statusErr *APIStatusError
 	if errors.As(err, &statusErr) {
-		return statusErr.StatusCode == http.StatusNotFound
+		return statusErr.statusCode == http.StatusNotFound
 	}
 	var openAPIErr *openapi.GenericOpenAPIError
 	if errors.As(err, &openAPIErr) {
@@ -74,17 +82,6 @@ func statusLineCode(statusLine string) int {
 // maxMessageLength is the most bytes of an API response that APIErrorDetail shows.
 const maxMessageLength = 1000
 
-// apiKeyPattern matches a Permit API key, which APIErrorDetail never shows, even
-// when a response repeats one. The SDK redacts the errors it makes itself, but not
-// the generated client's errors that ResourceAttributes returns, nor the
-// APIStatusError of the provider's own requests.
-var apiKeyPattern = regexp.MustCompile(`permit_key_[A-Za-z0-9_-]+`)
-
-// redactedMarker replaces each API key that APIErrorDetail redacts. The SDK puts
-// the same marker in its errors, so a diagnostic shows one marker whichever of the
-// two redacted a key.
-const redactedMarker = "[REDACTED]"
-
 // APIErrorDetail returns the detail of the diagnostic for err, the error of an
 // operation such as "create" on the objectType object with this key, for example:
 //
@@ -92,10 +89,12 @@ const redactedMarker = "[REDACTED]"
 //
 // When err is, or wraps, an error response of the Permit API, the detail gives the
 // response's HTTP status and the message in its body, or the body itself when it
-// has no message. The body is cut to maxMessageLength bytes and any API key in it is
-// redacted. Request headers are never read. For any other error, including one
+// has no message, cut to maxMessageLength bytes. For any other error, including one
 // about a successful response, such as a body the SDK cannot decode, the detail
-// ends with err's text. An empty key is left out.
+// ends with err's text. Both the body and the detail are redacted by
+// RedactCredentials with the provider's API key, whichever error they come from:
+// the SDK's, the generated client's that ResourceAttributes returns, or an
+// APIStatusError. Request headers are never read. An empty key is left out.
 func APIErrorDetail(operation, objectType, key string, err error) string {
 	object := objectType
 	if key != "" {
@@ -112,9 +111,10 @@ func describeError(err error) string {
 	if err == nil {
 		return "unknown error"
 	}
+	apiKey := providerAPIKey()
 	status, body, apiErrText := findAPIResponse(err)
 	if status < http.StatusMultipleChoices {
-		return redact(err.Error())
+		return RedactCredentials(err.Error(), apiKey)
 	}
 	// Keep the context that the provider's own wrapping put in front of the API error.
 	prefix, wrapped := strings.CutSuffix(err.Error(), apiErrText)
@@ -122,10 +122,12 @@ func describeError(err error) string {
 		prefix = ""
 	}
 	text := fmt.Sprintf("%s%d %s", prefix, status, http.StatusText(status))
-	if message := apiMessage(body); message != "" {
+	// The body is redacted before its message is taken out of it, since the JSON
+	// keys that name credentials are gone from the message.
+	if message := apiMessage(RedactCredentials(body, apiKey)); message != "" {
 		text += ": " + message
 	}
-	return redact(text)
+	return RedactCredentials(text, apiKey)
 }
 
 // findAPIResponse returns the HTTP status and body of the API response in err's
@@ -138,7 +140,7 @@ func findAPIResponse(err error) (status int, body, apiErrText string) {
 	}
 	var statusErr *APIStatusError
 	if errors.As(err, &statusErr) {
-		return statusErr.StatusCode, statusErr.Body, statusErr.Error()
+		return statusErr.statusCode, statusErr.body, statusErr.Error()
 	}
 	var openAPIErr *openapi.GenericOpenAPIError
 	if errors.As(err, &openAPIErr) {
@@ -203,11 +205,6 @@ func shorten(text string) string {
 		cut--
 	}
 	return text[:cut] + "... (truncated)"
-}
-
-// redact replaces every Permit API key in text.
-func redact(text string) string {
-	return apiKeyPattern.ReplaceAllString(text, redactedMarker)
 }
 
 // AddReplaceOnlyUpdateError adds the error that Update reports for an objectType
