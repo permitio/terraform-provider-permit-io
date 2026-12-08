@@ -394,6 +394,40 @@ class ScannerCommandTest(unittest.TestCase):
         self.assertIn("could not read the file", warning["message"])
         self.assertTrue(document["findings"], "the readable files' findings are still reported")
 
+    def test_a_parse_warning_never_prints_a_literal(self) -> None:
+        values = {
+            "a quoted string": '"permit_key_SECRET1"',
+            "a heredoc": "<<EOT\npermit_key_SECRET1\nEOT",
+            "a number": "8675309123",
+        }
+        for kind, value in values.items():
+            with self.subTest(kind=kind):
+                root = self.dir / kind.replace(" ", "_")
+                root.mkdir()
+                (root / "provider.tf").write_text(
+                    f'provider "permitio" {{\n  api_key =\n    {value}\n}}\n', encoding="utf-8"
+                )
+                text = run_scanner(str(root))
+                code, document = scan_json(root)
+                self.assertEqual((text.returncode, code), (2, 2))
+                for output in (text.stdout, text.stderr, json.dumps(document)):
+                    self.assertNotIn("SECRET1", output)
+                    self.assertNotIn("8675309123", output)
+                messages = [w["message"] for w in document["warnings"]]
+                self.assertIn(f"found {kind}", " ".join(messages))
+
+    def test_a_check_failure_never_prints_a_literal(self) -> None:
+        root = materialize("v1", self.dir)
+        failure = ValueError("invalid literal for int() with base 10: 'permit_key_SECRET1'")
+        output = io.StringIO()
+        patch = mock.patch.object(scan.Scan, "_check_object", side_effect=failure)
+        with patch, contextlib.redirect_stdout(output), contextlib.redirect_stderr(io.StringIO()):
+            code = scan.main([str(root), "--json"])
+        self.assertEqual(code, 2)
+        self.assertNotIn("SECRET1", output.getvalue())
+        document = json.loads(output.getvalue())
+        self.assertIn("ValueError: invalid literal", document["warnings"][0]["message"])
+
     def test_tf_json_is_named_for_review_by_hand(self) -> None:
         root = materialize("v1", self.dir)
         (root / "extra.tf.json").write_text(

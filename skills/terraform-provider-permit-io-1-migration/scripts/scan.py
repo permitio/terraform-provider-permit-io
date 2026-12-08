@@ -210,6 +210,9 @@ HEREDOC_RE = re.compile(r"<<-?([^\W\d][\w-]*)[ \t]*\r?\n")
 PUNCTUATION = ("...", "==", "!=", "<=", ">=", "=>", "&&", "||")
 OPENING = ("(", "[", "{")
 CLOSING = (")", "]", "}")
+# Warnings name a literal by its kind: its text can be a secret, such as an API key.
+LITERAL_NAMES = {"string": "a quoted string", "heredoc": "a heredoc", "number": "a number"}
+QUOTED_RE = re.compile(r"'[^'\n]*'|\"[^\"\n]*\"")
 
 
 def tokenize(text: str) -> list[Token]:
@@ -351,7 +354,7 @@ def _parse_body(tokens: list[Token], index: int, block: Block) -> tuple[int, boo
         if token.kind == "punct" and token.text == "}":
             return index + 1, True
         if token.kind != "ident":
-            raise ParseError(token.line, f"expected an argument or a block, found {token.text!r}")
+            raise ParseError(token.line, f"expected an argument or a block, found {_named(token)}")
         following = tokens[index + 1] if index + 1 < len(tokens) else None
         if following is not None and following.kind == "punct" and following.text == "=":
             end = _expression_end(tokens, index + 2)
@@ -373,6 +376,11 @@ def _parse_body(tokens: list[Token], index: int, block: Block) -> tuple[int, boo
             raise ParseError(token.line, f"the {token.text} block is not closed")
         block.blocks.append(child)
     return index, False
+
+
+def _named(token: Token) -> str:
+    """Names a token for a warning, without the text of a literal, which can be a secret."""
+    return LITERAL_NAMES.get(token.kind, repr(token.text))
 
 
 def _expression_end(tokens: list[Token], index: int) -> int:
@@ -713,16 +721,18 @@ class Scan:
 
         The rules assume the shapes the provider's schema allows. A block that parses
         but has another shape must not stop the scan with a traceback: the warning
-        names it for review by hand, and the scan exits 2 as incomplete.
+        names it for review by hand, and the scan exits 2 as incomplete. The error's
+        quoted parts are redacted, since they can hold a value from the configuration.
         """
         try:
             return check(path, block, *arguments)
         except Exception as error:  # noqa: BLE001 - any failure is reported, not hidden
+            detail = QUOTED_RE.sub("<redacted>", str(error))
             self.warn(
                 path,
                 block.line,
                 f"could not check this {block.type} block ({type(error).__name__}: "
-                f"{error}); review it by hand",
+                f"{detail}); review it by hand",
             )
             return None
 
