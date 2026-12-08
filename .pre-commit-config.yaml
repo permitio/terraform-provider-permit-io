@@ -1,19 +1,26 @@
 # Every lint, format, vulnerability and unit-test check, run by prek (https://prek.j178.dev).
 # `prek install` once per clone runs them on every commit, and the prek job in
-# .github/workflows/test.yml runs them on every file for each pull request, so a commit that
-# passes locally passes in CI. Each rev is a release's commit SHA and its `# frozen:` comment
-# names the tag; Dependabot updates both. To move them by hand:
-# `prek update --freeze --cooldown-days 7`. The local hooks need Go on PATH (go.mod's toolchain).
+# .github/workflows/test.yml runs them on every file for each pull request. A local run gets
+# CI's result only with CI's shellcheck version on PATH and GH_TOKEN set: see the actionlint
+# and zizmor hooks. Each rev is a release's commit SHA and its `# frozen:` comment names the
+# tag; Dependabot updates both. To move them by hand: `prek update --freeze --cooldown-days 7`.
+# The local hooks need Go on PATH (go.mod's toolchain).
 minimum_prek_version: "0.5.4"
 
 repos:
-  # The golangci-lint version is set only here: CI lints through these hooks.
+  # The golangci-lint version is set only here: CI lints through these hooks. The manifest
+  # runs fmt and full on Go files only; go.mod, go.sum and .golangci.yml change their result
+  # too, and a commit of just those would skip them locally while CI runs them.
   - repo: https://github.com/golangci/golangci-lint
     rev: 25c5369a93aacb8cccea0d46e1569ca4a194564d  # frozen: v2.15.0
     hooks:
       - id: golangci-lint-config-verify
       - id: golangci-lint-fmt
+        types: [file]
+        files: (^|/)go\.(mod|sum)$|\.go$|^\.golangci\.ya?ml$
       - id: golangci-lint-full
+        types: [file]
+        files: (^|/)go\.(mod|sum)$|\.go$|^\.golangci\.ya?ml$
 
   - repo: local
     hooks:
@@ -24,15 +31,18 @@ repos:
         files: (^|/)go\.(mod|sum)$|\.go$
         pass_filenames: false
 
-      # Unit tests only: the acceptance tests skip without TF_ACC.
+      # Unit tests only: the acceptance tests skip without TF_ACC, which `env -u` drops, so a
+      # shell that exports it doesn't run them against the Permit API on every commit.
       - id: go-test
         name: go test
-        entry: go test ./...
+        entry: env -u TF_ACC go test ./...
         language: system
         files: (^|/)go\.(mod|sum)$|\.go$
         pass_filenames: false
 
-      # Fails on a vulnerability that the code calls. The release workflow runs the same version.
+      # Fails on a vulnerability that the code calls. Dependabot doesn't update this version or
+      # the one in .github/workflows/release.yml: bump both by hand, to the newest
+      # golang.org/x/vuln release that is at least 7 days old.
       - id: govulncheck
         name: govulncheck
         entry: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
@@ -40,15 +50,17 @@ repos:
         files: (^|/)go\.(mod|sum)$|\.go$
         pass_filenames: false
 
-  # Lints the workflows, and runs shellcheck on each `run:` block when shellcheck is on PATH,
-  # as it is on GitHub's Ubuntu runners.
+  # Lints the workflows, and runs shellcheck on each `run:` block only when shellcheck is on
+  # PATH: without it the hook passes with no shell checks, and CI fails if its runner lacks it.
+  # A shellcheck other than CI's (0.9.0 on ubuntu-24.04) can report different findings.
   - repo: https://github.com/rhysd/actionlint
     rev: 914e7df21a07ef503a81201c76d2b11c789d3fca  # frozen: v1.7.12
     hooks:
       - id: actionlint
 
-  # Audits the workflows, .github/dependabot.yml and this file. With GH_TOKEN set, as in CI,
-  # it adds the online audits (impostor commits, known-vulnerable actions, ref confusion).
+  # Audits the workflows, .github/dependabot.yml and this file. The online audits (impostor
+  # commits, known-vulnerable actions, ref confusion) run only with GH_TOKEN set, as in CI:
+  # without it a local run skips them and can pass what CI fails.
   # A finding is fixed, or ignored inline on its own line with the reason beside it:
   # `# zizmor: ignore[<rule>] <reason>`.
   - repo: https://github.com/zizmorcore/zizmor-pre-commit
