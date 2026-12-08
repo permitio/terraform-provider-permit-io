@@ -93,6 +93,11 @@ func testFacts() facts {
 			".":      {"provider"},
 			"things": {"permitio_thing", "data.permitio_thing"},
 		},
+		attributes: map[string][]string{
+			"provider":            {"api_key"},
+			"permitio_thing":      {"color", "key"},
+			"data.permitio_thing": {"key"},
+		},
 		resources: 1, dataSources: 1,
 	}
 }
@@ -141,6 +146,10 @@ func wantResult(t *testing.T, r *runResult, code int, want ...string) {
 		}
 	}
 }
+
+// listThings is the triage of list_things in testTriage.
+const listThings = "list_things: {status: equivalent, surface: [permitio_thing], " +
+	"reason: list-variant}"
 
 // blueSpec is the test spec with a color the SDK's model rejects.
 var blueSpec = strings.Replace(testSpec, `["red", "green"]`, `["red", "green", "blue"]`, 1)
@@ -294,6 +303,29 @@ func TestCheck(t *testing.T) {
 				"surface: [permitio_other], reason", 1),
 			code: exitFindings,
 			want: []string{"list_things: surface permitio_other is not a resource or data source"},
+		},
+		{
+			name: "inline operations managed as attributes",
+			triage: strings.Replace(testTriage,
+				listThings,
+				"list_things: {status: inline, surface: [permitio_thing.color, "+
+					"data.permitio_thing.key, provider.api_key]}", 1),
+			code: exitClean,
+		},
+		{
+			name: "an inline operation's attribute the surface does not have",
+			triage: strings.Replace(testTriage,
+				listThings,
+				"list_things: {status: inline, surface: [permitio_thing.colors, "+
+					"data.permitio_thing.color, provider.api_url]}", 1),
+			code: exitFindings,
+			want: []string{
+				"list_things: surface permitio_thing.colors names an attribute permitio_thing " +
+					"does not have",
+				"list_things: surface data.permitio_thing.color names an attribute " +
+					"data.permitio_thing does not have",
+				"list_things: surface provider.api_url names an attribute provider does not have",
+			},
 		},
 		{
 			name: "a covered operation's surface is not where it is sent",

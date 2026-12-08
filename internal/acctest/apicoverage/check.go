@@ -108,8 +108,9 @@ func (c *coverage) addf(format string, args ...any) {
 	c.findings = append(c.findings, fmt.Sprintf(format, args...))
 }
 
-// checkEntry checks one operation's triage: its fields, its surfaces, and for a
-// covered operation that the calls it lists are the ones that send it.
+// checkEntry checks one operation's triage: its fields, its surfaces and the
+// top-level attributes they name, and for a covered operation that the calls it
+// lists are the ones that send it.
 func (c *coverage) checkEntry(op specOperation, entry triageEntry, typePackages map[string]string) {
 	for _, problem := range entry.validate() {
 		c.addf("%s: %s", op.id, problem)
@@ -119,12 +120,16 @@ func (c *coverage) checkEntry(op specOperation, entry triageEntry, typePackages 
 	}
 	surfaceDirs := map[string]bool{}
 	for _, surface := range entry.Surface {
-		typeName, _ := splitSurface(surface)
+		typeName, attribute := splitSurface(surface)
 		dir, known := typePackages[typeName]
 		if !known {
 			c.addf("%s: surface %s is not a resource or data source of the provider", op.id,
 				surface)
 			continue
+		}
+		if attribute != "" && !slices.Contains(c.facts.attributes[typeName], attribute) {
+			c.addf("%s: surface %s names an attribute %s does not have", op.id, surface,
+				typeName)
 		}
 		surfaceDirs[dir] = true
 	}

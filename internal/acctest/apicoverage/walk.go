@@ -8,6 +8,7 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
+	"iter"
 	"maps"
 	"path/filepath"
 	"reflect"
@@ -16,6 +17,7 @@ import (
 	"strings"
 
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
+	"github.com/hashicorp/terraform-plugin-framework/diag"
 	tfprovider "github.com/hashicorp/terraform-plugin-framework/provider"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/permitio/permit-golang/pkg/openapi"
@@ -72,7 +74,10 @@ type facts struct {
 	// surfaces maps a provider package's directory to the Terraform resources and
 	// data sources it registers ("data." before a data source), and "." to the
 	// provider block.
-	surfaces    map[string][]string
+	surfaces map[string][]string
+	// attributes maps each surface to the names of its top-level attributes and
+	// blocks.
+	attributes  map[string][]string
 	resources   int
 	dataSources int
 	// problems are the findings of the walk itself.
@@ -133,7 +138,9 @@ func gatherFacts(root string) (facts, error) {
 		return strings.Compare(a.position, b.position)
 	})
 
-	f.surfaces, f.resources, f.dataSources = providerSurfaces()
+	if err := providerSurfaces(provider.New("apicoverage")(), &f); err != nil {
+		return facts{}, err
+	}
 	return f, nil
 }
 
@@ -590,32 +597,74 @@ func joinRoutes(routes []route) string {
 	return strings.Join(names, ", ")
 }
 
-// providerSurfaces returns the Terraform resources and data sources the provider
-// registers, by the directory of the package that implements each, and how many
-// of each there are. The provider block is the surface of internal/provider.
-func providerSurfaces() (map[string][]string, int, int) {
+// providerSurfaces sets f's surfaces: the Terraform resources and data sources
+// that p registers, by the directory of the package that implements each, how many
+// of each there are, and the top-level attributes and blocks of each and of the
+// provider block, which is the surface of internal/provider.
+func providerSurfaces(p tfprovider.Provider, f *facts) error {
 	ctx := context.Background()
-	p := provider.New("apicoverage")()
 	var meta tfprovider.MetadataResponse
 	p.Metadata(ctx, tfprovider.MetadataRequest{}, &meta)
-	surfaces := map[string][]string{".": {providerSurface}}
+	f.surfaces = map[string][]string{".": {providerSurface}}
+	f.attributes = map[string][]string{}
+	var providerSchema tfprovider.SchemaResponse
+	p.Schema(ctx, tfprovider.SchemaRequest{}, &providerSchema)
+	if err := f.addAttributes(providerSurface, providerSchema.Diagnostics,
+		maps.Keys(providerSchema.Schema.GetAttributes()),
+		maps.Keys(providerSchema.Schema.GetBlocks())); err != nil {
+		return err
+	}
 	resources := p.Resources(ctx)
 	for _, newResource := range resources {
 		r := newResource()
-		var response resource.MetadataResponse
-		r.Metadata(ctx, resource.MetadataRequest{ProviderTypeName: meta.TypeName}, &response)
+		var metadata resource.MetadataResponse
+		r.Metadata(ctx, resource.MetadataRequest{ProviderTypeName: meta.TypeName}, &metadata)
 		dir := packageDir(r)
-		surfaces[dir] = append(surfaces[dir], response.TypeName)
+		f.surfaces[dir] = append(f.surfaces[dir], metadata.TypeName)
+		var schema resource.SchemaResponse
+		r.Schema(ctx, resource.SchemaRequest{}, &schema)
+		if err := f.addAttributes(metadata.TypeName, schema.Diagnostics,
+			maps.Keys(schema.Schema.GetAttributes()), maps.Keys(schema.Schema.GetBlocks()),
+		); err != nil {
+			return err
+		}
 	}
 	dataSources := p.DataSources(ctx)
 	for _, newDataSource := range dataSources {
 		d := newDataSource()
-		var response datasource.MetadataResponse
-		d.Metadata(ctx, datasource.MetadataRequest{ProviderTypeName: meta.TypeName}, &response)
+		var metadata datasource.MetadataResponse
+		d.Metadata(ctx, datasource.MetadataRequest{ProviderTypeName: meta.TypeName}, &metadata)
 		dir := packageDir(d)
-		surfaces[dir] = append(surfaces[dir], "data."+response.TypeName)
+		surface := "data." + metadata.TypeName
+		f.surfaces[dir] = append(f.surfaces[dir], surface)
+		var schema datasource.SchemaResponse
+		d.Schema(ctx, datasource.SchemaRequest{}, &schema)
+		if err := f.addAttributes(surface, schema.Diagnostics,
+			maps.Keys(schema.Schema.GetAttributes()), maps.Keys(schema.Schema.GetBlocks()),
+		); err != nil {
+			return err
+		}
 	}
-	return surfaces, len(resources), len(dataSources)
+	f.resources, f.dataSources = len(resources), len(dataSources)
+	return nil
+}
+
+// addAttributes records the names of a surface's top-level attributes and blocks,
+// read from its schema, or returns the errors of reading the schema.
+func (f *facts) addAttributes(surface string, diags diag.Diagnostics,
+	attributes, blocks iter.Seq[string],
+) error {
+	if diags.HasError() {
+		var texts []string
+		for _, d := range diags.Errors() {
+			texts = append(texts, d.Summary()+": "+d.Detail())
+		}
+		return fmt.Errorf("reading the schema of %s: %s", surface, strings.Join(texts, "; "))
+	}
+	names := slices.AppendSeq(slices.Collect(attributes), blocks)
+	slices.Sort(names)
+	f.attributes[surface] = names
+	return nil
 }
 
 // packageDir returns the directory under internal/provider of the package that

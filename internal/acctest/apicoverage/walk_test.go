@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -10,6 +11,13 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/hashicorp/terraform-plugin-framework/datasource"
+	datasourceschema "github.com/hashicorp/terraform-plugin-framework/datasource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/diag"
+	tfprovider "github.com/hashicorp/terraform-plugin-framework/provider"
+	providerschema "github.com/hashicorp/terraform-plugin-framework/provider/schema"
+	"github.com/hashicorp/terraform-plugin-framework/resource"
+	resourceschema "github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/permitio/permit-golang/pkg/models"
 	"golang.org/x/tools/go/packages"
 )
@@ -83,6 +91,16 @@ func TestGatherFacts(t *testing.T) {
 	if want := []string{"permitio_resource", "data.permitio_resource"}; !slices.Equal(
 		f.surfaces["resources"], want) {
 		t.Errorf("the resources package registers %q, want %q", f.surfaces["resources"], want)
+	}
+	for surface, attribute := range map[string]string{
+		"provider":               "api_key",
+		"permitio_resource":      "actions",
+		"data.permitio_resource": "actions",
+	} {
+		if !slices.Contains(f.attributes[surface], attribute) {
+			t.Errorf("the attributes of %s are %q, want %s among them", surface,
+				f.attributes[surface], attribute)
+		}
 	}
 }
 
@@ -333,6 +351,127 @@ func TestIndexClient(t *testing.T) {
 			_, err := indexClient(checkSource(t, source))
 			want := "ThingsApiService.GetThingExecute: found no localVarHTTPMethod constant " +
 				"and localVarPath literal"
+			if err == nil || err.Error() != want {
+				t.Errorf("error = %v, want %q", err, want)
+			}
+		})
+	}
+}
+
+// fakeProvider registers one resource and one data source, and fails to give the
+// schema that broken names: "provider", "resource" or "data source".
+type fakeProvider struct{ broken string }
+
+func (p fakeProvider) Metadata(_ context.Context, _ tfprovider.MetadataRequest,
+	resp *tfprovider.MetadataResponse,
+) {
+	resp.TypeName = "fake"
+}
+
+func (p fakeProvider) Schema(_ context.Context, _ tfprovider.SchemaRequest,
+	resp *tfprovider.SchemaResponse,
+) {
+	resp.Schema.Attributes = map[string]providerschema.Attribute{
+		"api_key": providerschema.StringAttribute{Optional: true},
+	}
+	breakSchema(&resp.Diagnostics, p.broken == "provider")
+}
+
+func (p fakeProvider) Configure(context.Context, tfprovider.ConfigureRequest,
+	*tfprovider.ConfigureResponse,
+) {
+}
+
+func (p fakeProvider) Resources(context.Context) []func() resource.Resource {
+	return []func() resource.Resource{
+		func() resource.Resource { return fakeResource{broken: p.broken == "resource"} },
+	}
+}
+
+func (p fakeProvider) DataSources(context.Context) []func() datasource.DataSource {
+	return []func() datasource.DataSource{
+		func() datasource.DataSource { return fakeDataSource{broken: p.broken == "data source"} },
+	}
+}
+
+func breakSchema(diags *diag.Diagnostics, broken bool) {
+	if broken {
+		diags.AddError("Bad schema", "the schema is broken")
+	}
+}
+
+type fakeResource struct{ broken bool }
+
+func (r fakeResource) Metadata(_ context.Context, req resource.MetadataRequest,
+	resp *resource.MetadataResponse,
+) {
+	resp.TypeName = req.ProviderTypeName + "_thing"
+}
+
+func (r fakeResource) Schema(_ context.Context, _ resource.SchemaRequest,
+	resp *resource.SchemaResponse,
+) {
+	resp.Schema.Attributes = map[string]resourceschema.Attribute{
+		"key": resourceschema.StringAttribute{Required: true},
+	}
+	resp.Schema.Blocks = map[string]resourceschema.Block{
+		"rule": resourceschema.ListNestedBlock{},
+	}
+	breakSchema(&resp.Diagnostics, r.broken)
+}
+
+func (fakeResource) Create(context.Context, resource.CreateRequest, *resource.CreateResponse) {}
+
+func (fakeResource) Read(context.Context, resource.ReadRequest, *resource.ReadResponse) {}
+
+func (fakeResource) Update(context.Context, resource.UpdateRequest, *resource.UpdateResponse) {}
+
+func (fakeResource) Delete(context.Context, resource.DeleteRequest, *resource.DeleteResponse) {}
+
+type fakeDataSource struct{ broken bool }
+
+func (d fakeDataSource) Metadata(_ context.Context, req datasource.MetadataRequest,
+	resp *datasource.MetadataResponse,
+) {
+	resp.TypeName = req.ProviderTypeName + "_thing"
+}
+
+func (d fakeDataSource) Schema(_ context.Context, _ datasource.SchemaRequest,
+	resp *datasource.SchemaResponse,
+) {
+	resp.Schema.Attributes = map[string]datasourceschema.Attribute{
+		"key": datasourceschema.StringAttribute{Required: true},
+	}
+	breakSchema(&resp.Diagnostics, d.broken)
+}
+
+func (fakeDataSource) Read(context.Context, datasource.ReadRequest, *datasource.ReadResponse) {}
+
+func TestProviderSurfaces(t *testing.T) {
+	var f facts
+	if err := providerSurfaces(fakeProvider{}, &f); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string][]string{
+		"provider":        {"api_key"},
+		"fake_thing":      {"key", "rule"},
+		"data.fake_thing": {"key"},
+	}
+	if !reflect.DeepEqual(f.attributes, want) {
+		t.Errorf("attributes = %q, want %q", f.attributes, want)
+	}
+	if f.resources != 1 || f.dataSources != 1 {
+		t.Errorf("%d resources and %d data sources, want 1 and 1", f.resources, f.dataSources)
+	}
+
+	for broken, surface := range map[string]string{
+		"provider":    "provider",
+		"resource":    "fake_thing",
+		"data source": "data.fake_thing",
+	} {
+		t.Run("the "+broken+" schema fails", func(t *testing.T) {
+			err := providerSurfaces(fakeProvider{broken: broken}, &facts{})
+			want := "reading the schema of " + surface + ": Bad schema: the schema is broken"
 			if err == nil || err.Error() != want {
 				t.Errorf("error = %v, want %q", err, want)
 			}
