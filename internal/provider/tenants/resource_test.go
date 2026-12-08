@@ -109,8 +109,7 @@ const heredocAttributesValue = "{\n  \"tier\":    \"gold\",\n  \"account\": 9007
 // heredoc with other whitespace and key order than the API answers with gives an
 // empty plan after apply, an integer beyond 2^53 reaches the API and the state
 // exact through create, read and update, removing the attributes sends {} and
-// leaves them null in the state and empty in the mock, and "{}" stays "{}"
-// (PER-16603).
+// leaves them null in the state and empty in the mock, and "{}" stays "{}".
 func TestTenantAttributesJSON(t *testing.T) {
 	m := mockpermit.New(t, mockpermit.Tenants)
 	const address = "permitio_tenant.test"

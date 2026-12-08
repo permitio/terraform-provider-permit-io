@@ -102,8 +102,7 @@ func TestResourceInstanceCreateUpdateImportDestroy(t *testing.T) {
 // JSON: a heredoc with other whitespace and key order than the API answers with
 // gives an empty plan after apply, an integer beyond 2^53 reaches the API and the
 // state exact through create, read and update, removing the attributes sends {} and
-// leaves them null in the state and empty in the mock, and "{}" stays "{}"
-// (PER-16603).
+// leaves them null in the state and empty in the mock, and "{}" stays "{}".
 func TestResourceInstanceAttributesJSON(t *testing.T) {
 	m := mockpermit.New(t, mockpermit.Resources, mockpermit.Tenants,
 		mockpermit.ResourceInstances)
@@ -193,8 +192,7 @@ func TestResourceInstanceAttributesJSON(t *testing.T) {
 
 // TestResourceInstanceCreateLeavesOutAttributes checks that a tenant and an
 // instance created without attributes leave them out of the create request, which
-// gives them Permit's default of none, and keep them null in the state
-// (PER-16603).
+// gives them Permit's default of none, and keep them null in the state.
 func TestResourceInstanceCreateLeavesOutAttributes(t *testing.T) {
 	m := mockpermit.New(t, mockpermit.Resources, mockpermit.Tenants,
 		mockpermit.ResourceInstances)
