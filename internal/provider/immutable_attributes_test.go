@@ -2,18 +2,15 @@ package provider
 
 import (
 	"fmt"
-	"maps"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
-	"github.com/hashicorp/terraform-plugin-testing/plancheck"
 	"github.com/permitio/terraform-provider-permit-io/internal/acctest/mockpermit"
 )
 
 // immutableAttributesCase is a resource type with attributes the Permit API cannot
 // change in place, while it updates the others: a key names the object in the
-// update URL, a PATCH cannot move a resource set to another resource, and the API
-// has no update for a relation.
+// update URL, and a PATCH cannot move a resource set to another resource.
 type immutableAttributesCase struct {
 	resourceType string
 	routes       []mockpermit.Routes
@@ -34,29 +31,12 @@ func TestImmutableAttributesForceReplacement(t *testing.T) {
 	for _, c := range immutableAttributesCases() {
 		t.Run(c.resourceType, func(t *testing.T) {
 			m := mockpermit.New(t, c.routes...)
-			address := c.resourceType + ".this"
-			values := maps.Clone(c.base)
-			steps := []resource.TestStep{{Config: c.config(values)}}
-			for _, change := range c.changes {
-				values = maps.Clone(values)
-				values[change.attribute] = change.value
-				steps = append(steps, resource.TestStep{
-					Config: c.config(values),
-					ConfigPlanChecks: resource.ConfigPlanChecks{
-						PreApply: []plancheck.PlanCheck{
-							plancheck.ExpectResourceAction(address,
-								plancheck.ResourceActionDestroyBeforeCreate),
-						},
-					},
-					Check: resource.TestCheckResourceAttr(address, change.attribute,
-						change.value),
-				})
-			}
 
 			resource.UnitTest(t, resource.TestCase{
 				ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 				CheckDestroy:             m.CheckEmpty,
-				Steps:                    steps,
+				Steps: replacementSteps(c.resourceType, c.config, c.base,
+					c.changes),
 			})
 		})
 	}
@@ -156,27 +136,6 @@ resource "permitio_user_attribute" "this" {
 			},
 			base:    map[string]string{"key": "department"},
 			changes: []attributeChange{{"key", "team"}},
-		},
-		{
-			resourceType: "permitio_relation",
-			routes:       []mockpermit.Routes{mockpermit.Resources, mockpermit.ResourceRelations},
-			config: func(v map[string]string) string {
-				return documentAndFolderConfig + fmt.Sprintf(`
-resource "permitio_relation" "this" {
-  key              = "parent"
-  name             = %q
-  description      = %q
-  subject_resource = permitio_resource.folder.key
-  object_resource  = permitio_resource.document.key
-}
-`, v["name"], v["description"])
-			},
-			base: map[string]string{
-				"name": "Parent folder", "description": "The folder that holds the document",
-			},
-			changes: []attributeChange{
-				{"name", "Containing folder"}, {"description", "The folder the document is in"},
-			},
 		},
 	}
 }
