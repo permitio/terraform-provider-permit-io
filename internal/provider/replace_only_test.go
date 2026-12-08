@@ -30,9 +30,6 @@ type replaceOnlyCase struct {
 	base map[string]string
 	// changes are the values each later step sets, one attribute at a time.
 	changes []attributeChange
-	// updateError is text in the detail of the error Update reports, when that is
-	// not the error of common.AddReplaceOnlyUpdateError.
-	updateError string
 }
 
 type attributeChange struct {
@@ -119,10 +116,7 @@ func TestReplaceOnlyCasesChangeEveryAttribute(t *testing.T) {
 // crashing the provider.
 func TestReplaceOnlyUpdateReportsAnError(t *testing.T) {
 	for _, c := range replaceOnlyCases() {
-		want := c.updateError
-		if want == "" {
-			want = "cannot be updated in place; all attributes force replacement"
-		}
+		const want = "cannot be updated in place; all attributes force replacement"
 		var resp fwresource.UpdateResponse
 		newResourceOfType(t, c.resourceType).Update(context.Background(),
 			fwresource.UpdateRequest{}, &resp)
@@ -325,7 +319,6 @@ resource "permitio_relation" "this" {
 				{"description", "The folder the document is in"},
 				{"subject_resource", "drive"}, {"object_resource", "file"},
 			},
-			updateError: "resource relations must be replaced, and cannot be updated",
 		},
 	}
 }
