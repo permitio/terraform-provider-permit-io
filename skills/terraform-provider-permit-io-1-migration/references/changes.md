@@ -294,6 +294,18 @@ command.
 - Safety: NEEDS-REVIEW.
 - Scanner: NEEDS-REVIEW.
 
+### S17. `http_method` must be a method the API takes
+
+[Guide: S17](https://registry.terraform.io/providers/permitio/permit-io/latest/docs/guides/version-1-upgrade#s17-http_method-must-be-a-method-the-api-takes)
+
+- Detect: a mapping rule `http_method` of a `permitio_proxy_config` other than `get`,
+  `post`, `put`, `patch`, `delete`, `head` or `options`, such as `GET`.
+- Edit: write the method in lower case. Such a rule never applied with 0.0.x: the API
+  rejected it.
+- Safety: NEEDS-REVIEW.
+- Scanner: not reported. The plan fails with
+  `value must be one of: ["get" "post" "put" "patch" "delete" "head" "options"]`.
+
 ## ST: State and import
 
 ### ST1. Import works on every resource

@@ -30,7 +30,7 @@ Each entry has an ID, such as `S4`, that stays the same across versions of this 
 3. Fix everything that fails the plan in 1.0. These entries have the plan impact **Plan error**:
    - `resource` on `permitio_user_set` ([S4](#s4-permitio_user_setresource-is-removed)) and any `updated_at` ([S5](#s5-updated_at-is-read-only)): remove them.
    - Outputs that reference `auth_secret` ([S6](#s6-permitio_proxy_configauth_secret-is-sensitive)): mark them sensitive.
-   - `auth_mechanism = "Headers"` ([S7](#s7-headers-proxy-authentication-is-rejected)), and mapping rules that repeat a `url` and `http_method` ([S8](#s8-mapping-rules-with-the-same-url-and-http_method-are-rejected)).
+   - `auth_mechanism = "Headers"` ([S7](#s7-headers-proxy-authentication-is-rejected)), mapping rules that repeat a `url` and `http_method` ([S8](#s8-mapping-rules-with-the-same-url-and-http_method-are-rejected)), and an `http_method` that isn't a lower-case method the API takes ([S17](#s17-http_method-must-be-a-method-the-api-takes)).
    - A user set or resource set that has a parent in Permit and no `parent_id` in the configuration ([S10](#s10-removing-parent_id-fails-at-plan-time)).
    - A `timeout` of 0 or less, or an `api_url` that isn't an absolute `http` or `https` URL ([S11](#s11-the-provider-checks-api_url-and-timeout)).
    - An ID in an argument that names a resource, role or relation ([S15](#s15-arguments-that-name-a-resource-role-or-relation-reject-ids)), and a `permitio_resource_instance` without `tenant` ([S16](#s16-permitio_resource_instancetenant-is-required)).
@@ -63,6 +63,7 @@ Each entry has an ID, such as `S4`, that stays the same across versions of this 
 | [S14](#s14-mapping-rules-can-match-a-regular-expression) | Mapping rules can match a regular expression (`url_type`) | None |
 | [S15](#s15-arguments-that-name-a-resource-role-or-relation-reject-ids) | Arguments that name a resource, role or relation reject IDs | Plan error until they use keys; then None, Create or Replacement |
 | [S16](#s16-permitio_resource_instancetenant-is-required) | `permitio_resource_instance.tenant` is required | Plan error until it is set |
+| [S17](#s17-http_method-must-be-a-method-the-api-takes) | A mapping rule's `http_method` must be a method the API takes | Plan error until it is one |
 | [ST1](#st1-import-works-on-every-resource) | Import works on every resource | None |
 | [ST2](#st2-composite-import-ids-are-checked) | Composite import IDs are checked | Import error for a malformed ID |
 | [ST3](#st3-one-in-place-update-after-importing-with-empty-attributes) | One in-place update after importing with empty `attributes` | In-place update, once |
@@ -610,6 +611,18 @@ resource "permitio_resource_instance" "handbook" {
 ```
 
 **Plan impact:** Plan error (`The argument "tenant" is required`) until you set it.
+
+### S17. `http_method` must be a method the API takes
+
+**Bug fix: this could never work.**
+
+**What changed.** The `http_method` of each `mapping_rules` entry of `permitio_proxy_config` must be one of `get`, `post`, `put`, `patch`, `delete`, `head` or `options`, in lower case, or the plan fails. In 0.0.x, another value, such as `GET`, passed the plan, and the API rejected it on apply.
+
+**Who is affected.** Proxy configs whose mapping rules set `http_method` in upper case, or to another method.
+
+**What to do.** Write the method in lower case, such as `get`.
+
+**Plan impact:** Plan error (`value must be one of: ["get" "post" "put" "patch" "delete" "head" "options"]`) until it is one of them.
 
 ## ST: State and import
 
