@@ -122,6 +122,10 @@ func TestPermitConfigReadsProviderEnv(t *testing.T) {
 			name: "PERMITIO_API_URL and PERMITIO_TIMEOUT", url: "http://127.0.0.1:1",
 			timeout: "20", wantURL: "http://127.0.0.1:1", wantTimeout: 20 * time.Second,
 		},
+		{
+			name: "PERMITIO_API_URL with a trailing slash", url: "http://127.0.0.1:1/",
+			wantURL: "http://127.0.0.1:1", wantTimeout: DefaultTimeout,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

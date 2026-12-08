@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
-	"strings"
 
 	"github.com/permitio/permit-golang/pkg/models"
 	"github.com/permitio/permit-golang/pkg/permit"
@@ -104,7 +103,7 @@ func (c *resourceInstanceRoleAssignmentClient) listAssignmentsPage(ctx context.C
 		"per_page":          {strconv.Itoa(assignmentsPerPage)},
 	}
 	listURL := fmt.Sprintf("%s/v2/facts/%s/%s/role_assignments?%s",
-		strings.TrimSuffix(c.api.URL, "/"), url.PathEscape(c.api.ProjectID),
+		c.api.URL, url.PathEscape(c.api.ProjectID),
 		url.PathEscape(c.api.EnvironmentID), query.Encode())
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, listURL, nil)

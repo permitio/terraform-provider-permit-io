@@ -221,7 +221,7 @@ func testAccGroupsRequest(ctx context.Context, method, path string, body any) ([
 		requestBody = bytes.NewReader(encoded)
 	}
 	target := fmt.Sprintf("%s/v2/schema/%s/%s/groups%s",
-		strings.TrimSuffix(cfg.GetApiUrl(), "/"), url.PathEscape(scope.GetProject()),
+		cfg.GetApiUrl(), url.PathEscape(scope.GetProject()),
 		url.PathEscape(scope.GetEnvironment()), path)
 	req, err := http.NewRequestWithContext(ctx, method, target, requestBody)
 	if err != nil {

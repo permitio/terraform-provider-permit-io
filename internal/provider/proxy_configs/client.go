@@ -9,7 +9,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"strings"
 
 	"github.com/permitio/permit-golang/pkg/models"
 	"github.com/permitio/permit-golang/pkg/permit"
@@ -106,7 +105,7 @@ func (c *proxyConfigClient) update(
 		return proxyConfigModel{}, fmt.Errorf("encoding the proxy config update: %w", err)
 	}
 	configURL := fmt.Sprintf("%s/v2/facts/%s/%s/proxy_configs/%s",
-		strings.TrimSuffix(c.api.URL, "/"), url.PathEscape(c.api.ProjectID),
+		c.api.URL, url.PathEscape(c.api.ProjectID),
 		url.PathEscape(c.api.EnvironmentID), url.PathEscape(ident(plan)))
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPatch, configURL, bytes.NewReader(body))

@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
-	"strings"
 
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/config"
@@ -34,7 +33,7 @@ func (c *groupResourceInstanceRoleAssignmentClient) rolesURL(group string) (stri
 		return "", errNotConfigured
 	}
 	return fmt.Sprintf("%s/v2/schema/%s/%s/groups/%s/roles",
-		strings.TrimSuffix(c.api.URL, "/"), url.PathEscape(c.api.ProjectID),
+		c.api.URL, url.PathEscape(c.api.ProjectID),
 		url.PathEscape(c.api.EnvironmentID), url.PathEscape(group)), nil
 }
 
