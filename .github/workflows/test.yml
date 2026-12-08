@@ -222,7 +222,9 @@ jobs:
       # v0.0.25 was published for every leg's platform, so the test is required on
       # every leg. checkgotest is built first because go run turns every non-zero
       # exit into 1. OpenTofu reads a provider source without a hostname as
-      # registry.opentofu.org, so its legs attach this build there.
+      # registry.opentofu.org, so its legs attach this build there. The skip pattern
+      # drops the acceptance tests, such as TestAccRoleDerivation, but not vulnscan's
+      # TestAccept* unit tests.
       - name: Run offline tests
         env:
           CLI: ${{ matrix.cli }}
@@ -245,7 +247,7 @@ jobs:
           export TF_ACC_TERRAFORM_PATH="$RUNNER_TEMP/cli/$CLI$exe"
           "$TF_ACC_TERRAFORM_PATH" version
           go build -o "$RUNNER_TEMP/checkgotest$exe" ./internal/acctest/checkgotest
-          go test -count=1 -json -skip '^TestAcc' ./... |
+          go test -count=1 -json -skip '^TestAcc[A-Z]' ./... |
             "$RUNNER_TEMP/checkgotest$exe" -require "$REQUIRED_TEST" \
               -require "$REQUIRED_UPGRADE_TEST" -require "$REQUIRED_CONSUMER_TEST" \
               -require "$REQUIRED_EXAMPLES_TEST"

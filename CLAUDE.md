@@ -6,7 +6,7 @@ Terraform provider for Permit.io - manages Permit.io resources (resources, roles
 ## Build & Test
 ```bash
 GOTOOLCHAIN=auto go build ./...                    # Build
-GOTOOLCHAIN=auto go test -count=1 -skip '^TestAcc' ./...  # Unit and offline tests (mock Permit API, no key needed)
+GOTOOLCHAIN=auto go test -count=1 -skip '^TestAcc[A-Z]' ./...  # Unit and offline tests (mock Permit API, no key needed)
 PERMITIO_API_KEY=<key> GOTOOLCHAIN=auto TF_ACC=1 go test ./internal/provider/ -run <TestName> -v -timeout 300s  # Acceptance tests
 prek install && prek run --all-files  # Hooks, as the CI prek job runs them (prek >= 0.5.4)
 GOTOOLCHAIN=auto go build -o /tmp/vulnscan ./internal/acctest/vulnscan && GOTOOLCHAIN=auto /tmp/vulnscan -mode source -accept .github/vulnscan-accept.txt ./...  # Vulnerability scan, as CI runs it
