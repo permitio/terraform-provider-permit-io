@@ -811,7 +811,7 @@ provider "permitio" {}
 - `permitio_group_resource_instance_role_assignment`: in a group with more than 30 roles, the other assignments read as deleted in 0.0.25, so every plan created them again. Also in 0.0.26.
 - `permitio_role_assignment`: the API's list also holds the user's assignments of a resource role with the same key on resource instances. 0.0.x took the first row, so a tenant-level assignment deleted outside Terraform still read as present while an instance-level one existed. 1.0 skips instance-level rows.
 
-A list error on any page fails the read instead of counting as not found.
+An error on any page fails the read, except a 404, which counts as gone: the refresh removes the assignment from the state, and the plan creates it again ([B1](#b1-objects-deleted-outside-terraform-are-created-again)).
 
 **Who is affected.** Users and groups with many assignments, and users with both tenant-level and instance-level assignments of a role with the same key.
 
