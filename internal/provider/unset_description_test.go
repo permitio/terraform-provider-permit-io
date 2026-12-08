@@ -18,7 +18,7 @@ const descriptionSetOutside = "Set in the Permit UI"
 // tenant and a relation configured without a description, and a resource without
 // a urn, leave them out of the requests that create and update them instead of
 // sending "". The objects then get no description, and a description set outside
-// Terraform survives an update that does not mention it (PER-16604).
+// Terraform survives an update that does not mention it.
 func TestUnsetDescriptionIsLeftOut(t *testing.T) {
 	m := mockpermit.New(t, mockpermit.Resources, mockpermit.Roles, mockpermit.ResourceRoles,
 		mockpermit.Tenants, mockpermit.ResourceRelations)

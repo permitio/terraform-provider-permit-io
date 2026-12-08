@@ -13,7 +13,7 @@ import (
 
 // TestAccTenantAttributesRemoved checks against the Permit API that removing the
 // attributes from a tenant's configuration clears them in Permit, and leaves them
-// null in the state (PER-16603).
+// null in the state.
 func TestAccTenantAttributesRemoved(t *testing.T) {
 	key := acctest.RandomWithPrefix(testAccKeyPrefix)
 	const address = "permitio_tenant.test"
