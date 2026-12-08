@@ -63,16 +63,21 @@ jobs:
           go-version-file: 'go.mod'
       - run: go mod download
       # Lists the provider schema changes a pull request makes, labelled BREAKING or
-      # non-breaking, in the job summary. Breaking changes are expected while 1.0.0 is
-      # prepared, so they are reported, not failed. schemadiff exits 0 (no breaking
-      # change), 1 (breaking changes) or 2 (could not compare), and 2 fails the step.
-      # The checkout keeps no token, so the base branch comes from the public URL.
-      - name: Report provider schema changes
+      # non-breaking, in the job summary. schemadiff exits 0 (no breaking change), 1
+      # (breaking changes) or 2 (could not compare). A breaking change fails the step
+      # unless the pull request has the breaking-change label, which takes triage
+      # access to add; 2 always fails it. A base branch with no schema snapshot to
+      # compare with, such as main before 1.0.0, passes. The labels come from the event
+      # that started the run, and a re-run reuses that event: after adding the label,
+      # push again, or close and reopen the pull request. The checkout keeps no token,
+      # so the base branch comes from the public URL.
+      - name: Check provider schema changes
         if: github.event_name == 'pull_request'
         shell: bash
         env:
           BASE_REF: ${{ github.base_ref }}
           SCHEMA: internal/provider/testdata/provider-schema.json
+          LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
         run: |
           go build -o "$RUNNER_TEMP/schemadiff" ./internal/acctest/schemadiff
           git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$BASE_REF"
@@ -95,7 +100,20 @@ jobs:
           } >>"$GITHUB_STEP_SUMMARY"
           case $status in
             0) ;;
-            1) echo "::warning title=Breaking schema changes::See the job summary." ;;
+            1)
+              if ! allowed=$(jq 'any(.[]; . == "breaking-change")' <<<"$LABELS"); then
+                echo "::error title=Breaking schema changes::Could not read the labels."
+                exit 2
+              fi
+              if [[ $allowed != true ]]; then
+                echo "::error title=Breaking schema changes::See the job summary. If they" \
+                  "are intended, add the breaking-change label, then push again or close" \
+                  "and reopen the pull request."
+                exit 1
+              fi
+              echo "::warning title=Breaking schema changes::Allowed by the breaking-change" \
+                "label; see the job summary."
+              ;;
             *) exit "$status" ;;
           esac
       # golangci-lint runs in the prek job. vulnscan runs govulncheck, whose version
