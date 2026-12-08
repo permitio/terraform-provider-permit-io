@@ -492,7 +492,8 @@ command.
 
 - Detect: nothing certain in the configuration. The plan shows an in-place update of a
   `permitio_proxy_config` when Permit holds rules the configuration doesn't, such as
-  rules added outside Terraform.
+  rules added outside Terraform. An apply that updates the proxy config also removes
+  rules added in Permit after the plan.
 - Edit: add every rule to keep to the configuration.
 - Safety: NEEDS-REVIEW.
 - Scanner: not reported.

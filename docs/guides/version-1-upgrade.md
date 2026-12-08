@@ -901,7 +901,7 @@ resource "permitio_tenant" "acme" {
 
 **Bug fix: this could never work.**
 
-**What changed.** An update of `permitio_proxy_config` removes every rule in the state and adds the planned rules, in one request. Removing a rule, or changing its `url` or `http_method`, now removes the old rule in Permit. In 0.0.x, the old rule stayed and the apply failed. After every apply, Permit holds exactly the configured rules in the configured order.
+**What changed.** An update of `permitio_proxy_config` reads the rules Permit holds, then removes them all and adds the planned rules in one request. So it also removes rules added in Permit after the plan, and it sends two requests: the read and the update. Removing a rule, or changing its `url` or `http_method`, now removes the old rule in Permit. In 0.0.x, the old rule stayed and the apply failed. After every apply, Permit holds exactly the configured rules in the configured order.
 
 **Who is affected.** Proxy configs whose rules change, and proxy configs with rules added outside Terraform: the next apply removes them.
 
