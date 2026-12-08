@@ -765,13 +765,13 @@ provider "permitio" {
 
 ### B3. The provider checks the API key on every run
 
-**What changed.** When the provider starts, it asks the API once for the key's organization, project and environment. It does this on every run that uses the provider, including `terraform plan -refresh=false` and a plan whose objects are all still to be created. A bad key, or an API it can't reach, fails there with the HTTP status, the API's message and a hint on what to check. In 0.0.x, the failure came on the first request as `ErrorCode: ContextError … invalid -`, and a plan that sent no request, such as one whose objects were all still to be created, succeeded with an invalid key.
+**What changed.** When the provider starts, it asks the API once for the key's organization, project and environment. It does this on every run that uses the provider, including `terraform plan -refresh=false` and a plan whose objects are all still to be created. A bad key, or an API it can't reach, fails there with the HTTP status, the API's message and a hint on what to check. A project-level or organization-level key fails there too, with an error that names the key's level (`Permit.io API key is not environment-level`): the provider manages one environment and needs an environment-level key. In 0.0.x, the failure came on the first request as `ErrorCode: ContextError … invalid -`, and a plan that sent no request, such as one whose objects were all still to be created, succeeded with an invalid key.
 
-**Who is affected.** Pipelines that plan without a valid API key or without network access to the API. `terraform validate` doesn't configure the provider, so it makes no API call and isn't affected.
+**Who is affected.** Pipelines that plan without a valid environment-level API key or without network access to the API. `terraform validate` doesn't configure the provider, so it makes no API call and isn't affected.
 
 **What to do.** Give every run that plans or applies a valid environment-level API key and access to the API.
 
-**Plan impact:** None with a valid key. Plan error with an invalid or missing key.
+**Plan impact:** None with a valid environment-level key. Plan error with an invalid or missing key, or a project-level or organization-level key.
 
 ### B4. The provider block overrides environment variables
 

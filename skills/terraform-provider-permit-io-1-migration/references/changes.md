@@ -387,8 +387,9 @@ command.
 [Guide: B3](https://registry.terraform.io/providers/permitio/permit-io/latest/docs/guides/version-1-upgrade#b3-the-provider-checks-the-api-key-on-every-run)
 
 - Detect: nothing in the configuration. Pipelines that plan with no valid key or no
-  network access to the API, such as a plan-only job with a dummy key.
-  `terraform validate` needs no key.
+  network access to the API, such as a plan-only job with a dummy key, and runs with a
+  project-level or organization-level key, which fail with
+  `Permit.io API key is not environment-level`. `terraform validate` needs no key.
 - Edit: give every plan and apply a valid environment-level API key, from the
   environment or a sensitive variable. Never write a key into a file or print it.
 - Safety: NEEDS-REVIEW.
