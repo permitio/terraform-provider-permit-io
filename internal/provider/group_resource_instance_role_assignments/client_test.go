@@ -471,6 +471,58 @@ func TestErrorsRedactCredentials(t *testing.T) {
 	}
 }
 
+// TestUnexpectedSuccessHidesTheBody answers each call with a success status it does
+// not expect and a body full of credentials and other data, and checks that the
+// call fails with an error that gives only the status, as does the diagnostic the
+// resource makes of it: the body of a successful response is never shown.
+func TestUnexpectedSuccessHidesTheBody(t *testing.T) {
+	tests := []struct {
+		call   string
+		status int
+		want   string
+	}{
+		{"Create", http.StatusAccepted, "API request answered with unexpected status 202 Accepted"},
+		{"Create", http.StatusNoContent,
+			"API request answered with unexpected status 204 No Content"},
+		{"Read", http.StatusCreated, "API request answered with unexpected status 201 Created"},
+		{"Delete", http.StatusAccepted, "API request answered with unexpected status 202 Accepted"},
+	}
+	for _, tt := range tests {
+		t.Run(fmt.Sprintf("%s %d", tt.call, tt.status), func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(
+				func(w http.ResponseWriter, _ *http.Request) {
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(tt.status)
+					// A 204 has no body: the server drops it.
+					_, _ = io.WriteString(w, mockpermit.CredentialsBody)
+				}))
+			defer server.Close()
+			api := testAPI(httpclient.New("test"), server.URL)
+			api.Key = mockpermit.APIKey
+
+			err := clientCalls[tt.call](t.Context(),
+				&groupResourceInstanceRoleAssignmentClient{api: api})
+
+			if err == nil || !strings.HasSuffix(err.Error(), tt.want) {
+				t.Fatalf("%s() error = %v, want one that ends with %q", tt.call, err, tt.want)
+			}
+			detail := common.APIErrorDetail(strings.ToLower(tt.call),
+				"group resource instance role assignment", "developers", err)
+			if !strings.HasSuffix(detail, ": "+tt.want) {
+				t.Errorf("APIErrorDetail = %q, want it to end with %q", detail, tt.want)
+			}
+			for _, shown := range []string{err.Error(), detail} {
+				for _, hidden := range append([]string{"billing", "INVALID_PROXY_CONFIG",
+					"[REDACTED]"}, mockpermit.Credentials...) {
+					if strings.Contains(shown, hidden) {
+						t.Errorf("%q shows %q from the body", shown, hidden)
+					}
+				}
+			}
+		})
+	}
+}
+
 // TestRequestsNeedTheProviderConfiguration checks that a client the provider has
 // not configured, or configured with an API key that is not scoped to one
 // environment, fails every call without sending a request, even when API keys are

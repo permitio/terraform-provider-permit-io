@@ -34,7 +34,15 @@ func NewAPIStatusError(statusCode int, body []byte, apiKey string) *APIStatusErr
 	return &APIStatusError{statusCode: statusCode, body: RedactCredentials(string(body), apiKey)}
 }
 
+// Error gives the status and the body of a failed response. For a status below
+// 300, which the provider's request did not expect, it gives only the status: the
+// body of a successful response is the object itself, which can hold private data
+// besides credentials, so it is never shown, as APIErrorDetail never shows it.
 func (e *APIStatusError) Error() string {
+	if e.statusCode < http.StatusMultipleChoices {
+		return strings.TrimSpace(fmt.Sprintf("API request answered with unexpected status %d %s",
+			e.statusCode, http.StatusText(e.statusCode)))
+	}
 	return fmt.Sprintf("API request failed with status %d: %s", e.statusCode, e.body)
 }
 

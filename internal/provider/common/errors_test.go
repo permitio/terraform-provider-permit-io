@@ -264,7 +264,7 @@ func TestAPIErrorDetailRedactsCredentials(t *testing.T) {
 		{
 			"error of a successful response to the provider's own request",
 			NewAPIStatusError(http.StatusCreated, []byte(body), mockpermit.APIKey),
-			prefix + "API request failed with status 201: " + mockpermit.RedactedCredentialsBody,
+			prefix + "API request answered with unexpected status 201 Created",
 		},
 	}
 
@@ -287,6 +287,46 @@ func TestNewAPIStatusErrorRedactsCredentials(t *testing.T) {
 	want := "API request failed with status 400: " + mockpermit.RedactedCredentialsBody
 	if got := err.Error(); got != want {
 		t.Errorf("NewAPIStatusError().Error() =\n%q, want\n%q", got, want)
+	}
+}
+
+// TestAPIStatusErrorHidesSuccessfulResponseBodies checks that the error of a
+// successful response that the provider's own request did not expect gives only
+// the status, never the body, which is the object itself, even when the error holds
+// the body, and that so does the diagnostic made of it.
+func TestAPIStatusErrorHidesSuccessfulResponseBodies(t *testing.T) {
+	body := mockpermit.CredentialsBody
+	tests := []struct {
+		name string
+		err  *APIStatusError
+		want string
+	}{
+		{"200", NewAPIStatusError(http.StatusOK, []byte(body), mockpermit.APIKey),
+			"API request answered with unexpected status 200 OK"},
+		{"201", NewAPIStatusError(http.StatusCreated, []byte(body), mockpermit.APIKey),
+			"API request answered with unexpected status 201 Created"},
+		{"202", NewAPIStatusError(http.StatusAccepted, []byte(body), mockpermit.APIKey),
+			"API request answered with unexpected status 202 Accepted"},
+		{"204", NewAPIStatusError(http.StatusNoContent, []byte(body), mockpermit.APIKey),
+			"API request answered with unexpected status 204 No Content"},
+		{"299, which has no name", NewAPIStatusError(299, []byte(body), mockpermit.APIKey),
+			"API request answered with unexpected status 299"},
+		{"202 that holds the body", &APIStatusError{statusCode: http.StatusAccepted, body: body},
+			"API request answered with unexpected status 202 Accepted"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := tt.err.Error(); got != tt.want {
+				t.Errorf("Error() = %q, want %q", got, tt.want)
+			}
+			detail := APIErrorDetail("create", "group resource instance role assignment",
+				"developers", fmt.Errorf("assign: %w", tt.err))
+			want := `Unable to create group resource instance role assignment "developers": ` +
+				"assign: " + tt.want
+			if detail != want {
+				t.Errorf("APIErrorDetail =\n%q, want\n%q", detail, want)
+			}
+		})
 	}
 }
 

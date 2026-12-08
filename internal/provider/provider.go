@@ -225,10 +225,11 @@ func resolveSettings(config PermitProviderModel) (providerSettings, diag.Diagnos
 		if isAbsoluteHTTPURL(value) {
 			settings.apiURL = value
 		} else {
+			// An API key put in the wrong variable is not shown.
 			diags.AddError("Invalid "+apiURLEnvVar+" environment variable",
 				fmt.Sprintf("%s is %q, which is not an absolute http or https URL such as %s. "+
 					"It sets api_url when the provider block leaves api_url out.",
-					apiURLEnvVar, value, DefaultApiUrl))
+					apiURLEnvVar, common.RedactCredentials(value, settings.apiKey), DefaultApiUrl))
 		}
 	}
 
@@ -274,9 +275,12 @@ func (apiURLValidator) ValidateString(
 		return
 	}
 	if value := req.ConfigValue.ValueString(); !isAbsoluteHTTPURL(value) {
+		// An API key put in api_url by mistake is not shown. The validator does not
+		// know the provider's API key, so only values that start with permit_key_
+		// are redacted.
 		resp.Diagnostics.AddAttributeError(req.Path, "Invalid Permit.io API URL",
 			fmt.Sprintf("api_url is %q, which is not an absolute http or https URL such as %s.",
-				value, DefaultApiUrl))
+				common.RedactCredentials(value, ""), DefaultApiUrl))
 	}
 }
 
