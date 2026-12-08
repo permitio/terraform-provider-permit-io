@@ -19,6 +19,7 @@ concurrency: ${{ github.workflow }}
 jobs:
   generate:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:
