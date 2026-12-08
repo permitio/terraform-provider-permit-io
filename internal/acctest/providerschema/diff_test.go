@@ -27,7 +27,9 @@ func baseFixture() Snapshot {
 		}},
 		Resources: map[string]Schema{
 			"example_thing": {
-				Description: "A thing.",
+				Version:        1,
+				Description:    "A thing.",
+				StateUpgraders: []int64{0},
 				Attributes: map[string]Attribute{
 					"id": {Type: "string", Computed: true,
 						PlanModifiers: []string{useStateForUnknown}},
@@ -545,9 +547,44 @@ func TestDiff(t *testing.T) {
 				s.Resources["example_other"] = other
 			},
 			want: []string{
-				"non-breaking  resource example_other: schema version changed from 0 to 1",
+				"BREAKING      resource example_other: schema version changed from 0 to 1 " +
+					"with no state upgrader from version 0: existing state fails to upgrade",
 				"non-breaking  resource example_other: deprecated: Use example_thing.",
 			},
+		},
+		{
+			name: "schema version raised with a state upgrader from the base version",
+			change: func(s *Snapshot) {
+				other := s.Resources["example_other"]
+				other.Version = 1
+				other.StateUpgraders = []int64{0}
+				s.Resources["example_other"] = other
+			},
+			want: []string{
+				"non-breaking  resource example_other: schema version changed from 0 to 1, " +
+					"with a state upgrader from version 0",
+				"non-breaking  resource example_other: state upgrader from version 0 added",
+			},
+		},
+		{
+			name: "schema version raised with a state upgrader from another version only",
+			change: func(s *Snapshot) {
+				thing := s.Resources["example_thing"]
+				thing.Version = 2
+				s.Resources["example_thing"] = thing
+			},
+			want: []string{"BREAKING      " + subject + "schema version changed from 1 to 2 " +
+				"with no state upgrader from version 1: existing state fails to upgrade"},
+		},
+		{
+			name: "schema version lowered",
+			change: func(s *Snapshot) {
+				thing := s.Resources["example_thing"]
+				thing.Version = 0
+				s.Resources["example_thing"] = thing
+			},
+			want: []string{"BREAKING      " + subject + "schema version changed from 1 to 0: " +
+				"Terraform refuses state written at a higher version"},
 		},
 	}
 	for _, tt := range tests {

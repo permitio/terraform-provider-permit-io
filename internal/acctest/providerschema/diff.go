@@ -39,14 +39,16 @@ func (c Change) String() string {
 // plan modifier that forces replacement, or one other than the framework's
 // UseStateForUnknown and UseNonNullStateForUnknown, which may fail a plan;
 // changes the default of an attribute that forces replacement, or adds an
-// attribute with both, which replaces existing objects that leave it unset; or
+// attribute with both, which replaces existing objects that leave it unset;
 // removes an ImportState or MoveState method or a state upgrader, which imports,
-// moved blocks or existing state rely on. A custom type is breaking because it
-// validates values and decides when two values are equal. Any other difference,
-// such as an added optional attribute, a deprecation, a changed description, a
-// removed validator or plan modifier, or another changed default, is listed as
-// non-breaking. Attributes and blocks under a removed or added parent are covered
-// by the parent's change and not listed again.
+// moved blocks or existing state rely on; or lowers the schema version, or raises
+// it with no state upgrader from the base's version, so existing state cannot be
+// read. A custom type is breaking because it validates values and decides when
+// two values are equal. Any other difference, such as an added optional
+// attribute, a deprecation, a changed description, a removed validator or plan
+// modifier, or another changed default, is listed as non-breaking. Attributes and
+// blocks under a removed or added parent are covered by the parent's change and
+// not listed again.
 func Diff(base, head Snapshot) []Change {
 	d := differ{}
 	d.subject = "provider"
@@ -86,9 +88,7 @@ func (d *differ) schemas(kind string, base, head map[string]Schema) {
 }
 
 func (d *differ) schema(base, head Schema) {
-	if base.Version != head.Version {
-		d.add(false, "schema version changed from %d to %d", base.Version, head.Version)
-	}
+	d.version(base, head)
 	if base.Description != head.Description {
 		d.add(false, "description changed")
 	}
@@ -207,6 +207,24 @@ func (d *differ) block(what string, base, head Block) {
 	}
 	d.planModifiers(what, base.PlanModifiers, head.PlanModifiers)
 	d.validators(what, base.Validators, head.Validators)
+}
+
+// version reports a schema version change. Terraform refuses state written at a
+// higher version than the schema's, and the framework upgrades state from a lower
+// one only with a state upgrader from that version.
+func (d *differ) version(base, head Schema) {
+	switch {
+	case head.Version < base.Version:
+		d.add(true, "schema version changed from %d to %d: Terraform refuses state "+
+			"written at a higher version", base.Version, head.Version)
+	case head.Version > base.Version && !slices.Contains(head.StateUpgraders, base.Version):
+		d.add(true, "schema version changed from %d to %d with no state upgrader from "+
+			"version %d: existing state fails to upgrade", base.Version, head.Version,
+			base.Version)
+	case head.Version > base.Version:
+		d.add(false, "schema version changed from %d to %d, with a state upgrader from "+
+			"version %d", base.Version, head.Version, base.Version)
+	}
 }
 
 func (d *differ) customType(what, base, head string) {
