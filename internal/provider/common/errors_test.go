@@ -158,10 +158,25 @@ func TestAPIErrorDetail(t *testing.T) {
 			prefix + "role assignment not found",
 		},
 		{
-			"API key in the body",
+			"API key in the body of an SDK error",
 			sdkErrorWithBody(t, http.StatusUnauthorized,
 				`{"message":"Bad key permit_key_AbC123-x_y for this environment"}`),
-			prefix + "401 Unauthorized: Bad key [redacted API key] for this environment",
+			prefix + "401 Unauthorized: Bad key [REDACTED] for this environment",
+		},
+		// The SDK does not redact these two, so the provider must.
+		{
+			"API key in the body of an OpenAPI error",
+			openAPIErrorWithBody(t, http.StatusUnauthorized,
+				`{"message":"Bad key permit_key_AbC123-x_y for this environment"}`),
+			prefix + "401 Unauthorized: Bad key [REDACTED] for this environment",
+		},
+		{
+			"API key in the body of the provider's own request",
+			&APIStatusError{
+				StatusCode: http.StatusUnauthorized,
+				Body:       `{"message":"Bad key permit_key_AbC123-x_y for this environment"}`,
+			},
+			prefix + "401 Unauthorized: Bad key [REDACTED] for this environment",
 		},
 		{
 			"long body",
@@ -186,17 +201,22 @@ func TestAPIErrorDetail(t *testing.T) {
 }
 
 // TestAPIErrorDetailHidesSuccessfulResponses answers a request with a 200 whose
-// body the SDK cannot decode and holds a secret, and checks that the detail gives
-// the decode error, not the status and the body, both for the generated client's
-// error and for the SDK's error that wraps it with the response.
+// body the SDK cannot decode and holds a secret and private data, and checks that
+// the detail gives the decode error, not the status and the body, both for the
+// generated client's error and for the SDK's error that wraps it with the response.
+// The SDK redacts the secret in its error's body but keeps the private data, which
+// is under a key that names no credential, so only the provider hides it.
 func TestAPIErrorDetailHidesSuccessfulResponses(t *testing.T) {
-	const secret = "Bearer s3cr3t-t0ken"
+	const (
+		secret  = "Bearer s3cr3t-t0ken"
+		private = "private billing note"
+	)
 	response, openAPIErr := openAPIResponse(t, http.StatusOK,
-		`{"key": 5, "secret": "`+secret+`"}`)
+		`{"key": 5, "secret": "`+secret+`", "description": "`+private+`"}`)
 	sdkErr := permitErrors.HttpErrorHandle(openAPIErr, response)
 	var permitErr permitErrors.PermitError
 	if !errors.As(sdkErr, &permitErr) || permitErr.StatusCode != http.StatusOK ||
-		!strings.Contains(permitErr.ResponseBody, secret) {
+		!strings.Contains(permitErr.ResponseBody, private) {
 		t.Fatalf("the SDK error %#v does not hold the 200 response and its body", sdkErr)
 	}
 
@@ -210,7 +230,7 @@ func TestAPIErrorDetailHidesSuccessfulResponses(t *testing.T) {
 					t.Errorf("APIErrorDetail = %q, want it to contain %q", got, want)
 				}
 			}
-			for _, hidden := range []string{secret, "200 OK"} {
+			for _, hidden := range []string{secret, private, "200 OK"} {
 				if strings.Contains(got, hidden) {
 					t.Errorf("APIErrorDetail = %q, want it without %q", got, hidden)
 				}
@@ -248,7 +268,14 @@ func sdkErrorWithBody(t *testing.T, status int, body string) error {
 // with this status, which the SDK passes on unwrapped from ResourceAttributes.Get.
 func openAPIError(t *testing.T, status int) error {
 	t.Helper()
-	_, err := openAPIResponse(t, status, notFoundBody)
+	return openAPIErrorWithBody(t, status, notFoundBody)
+}
+
+// openAPIErrorWithBody returns the error the SDK's generated client returns for a
+// response with this status and body.
+func openAPIErrorWithBody(t *testing.T, status int, body string) error {
+	t.Helper()
+	_, err := openAPIResponse(t, status, body)
 	return err
 }
 

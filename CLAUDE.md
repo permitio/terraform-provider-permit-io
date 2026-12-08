@@ -47,4 +47,4 @@ GOTOOLCHAIN=auto go build -o /tmp/mutationgate ./internal/acctest/mutationgate &
 - Each resource type has: `resource.go` (schema + CRUD), `client.go` (API calls), `model.go` (data models)
 - `internal/provider/common/` - Shared utilities
 - `internal/acctest/` - Test support: `mockpermit` (the fake Permit API) and `checkgotest` (the CI test result checker)
-- SDK: `github.com/permitio/permit-golang` v1.2.8
+- SDK: `github.com/permitio/permit-golang` v1.3.0

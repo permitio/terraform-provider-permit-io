@@ -296,10 +296,11 @@ func newClientConfig(
 const apiKeyScopePath = "/v2/api-key/scope"
 
 // resolveAPIKeyScope asks the Permit API which organization, project and
-// environment the API key belongs to. The SDK needs the answer for every call.
-// Unless it is given one, the SDK asks on the first call, and again on every call
-// that starts before an answer arrives, with no lock around where it keeps the
-// answer, and it reports a failure without the API's status or message.
+// environment the API key belongs to. The SDK needs the answer for every call, and
+// the requests the provider sends itself need the project and environment IDs.
+// Asking here fails Configure, before any object is read, with the API's status,
+// its message and a hint. Left to ask on its first call, the SDK reports a failure
+// without the API's message.
 func resolveAPIKeyScope(
 	ctx context.Context, cfg *permitConfig.PermitConfig,
 ) (*permitConfig.PermitContext, error) {

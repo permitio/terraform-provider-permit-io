@@ -75,8 +75,15 @@ func statusLineCode(statusLine string) int {
 const maxMessageLength = 1000
 
 // apiKeyPattern matches a Permit API key, which APIErrorDetail never shows, even
-// when a response repeats one.
+// when a response repeats one. The SDK redacts the errors it makes itself, but not
+// the generated client's errors that ResourceAttributes returns, nor the
+// APIStatusError of the provider's own requests.
 var apiKeyPattern = regexp.MustCompile(`permit_key_[A-Za-z0-9_-]+`)
+
+// redactedMarker replaces each API key that APIErrorDetail redacts. The SDK puts
+// the same marker in its errors, so a diagnostic shows one marker whichever of the
+// two redacted a key.
+const redactedMarker = "[REDACTED]"
 
 // APIErrorDetail returns the detail of the diagnostic for err, the error of an
 // operation such as "create" on the objectType object with this key, for example:
@@ -200,7 +207,7 @@ func shorten(text string) string {
 
 // redact replaces every Permit API key in text.
 func redact(text string) string {
-	return apiKeyPattern.ReplaceAllString(text, "[redacted API key]")
+	return apiKeyPattern.ReplaceAllString(text, redactedMarker)
 }
 
 // AddReplaceOnlyUpdateError adds the error that Update reports for an objectType

@@ -66,8 +66,8 @@ func configuredClient(t *testing.T) *permit.Client {
 
 // TestConfigureResolvesScopeOnce creates 50 tenants at once through the client
 // Configure hands to resources, as a parallel apply does. The API key scope is
-// read once, in Configure: the SDK would otherwise read it again on every call
-// that starts before one has finished, racing on where it stores the answer.
+// read once, in Configure, which hands resources a client that already has it, so
+// the SDK never reads it again.
 func TestConfigureResolvesScopeOnce(t *testing.T) {
 	m := mockpermit.New(t, mockpermit.Tenants)
 	client := configuredClient(t)

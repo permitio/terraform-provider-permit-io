@@ -76,8 +76,7 @@ func (c *roleAssignmentClient) findAssignment(ctx context.Context,
 			return RoleAssignmentModel{}, false,
 				fmt.Errorf("list role assignments (page %d): %w", page, err)
 		}
-		// The SDK returns nil for an empty page.
-		if assignments == nil || len(*assignments) == 0 {
+		if len(*assignments) == 0 {
 			return RoleAssignmentModel{}, false, nil
 		}
 		for _, a := range *assignments {
