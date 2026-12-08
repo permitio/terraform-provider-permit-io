@@ -942,6 +942,14 @@ jobs:
               ;;
           esac
 
+  # The migration skill's tests (skill.yml), on every event like the other jobs, so
+  # CI gates them and a release runs them through its call of this workflow.
+  skill:
+    name: Migration skill
+    permissions:
+      contents: read
+    uses: ./.github/workflows/skill.yml
+
   # The one check to require. It runs whatever happened to the jobs it needs, since
   # a skipped required check counts as passing, and fails unless each of them
   # succeeded: a failed, cancelled or skipped job fails it. Acceptance runs without
@@ -953,7 +961,7 @@ jobs:
   ci:
     name: CI
     if: always()
-    needs: [build, coverage, dependency-review, generate, goreleaser, offline, prek, test]
+    needs: [build, coverage, dependency-review, generate, goreleaser, offline, prek, skill, test]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -962,7 +970,7 @@ jobs:
         env:
           NEEDS: ${{ toJSON(needs) }}
           EVENT: ${{ github.event_name }}
-          EXPECTED_JOBS: 8
+          EXPECTED_JOBS: 9
         run: |
           if ! results=$(jq -r 'to_entries[] | "\(.key) \(.value.result)"' <<<"$NEEDS"); then
             echo "::error title=CI::Could not read the job results."

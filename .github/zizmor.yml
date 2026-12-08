@@ -1,4 +1,5 @@
-# The release workflow calls the test workflow as ./.github/workflows/test.yml.
+# The release workflow calls the test workflow as ./.github/workflows/test.yml, and
+# the test workflow calls the skill workflow as ./.github/workflows/skill.yml.
 # zizmor asks for GitHub's self-repository syntax ($/...) instead, but actionlint
 # (v1.7.12) rejects it. Every other finding, including a new one of this rule in
 # another file, fails the hook.
@@ -6,3 +7,4 @@ rules:
   self-repository:
     ignore:
       - release.yml
+      - test.yml

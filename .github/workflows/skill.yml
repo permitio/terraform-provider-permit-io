@@ -1,22 +1,14 @@
-# Runs the tests of the 1.0 migration skill (skills/) when a pull request changes the
-# skill or the upgrade guide it follows: the scanner against its fixtures, and
-# references/changes.md against the guide's entries. Not a required check: CI in
-# test.yml does not need this job.
+# The tests of the 1.0 migration skill (skills/): the scanner against its fixtures,
+# references/changes.md against the upgrade guide's entries, and the scanner's
+# version floors against README.md. test.yml calls this workflow on every run, and
+# its CI job needs that call, so the skill gates pull requests and, through
+# release.yml's call of test.yml, every release.
 name: Migration skill
 
 on:
-  pull_request:
-    paths:
-      - 'skills/**'
-      - 'docs/guides/version-1-upgrade.md'
-      - 'templates/guides/version-1-upgrade.md.tmpl'
-      - '.github/workflows/skill.yml'
+  workflow_call:
 
 permissions: {}
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
 
 jobs:
   tests:
@@ -25,6 +17,11 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
+    # Per job, as in test.yml: a called workflow shares the caller's github.workflow,
+    # so a workflow-level group would be the release run's own and deadlock it.
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.ref }}-skill-${{ matrix.python }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     strategy:
       fail-fast: false
       matrix:
@@ -42,7 +39,7 @@ jobs:
       - name: Run the skill tests
         shell: bash
         env:
-          MIN_TESTS: 26
+          MIN_TESTS: 35
         run: |
           status=0
           python -m unittest discover -s skills/tests -v 2>&1 |
