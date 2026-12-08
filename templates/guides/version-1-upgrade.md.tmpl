@@ -819,17 +819,17 @@ provider "permitio" {
 
 ### B7. Role assignment reads find every assignment
 
-**What changed.** The assignment resources read every page of the API's lists:
+**What changed.** The assignment resources find every assignment:
 
-- `permitio_resource_instance_role_assignment`: an assignment past the first 100 read as deleted in 0.0.x, so every plan created it again.
-- `permitio_group_resource_instance_role_assignment`: in a group with more than 30 roles, the other assignments read as deleted in 0.0.25, so every plan created them again. Also in 0.0.26.
+- `permitio_resource_instance_role_assignment`: an assignment past the first 100 read as deleted in 0.0.x, so every plan created it again. 1.0 sends one list request, filtered by the user, role, tenant and resource instance, which holds the assignment or shows it gone. It reads further pages only while a page holds other assignments alone, which only an API that ignored the filter would send.
+- `permitio_group_resource_instance_role_assignment`: in a group with more than 30 roles, the other assignments read as deleted in 0.0.25, so every plan created them again. 1.0 reads every page of the group's roles. Also in 0.0.26. Permit doesn't return the tenant of a group's role, so the read and an import can't check `tenant`: an assignment with a tenant other than the instance's reads as present. When Permit answers the removal of an assignment with a 404, the destroy lists the group's roles. It succeeds when the group or the role is gone. Otherwise it fails, and says to remove the assignment from the state with `terraform state rm` and import it again with the tenant of the resource instance ([ST1](#st1-import-works-on-every-resource)).
 - `permitio_role_assignment`: the API's list also holds the user's assignments of a resource role with the same key on resource instances. 0.0.x took the first row, so a tenant-level assignment deleted outside Terraform still read as present while an instance-level one existed. 1.0 skips instance-level rows.
 
 An error on any page fails the read, except a 404, which counts as gone: the refresh removes the assignment from the state, and the plan creates it again ([B1](#b1-objects-deleted-outside-terraform-are-created-again)).
 
-**Who is affected.** Users and groups with many assignments, and users with both tenant-level and instance-level assignments of a role with the same key.
+**Who is affected.** Users and groups with many assignments, users with both tenant-level and instance-level assignments of a role with the same key, and group resource instance role assignments whose `tenant` isn't the resource instance's.
 
-**What to do.** Nothing.
+**What to do.** Nothing, except that the `tenant` of a group resource instance role assignment must be the key of the resource instance's tenant.
 
 **Plan impact:** None for assignments that exist. The create planned on every run for an assignment past the first page stops. Create, for a tenant-level assignment that was deleted outside Terraform and that 0.0.x read as present.
 
@@ -1021,7 +1021,7 @@ Arguments that name another object work reliably only with keys. Permit returns 
 
 1.0 rejects IDs at plan time in the arguments that name a resource, role or relation on relations, role derivations, resource instances and role assignments ([S15](#s15-arguments-that-name-a-resource-role-or-relation-reject-ids)). It doesn't check these arguments:
 
-- `user`, `group`, `tenant` and `resource_instance` on the role assignment resources, and `tenant` on `permitio_resource_instance`. Their keys can have the form of a UUID, such as user keys from an identity provider. Their descriptions say to use the key. A group resource instance role assignment keeps its `group` and `tenant` as written, so an ID there doesn't show a change; in the other arguments, an ID still doesn't match.
+- `user`, `group`, `tenant` and `resource_instance` on the role assignment resources, and `tenant` on `permitio_resource_instance`. Their keys can have the form of a UUID, such as user keys from an identity provider. Their descriptions say to use the key. A group resource instance role assignment keeps its `group` and `tenant` as written, so an ID there doesn't show a change; in the other arguments, an ID still doesn't match. Permit doesn't return the tenant of a group's role, so the provider can't check that `tenant` names the resource instance's tenant, and a destroy can fail on it ([B7](#b7-role-assignment-reads-find-every-assignment)).
 - `resource`, `extends` and `permissions` on `permitio_role`, and `resource` on `permitio_resource_set`.
 
 ## KP: Kept on purpose

@@ -616,7 +616,11 @@ command.
   when user keys come from an identity provider: it names the object by key when a
   `permitio_` object has it as its `key`. Condition set rules, and the `group` and
   `tenant` of a group resource instance role assignment, keep their arguments as
-  written, so an ID there doesn't drift.
+  written, so an ID there doesn't drift. Permit doesn't return a group role's tenant,
+  so nothing checks that this `tenant` is the resource instance's: when Permit answers
+  the removal with a 404 and the group still has the role, the destroy fails and says
+  to remove the assignment from the state and import it with the instance's tenant,
+  which runs only with the user's approval.
 - Edit: use the key (`.key`). The next plan can show an in-place update (a role's
   `extends` and `permissions`, or a resource set's `resource` changed from the ID to the
   key of the same resource), or a replacement where the argument forces one: a role's
