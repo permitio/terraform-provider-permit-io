@@ -33,11 +33,16 @@ func (c Change) String() string {
 // A change is breaking when it removes a resource, data source, attribute or
 // block; adds a required attribute or a block with min_items; changes a type or
 // block nesting; makes an attribute required, no longer settable or no longer
-// computed; flips sensitive or write-only; tightens min_items or max_items; or
-// adds a plan modifier that forces replacement. Any other difference, such as an
-// added optional attribute, a deprecation, or a changed description, validator or
-// default, is listed as non-breaking. Attributes and blocks under a removed or
-// added parent are covered by the parent's change and not listed again.
+// computed; flips sensitive or write-only; tightens min_items or max_items; adds
+// a validator, which may reject configurations the base accepted; adds a plan
+// modifier that forces replacement, or one other than the framework's
+// UseStateForUnknown and UseNonNullStateForUnknown, which may fail a plan; or
+// changes the default of an attribute that forces replacement, or adds an
+// attribute with both, which replaces existing objects that leave it unset. Any
+// other difference, such as an added optional attribute, a deprecation, a changed
+// description, a removed validator or plan modifier, or another changed default,
+// is listed as non-breaking. Attributes and blocks under a removed or added
+// parent are covered by the parent's change and not listed again.
 func Diff(base, head Snapshot) []Change {
 	d := differ{}
 	d.subject = "provider"
@@ -101,9 +106,13 @@ func (d *differ) schema(base, head Schema) {
 			if parentOnlyIn(path, inHead, inBase) {
 				continue
 			}
-			if headAttribute.Required {
+			switch {
+			case headAttribute.Required:
 				d.add(true, "new required %s", what)
-			} else {
+			case headAttribute.Default != "" && replaces(headAttribute.PlanModifiers):
+				d.add(true, "%s added (%s) with a default and a replacement trigger: "+
+					"existing objects are replaced", what, mode(headAttribute))
+			default:
 				d.add(false, "%s added (%s)", what, mode(headAttribute))
 			}
 		default:
@@ -157,8 +166,14 @@ func (d *differ) attribute(what string, base, head Attribute) {
 		d.add(false, "%s description changed", what)
 	}
 	if base.Default != head.Default {
-		d.add(false, "%s default changed from %s to %s", what, orNone(base.Default),
-			orNone(head.Default))
+		if replaces(head.PlanModifiers) {
+			d.add(true, "%s default changed from %s to %s: it forces replacement, so "+
+				"existing objects that leave it unset are replaced", what,
+				orNone(base.Default), orNone(head.Default))
+		} else {
+			d.add(false, "%s default changed from %s to %s", what, orNone(base.Default),
+				orNone(head.Default))
+		}
 	}
 	d.planModifiers(what, base.PlanModifiers, head.PlanModifiers)
 	d.validators(what, base.Validators, head.Validators)
@@ -206,10 +221,13 @@ func (d *differ) deprecation(what, base, head string) {
 func (d *differ) planModifiers(what string, base, head []string) {
 	added, removed := listDiff(base, head)
 	for _, modifier := range added {
-		if forcesReplacement(modifier) {
+		switch {
+		case forcesReplacement(modifier):
 			d.add(true, "%s now forces replacement: %s", what, modifier)
-		} else {
+		case keepsPriorValue(modifier):
 			d.add(false, "%s plan modifier added: %s", what, modifier)
+		default:
+			d.add(true, "%s custom plan modifier added: %s", what, modifier)
 		}
 	}
 	for _, modifier := range removed {
@@ -220,7 +238,7 @@ func (d *differ) planModifiers(what string, base, head []string) {
 func (d *differ) validators(what string, base, head []string) {
 	added, removed := listDiff(base, head)
 	for _, validator := range added {
-		d.add(false, "%s validator added: %s", what, validator)
+		d.add(true, "%s validator added: %s", what, validator)
 	}
 	for _, validator := range removed {
 		d.add(false, "%s validator removed: %s", what, validator)
@@ -237,6 +255,24 @@ func (d *differ) validators(what string, base, head []string) {
 func forcesReplacement(modifier string) bool {
 	lower := strings.ToLower(modifier)
 	return strings.Contains(lower, "replace") || strings.Contains(lower, "recreate")
+}
+
+// replaces reports whether any of an attribute's plan modifiers can force
+// replacement.
+func replaces(modifiers []string) bool {
+	return slices.ContainsFunc(modifiers, forcesReplacement)
+}
+
+// keepsPriorValue recognises the framework's UseStateForUnknown and
+// UseNonNullStateForUnknown plan modifiers by their Go type, such as
+// "stringplanmodifier.useStateForUnknownModifier". They only copy the prior state
+// into an unknown planned value and cannot fail a plan. Any other plan modifier
+// can, so Diff labels it breaking.
+func keepsPriorValue(modifier string) bool {
+	typeName, _, _ := strings.Cut(strings.TrimPrefix(modifier, "nested object: "), ":")
+	pkg, name, _ := strings.Cut(typeName, ".")
+	return strings.HasSuffix(pkg, "planmodifier") &&
+		(name == "useStateForUnknownModifier" || name == "useNonNullStateForUnknown")
 }
 
 // mode says how a configuration can use an attribute.

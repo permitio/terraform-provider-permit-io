@@ -8,12 +8,15 @@ import (
 )
 
 // The plan modifier entries a snapshot records for the framework's
-// stringplanmodifier.RequiresReplace and UseStateForUnknown.
+// stringplanmodifier.RequiresReplace and UseStateForUnknown and
+// objectplanmodifier.UseNonNullStateForUnknown.
 const (
 	requiresReplace = "stringplanmodifier.requiresReplaceIfModifier: If the value of this " +
 		"attribute changes, Terraform will destroy and recreate the resource."
 	useStateForUnknown = "stringplanmodifier.useStateForUnknownModifier: Once set, the value " +
 		"of this attribute in state will not change."
+	useNonNullStateForUnknown = "objectplanmodifier.useNonNullStateForUnknown: Once set to a " +
+		"non-null value, the value of this attribute in state will not change."
 )
 
 // baseFixture is the base snapshot every diff case starts from.
@@ -30,9 +33,12 @@ func baseFixture() Snapshot {
 						PlanModifiers: []string{useStateForUnknown}},
 					"key": {Type: "string", Required: true,
 						PlanModifiers: []string{requiresReplace}},
-					"name":      {Type: "string", Optional: true, Description: "The name."},
-					"tags":      {Type: "set(string)", Optional: true, Computed: true},
-					"level":     {Type: "number", Optional: true, Default: "value defaults to 1"},
+					"name": {Type: "string", Optional: true, Description: "The name.",
+						Validators: []string{"string length must be at least 1"}},
+					"tags":  {Type: "set(string)", Optional: true, Computed: true},
+					"level": {Type: "number", Optional: true, Default: "value defaults to 1"},
+					"mode": {Type: "string", Optional: true, Computed: true,
+						Default: `value defaults to "a"`, PlanModifiers: []string{requiresReplace}},
 					"rules":     {Type: "list_nested", Optional: true},
 					"rules.url": {Type: "string", Required: true},
 					"steps.run": {Type: "string", Optional: true},
@@ -151,14 +157,56 @@ func TestDiff(t *testing.T) {
 				"the resource."},
 		},
 		{
-			name: "custom plan modifier that does not force replacement",
+			name: "custom plan modifier that does not say it replaces",
 			change: func(s *Snapshot) {
 				setAttribute(s, "name", func(a *Attribute) {
 					a.PlanModifiers = []string{"example.keepModifier: Keeps the prior value."}
 				})
 			},
-			want: []string{"non-breaking  " + subject + `attribute "name" plan modifier ` +
+			want: []string{"BREAKING      " + subject + `attribute "name" custom plan modifier ` +
 				"added: example.keepModifier: Keeps the prior value."},
+		},
+		{
+			name: "custom plan modifier without a description added to a nested object",
+			change: func(s *Snapshot) {
+				setAttribute(s, "rules", func(a *Attribute) {
+					a.PlanModifiers = []string{"nested object: example.refuseEmpty"}
+				})
+			},
+			want: []string{"BREAKING      " + subject + `attribute "rules" custom plan modifier ` +
+				"added: nested object: example.refuseEmpty"},
+		},
+		{
+			name: "UseStateForUnknown and UseNonNullStateForUnknown added",
+			change: func(s *Snapshot) {
+				setAttribute(s, "name", func(a *Attribute) {
+					a.PlanModifiers = []string{useStateForUnknown}
+				})
+				setAttribute(s, "rules", func(a *Attribute) {
+					a.PlanModifiers = []string{"nested object: " + useNonNullStateForUnknown}
+				})
+			},
+			want: []string{
+				"non-breaking  " + subject + `attribute "name" plan modifier added: ` +
+					useStateForUnknown,
+				"non-breaking  " + subject + `attribute "rules" plan modifier added: ` +
+					"nested object: " + useNonNullStateForUnknown,
+			},
+		},
+		{
+			name: "custom plan modifier named like a framework one",
+			change: func(s *Snapshot) {
+				setAttribute(s, "name", func(a *Attribute) {
+					a.PlanModifiers = []string{"example.useStateForUnknownModifier",
+						"stringplanmodifier.keepModifier"}
+				})
+			},
+			want: []string{
+				"BREAKING      " + subject + `attribute "name" custom plan modifier added: ` +
+					"example.useStateForUnknownModifier",
+				"BREAKING      " + subject + `attribute "name" custom plan modifier added: ` +
+					"stringplanmodifier.keepModifier",
+			},
 		},
 		{
 			name: "block RequiresReplace added",
@@ -172,6 +220,34 @@ func TestDiff(t *testing.T) {
 			name: "optional attribute added",
 			change: func(s *Snapshot) {
 				thing(s).Attributes["color"] = Attribute{Type: "string", Optional: true}
+			},
+			want: []string{"non-breaking  " + subject + `attribute "color" added (optional)`},
+		},
+		{
+			name: "optional attribute added with a default",
+			change: func(s *Snapshot) {
+				thing(s).Attributes["color"] = Attribute{Type: "string", Optional: true,
+					Computed: true, Default: `value defaults to "red"`}
+			},
+			want: []string{"non-breaking  " + subject + `attribute "color" added ` +
+				"(optional+computed)"},
+		},
+		{
+			name: "optional attribute added with a default and a replacement trigger",
+			change: func(s *Snapshot) {
+				thing(s).Attributes["color"] = Attribute{Type: "string", Optional: true,
+					Computed: true, Default: `value defaults to "red"`,
+					PlanModifiers: []string{requiresReplace}}
+			},
+			want: []string{"BREAKING      " + subject + `attribute "color" added ` +
+				"(optional+computed) with a default and a replacement trigger: existing " +
+				"objects are replaced"},
+		},
+		{
+			name: "optional attribute added with a replacement trigger and no default",
+			change: func(s *Snapshot) {
+				thing(s).Attributes["color"] = Attribute{Type: "string", Optional: true,
+					PlanModifiers: []string{requiresReplace}}
 			},
 			want: []string{"non-breaking  " + subject + `attribute "color" added (optional)`},
 		},
@@ -297,11 +373,31 @@ func TestDiff(t *testing.T) {
 			},
 		},
 		{
-			name: "RequiresReplace removed, other plan modifier and validator added",
+			name: "default changed on an attribute that forces replacement",
+			change: func(s *Snapshot) {
+				setAttribute(s, "mode", func(a *Attribute) { a.Default = `value defaults to "b"` })
+			},
+			want: []string{"BREAKING      " + subject + `attribute "mode" default changed ` +
+				`from "value defaults to \"a\"" to "value defaults to \"b\"": it forces ` +
+				"replacement, so existing objects that leave it unset are replaced"},
+		},
+		{
+			name: "default removed with the replacement trigger",
+			change: func(s *Snapshot) {
+				setAttribute(s, "mode", func(a *Attribute) { a.Default, a.PlanModifiers = "", nil })
+			},
+			want: []string{
+				"non-breaking  " + subject + `attribute "mode" default changed from ` +
+					`"value defaults to \"a\"" to none`,
+				"non-breaking  " + subject + `attribute "mode" plan modifier removed: ` +
+					requiresReplace,
+			},
+		},
+		{
+			name: "RequiresReplace replaced by UseStateForUnknown",
 			change: func(s *Snapshot) {
 				setAttribute(s, "key", func(a *Attribute) {
 					a.PlanModifiers = []string{useStateForUnknown}
-					a.Validators = []string{"string length must be at least 1"}
 				})
 			},
 			want: []string{
@@ -309,9 +405,41 @@ func TestDiff(t *testing.T) {
 					useStateForUnknown,
 				"non-breaking  " + subject + `attribute "key" plan modifier removed: ` +
 					requiresReplace,
-				"non-breaking  " + subject + `attribute "key" validator added: string ` +
+			},
+		},
+		{
+			name: "validator added",
+			change: func(s *Snapshot) {
+				setAttribute(s, "key", func(a *Attribute) {
+					a.Validators = []string{"value must be the key of a thing, not its ID"}
+				})
+			},
+			want: []string{"BREAKING      " + subject + `attribute "key" validator added: value ` +
+				"must be the key of a thing, not its ID"},
+		},
+		{
+			name: "validator replaced",
+			change: func(s *Snapshot) {
+				setAttribute(s, "name", func(a *Attribute) {
+					a.Validators = []string{"string length must be at most 10"}
+				})
+			},
+			want: []string{
+				"BREAKING      " + subject + `attribute "name" validator added: string ` +
+					"length must be at most 10",
+				"non-breaking  " + subject + `attribute "name" validator removed: string ` +
 					"length must be at least 1",
 			},
+		},
+		{
+			name: "block validator added",
+			change: func(s *Snapshot) {
+				setBlock(s, "steps", func(b *Block) {
+					b.Validators = []string{"list must contain at least 1 elements"}
+				})
+			},
+			want: []string{"BREAKING      " + subject + `block "steps" validator added: list ` +
+				"must contain at least 1 elements"},
 		},
 		{
 			name: "block removed with its attributes",
