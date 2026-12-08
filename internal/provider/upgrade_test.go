@@ -205,7 +205,7 @@ func checkUpgradeExpectations(t *testing.T) {
 // leaves them out or takes another branch, so the state holds what v0.0.25 stores
 // for an unset attribute. The two user role assignments use different users and
 // roles, so the result does not depend on how role_assignment Read treats
-// instance-level rows (PER-16599).
+// instance-level rows.
 func upgradeConfig(version string) string {
 	constraint := fmt.Sprintf("\n      version = %q", version)
 	return fmt.Sprintf(`
