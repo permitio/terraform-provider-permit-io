@@ -142,10 +142,6 @@ func testAccFindAssignment(
 		return models.RoleAssignmentRead{}, false,
 			fmt.Errorf("listing the role assignments of user %s: %w", keys.user, err)
 	}
-	// The SDK returns nil for an empty page.
-	if assignments == nil {
-		return models.RoleAssignmentRead{}, false, nil
-	}
 	for _, a := range *assignments {
 		if a.User == keys.user && a.Role == keys.role && a.Tenant == keys.tenant &&
 			a.GetResourceInstance() == keys.instance {
@@ -484,6 +480,14 @@ func TestCheckDestroy(t *testing.T) {
 				assignmentRow("tfacc-1-alice", "tfacc-1-reader", "tfacc-1-acme",
 					"tfacc-1-other:tfacc-1-readme"),
 			),
+		},
+		{
+			name:    "an empty page of assignments passes",
+			replies: aliceAssignments(),
+		},
+		{
+			name:    "an empty answer to the assignment list passes",
+			replies: map[string]fakeReply{assignments: {http.StatusOK, ""}},
 		},
 		{
 			name: "an error listing assignments is not a 404",
