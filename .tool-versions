@@ -1,3 +1,11 @@
 # The GoReleaser that the release workflow and the test workflow's goreleaser job
-# install (goreleaser-action reads it through version-file).
-goreleaser 2.18.2
+# install (goreleaser-action reads it through version-file). An exact release, not a
+# range, so a new GoReleaser never builds a release unreviewed. Dependabot can't
+# update it, so bump it by hand to the newest GoReleaser release at least 7 days old,
+# the cooldown in dependabot.yml. The action's own check doesn't stand in for that
+# wait: it compares the download with checksums.txt from the same release, which
+# catches a corrupt download but not a tampered release, and goes on with only a
+# warning when checksums.txt fails to download. It verifies the sigstore signature
+# only when cosign is on PATH, and cosign isn't installed: that would be more
+# third-party code next to the signing key.
+goreleaser 2.20.3

@@ -8,7 +8,7 @@ Terraform provider for Permit.io - manages Permit.io resources (resources, roles
 GOTOOLCHAIN=auto go build ./...                    # Build
 GOTOOLCHAIN=auto go test -count=1 -skip '^TestAcc' ./...  # Unit and offline tests (mock Permit API, no key needed)
 PERMITIO_API_KEY=<key> GOTOOLCHAIN=auto TF_ACC=1 go test ./internal/provider/ -run <TestName> -v -timeout 300s  # Acceptance tests
-prek install && prek run --all-files               # Hooks, as the CI prek job runs them (prek >= 0.5.3)
+prek install && prek run --all-files  # Hooks, as the CI prek job runs them (prek >= 0.5.4)
 GOTOOLCHAIN=auto go build -o /tmp/vulnscan ./internal/acctest/vulnscan && GOTOOLCHAIN=auto /tmp/vulnscan -mode source -accept .github/vulnscan-accept.txt ./...  # Vulnerability scan, as CI runs it
 GOTOOLCHAIN=auto go generate ./...                 # Docs and example formatting (needs terraform on PATH); CI fails on any change
 GOTOOLCHAIN=auto go build -o /tmp/apicoverage ./internal/acctest/apicoverage && /tmp/apicoverage  # API coverage check against the vendored spec, as CI runs it (exit 0 pass, 1 findings, 2 did not run); to update the spec, curl -fsSo coverage/openapi.json https://api.permit.io/v2/openapi.json, run /tmp/apicoverage -update-lock (it rewrites the file without descriptions, summaries, titles and examples, and pins it) and triage the new operations in coverage/operations.yaml

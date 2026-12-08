@@ -1,17 +1,26 @@
-# Hooks run by prek (https://prek.j178.dev): `prek install` once per clone, then
-# they run on every commit; CI runs `prek run --all-files` in the prek job.
-# Each rev is a commit SHA and its `# frozen:` comment names the release tag.
-# Dependabot updates both. The golangci-lint rev is the only place its version
-# is set: CI lints through this hook.
-minimum_prek_version: "0.5.3"
+# Every lint, format, vulnerability and unit-test check, run by prek (https://prek.j178.dev).
+# `prek install` once per clone runs them on every commit, and the prek job in
+# .github/workflows/test.yml runs them on every file for each pull request. A local run gets
+# CI's result only with CI's shellcheck version on PATH and GH_TOKEN set: see the actionlint
+# and zizmor hooks. Each rev is a release's commit SHA and its `# frozen:` comment names the
+# tag; Dependabot updates both. To move them by hand: `prek update --freeze --cooldown-days 7`.
+# The local hooks need Go on PATH (go.mod's toolchain).
+minimum_prek_version: "0.5.4"
 
 repos:
+  # The golangci-lint version is set only here: CI lints through these hooks. The manifest
+  # runs fmt and full on Go files only; go.mod, go.sum and .golangci.yml change their result
+  # too, and a commit of just those would skip them locally while CI runs them.
   - repo: https://github.com/golangci/golangci-lint
-    rev: 114493f9b3e7257d29e4130f2b4a4aadefbb6845  # frozen: v2.14.0
+    rev: 25c5369a93aacb8cccea0d46e1569ca4a194564d  # frozen: v2.15.0
     hooks:
       - id: golangci-lint-config-verify
       - id: golangci-lint-fmt
+        types: [file]
+        files: (^|/)go\.(mod|sum)$|\.go$|^\.golangci\.ya?ml$
       - id: golangci-lint-full
+        types: [file]
+        files: (^|/)go\.(mod|sum)$|\.go$|^\.golangci\.ya?ml$
 
   - repo: local
     hooks:
@@ -22,17 +31,56 @@ repos:
         files: (^|/)go\.(mod|sum)$|\.go$
         pass_filenames: false
 
+      # Unit tests and the offline tests: the acceptance tests skip without TF_ACC, which
+      # `env -u` drops, so a shell that exports it doesn't run them against the Permit API on
+      # every commit. The offline tests run Terraform from TF_ACC_TERRAFORM_PATH, or from PATH
+      # without it; the prek job sets it to the Terraform that test.yml pins.
+      - id: go-test
+        name: go test
+        entry: env -u TF_ACC go test ./...
+        language: system
+        files: (^|/)go\.(mod|sum)$|\.go$
+        pass_filenames: false
+
+      # vulnscan (internal/acctest/vulnscan) runs govulncheck, the version in go.mod's tool
+      # directive, on the source, and fails on a vulnerability that the code calls or a
+      # module it requires, unless .github/vulnscan-accept.txt accepts it.
+      - id: govulncheck
+        name: govulncheck
+        entry: >-
+          go run ./internal/acctest/vulnscan -mode source
+          -accept .github/vulnscan-accept.txt ./...
+        language: system
+        files: (^|/)go\.(mod|sum)$|\.go$|^\.github/vulnscan-accept\.txt$
+        pass_filenames: false
+
+  # Lints the workflows, and runs shellcheck on each `run:` block only when shellcheck is on
+  # PATH: without it the hook passes with no shell checks, and CI fails if its runner lacks it.
+  # A shellcheck other than CI's (0.9.0 on ubuntu-24.04) can report different findings.
   - repo: https://github.com/rhysd/actionlint
     rev: 914e7df21a07ef503a81201c76d2b11c789d3fca  # frozen: v1.7.12
     hooks:
       - id: actionlint
 
+  # Audits the workflows and .github/dependabot.yml. The online audits (impostor commits,
+  # known-vulnerable actions, ref confusion) run only with GH_TOKEN set, as in CI: without it
+  # a local run skips them and can pass what CI fails. A finding is fixed, or ignored in
+  # .github/zizmor.yml or inline on its own line with the reason beside it:
+  # `# zizmor: ignore[<rule>] <reason>`.
   - repo: https://github.com/zizmorcore/zizmor-pre-commit
-    rev: fa412071e4f5d44d44f9e365f4676f9df92456a2  # frozen: v1.30.1
+    rev: c7d31dc612dffdd4d3b2f2b88b9660d3ab057ee8  # frozen: v1.33.1
     hooks:
       - id: zizmor
-        args: [--no-progress, --offline, --config, .github/zizmor.yml]
+        args:
+          - --no-progress
+          - --persona=regular
+          - --format=plain
+          - --config
+          - .github/zizmor.yml
+          - .
+        pass_filenames: false
 
+  # The shell scripts; actionlint checks the workflows' `run:` blocks.
   - repo: https://github.com/shellcheck-py/shellcheck-py
     rev: 745eface02aef23e168a8afb6b5737818efbea95  # frozen: v0.11.0.1
     hooks:

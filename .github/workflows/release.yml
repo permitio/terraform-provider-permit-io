@@ -70,15 +70,15 @@ jobs:
           # GoReleaser reads the previous tags.
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e  # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
         with:
           go-version-file: 'go.mod'
           cache: false
-      - uses: goreleaser/goreleaser-action@f06c13b6b1a9625abc9e6e439d9c05a8f2190e94  # v7.2.3
+      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de  # v7.3.0
         with:
           version-file: .tool-versions
           args: release --clean --skip=publish,sign
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: release-build
           path: |
@@ -100,11 +100,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e  # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
         with:
           go-version-file: 'go.mod'
           cache: false
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v8.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
           name: release-build
           path: dist
@@ -130,7 +130,7 @@ jobs:
             echo '```'
           } >>"$GITHUB_STEP_SUMMARY"
           exit "$status"
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         if: always()
         with:
           name: vulnscan-report
@@ -144,15 +144,17 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+    outputs:
+      sha256sums: ${{ steps.sums.outputs.sha256sums }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e  # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
         with:
           go-version-file: 'go.mod'
           cache: false
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v8.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
           name: release-build
           path: dist
@@ -160,12 +162,30 @@ jobs:
         env:
           TAG: ${{ github.ref_name }}
         run: .github/scripts/check-release-artifacts.sh -t "$TAG" dist
+      # The publish job compares its build with these checksums. They reach it as a job
+      # output, not an artifact, so no download action runs next to the signing key.
+      - name: Pass on the checked checksums
+        id: sums
+        shell: bash
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          sums="dist/terraform-provider-permit-io_${TAG#v}_SHA256SUMS"
+          delimiter="SHA256SUMS_$(openssl rand -hex 16)"
+          {
+            echo "sha256sums<<$delimiter"
+            cat "$sums"
+            echo "$delimiter"
+          } >>"$GITHUB_OUTPUT"
 
   # Builds the release again, signs it and uploads it as a draft. The draft is
   # published only when its files pass the same check, with the signature, and
   # its checksums equal those of the build that was scanned and checked. The
   # release environment holds this job until a required reviewer approves it, and
-  # deploys only from v* tags. No other job reads the signing secrets.
+  # deploys only from v* tags. No other job reads the signing secrets. Any step
+  # here can read the key, so the only actions are checkout, setup-go, the GPG
+  # import and GoReleaser, and nothing builds or runs code from a module cache
+  # that another run wrote.
   publish:
     name: Publish
     needs: artifacts
@@ -178,22 +198,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           fetch-depth: 0
+          # GoReleaser publishes through the API with GITHUB_TOKEN, not git.
           persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e  # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
         with:
           go-version-file: 'go.mod'
           cache: false
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v8.0.1
-        with:
-          name: release-build
-          path: ${{ runner.temp }}/checked
       - name: Import GPG key
         uses: crazy-max/ghaction-import-gpg@2dc316deee8e90f13e1a351ab510b4d5bc0c82cd  # v7.0.0
         id: import_gpg
         with:
           gpg_private_key: ${{ secrets.GPG_PRIVATE_KEY }}
           passphrase: ${{ secrets.PASSPHRASE }}
-      - uses: goreleaser/goreleaser-action@f06c13b6b1a9625abc9e6e439d9c05a8f2190e94  # v7.2.3
+      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de  # v7.3.0
         with:
           version-file: .tool-versions
           args: release --clean
@@ -204,12 +221,18 @@ jobs:
         shell: bash
         env:
           TAG: ${{ github.ref_name }}
-          CHECKED: ${{ runner.temp }}/checked
+          CHECKED_SUMS: ${{ needs.artifacts.outputs.sha256sums }}
         run: |
           .github/scripts/check-release-artifacts.sh -s -t "$TAG" dist
-          sums="terraform-provider-permit-io_${TAG#v}_SHA256SUMS"
-          if ! cmp "$CHECKED/$sums" "dist/$sums"; then
-            diff "$CHECKED/$sums" "dist/$sums" || true
+          if [[ -z $CHECKED_SUMS ]]; then
+            echo "::error title=Release::The artifacts job passed on no checksums."
+            exit 2
+          fi
+          sums="dist/terraform-provider-permit-io_${TAG#v}_SHA256SUMS"
+          checked="$RUNNER_TEMP/checked_SHA256SUMS"
+          printf '%s\n' "$CHECKED_SUMS" >"$checked"
+          if ! cmp "$checked" "$sums"; then
+            diff "$checked" "$sums" || true
             echo "::error title=Release::The signed build differs from the build that was scanned."
             exit 1
           fi

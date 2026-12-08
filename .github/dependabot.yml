@@ -23,6 +23,14 @@ updates:
           - "minor"
           - "patch"
     ignore:
+      # Held until HashiCorp confirms remediation of its December 2026 CI incident,
+      # HCSEC-2026-64 (https://discuss.hashicorp.com/t/78844); then remove this entry. Go
+      # modules aren't signed, and go.sum and sum.golang.org pin the content of versions
+      # already published, not who tags the next one: a new tag pushed with leaked CI
+      # credentials would be accepted. The ignore holds security-fix pull requests too, so a
+      # Dependabot or govulncheck alert on a hashicorp module needs a manual bump to a
+      # release HashiCorp has announced.
+      - dependency-name: "github.com/hashicorp/*"
       # grpc 1.84.x is still affected by GO-2026-6443, which 1.83.2 fixes. Remove
       # this once a 1.84 release has the fix.
       - dependency-name: "google.golang.org/grpc"
@@ -32,9 +40,12 @@ updates:
       # --provider-name terraform-provider-permit-io (as main.go passes), generation
       # fails, and with "permitio" every page loses its permitio_ prefix, which would
       # change the registry doc URLs. Revisit together with a decision on those URLs.
+      # It stays when the hashicorp hold above is removed.
       - dependency-name: "github.com/hashicorp/terraform-plugin-docs"
         versions:
           - ">= 0.17.0"
+  # The hook revs in .pre-commit-config.yaml, pinned by commit SHA with the release in a
+  # `# frozen:` comment; Dependabot updates both.
   - package-ecosystem: "pre-commit"
     directory: "/"
     schedule:
