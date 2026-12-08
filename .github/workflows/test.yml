@@ -532,10 +532,10 @@ jobs:
           (cd "$pages" && "$RUNNER_TEMP/tfplugindocs" validate)
 
   # On pull requests that change how a release is made (.goreleaser.yml, the
-  # release workflow or its files check) or what it compiles (go.mod, go.sum),
-  # checks .goreleaser.yml, builds a snapshot release for every platform, unsigned
-  # and unpublished, and checks its files as the release workflow does. Other runs
-  # skip the steps and pass, so CI can need this job.
+  # GoReleaser version or install script, the release workflow or its files check)
+  # or what it compiles (go.mod, go.sum), checks .goreleaser.yml, builds a snapshot
+  # release for every platform, unsigned and unpublished, and checks its files as the
+  # release workflow does. Other runs skip the steps and pass, so CI can need this job.
   goreleaser:
     name: goreleaser
     runs-on: ubuntu-24.04
@@ -559,7 +559,7 @@ jobs:
         run: |
           changed=$(git diff --name-only HEAD^1 HEAD -- .goreleaser.yml .tool-versions \
             .github/workflows/release.yml .github/scripts/check-release-artifacts.sh \
-            go.mod go.sum)
+            .github/scripts/install-goreleaser.sh go.mod go.sum)
           if [[ -n $changed ]]; then
             echo "Release or Go module files changed: ${changed//$'\n'/, }"
             echo "release=true" >>"$GITHUB_OUTPUT"
@@ -573,11 +573,9 @@ jobs:
         with:
           go-version-file: 'go.mod'
           cache: false
-      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de  # v7.3.0
+      - name: Install GoReleaser
         if: steps.changes.outputs.release == 'true'
-        with:
-          version-file: .tool-versions
-          install-only: true
+        run: .github/scripts/install-goreleaser.sh "$RUNNER_TEMP/goreleaser"
       # A snapshot is not signed, so the files check runs without -s and -t.
       - name: Build and check a snapshot release
         if: steps.changes.outputs.release == 'true'

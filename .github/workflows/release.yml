@@ -74,10 +74,12 @@ jobs:
         with:
           go-version-file: 'go.mod'
           cache: false
-      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de  # v7.3.0
-        with:
-          version-file: .tool-versions
-          args: release --clean --skip=publish,sign
+      # The GoReleaser release in .tool-versions, checked against the checksum pinned
+      # in the script.
+      - name: Install GoReleaser
+        run: .github/scripts/install-goreleaser.sh "$RUNNER_TEMP/goreleaser"
+      - name: Build the release
+        run: goreleaser release --clean --skip=publish,sign
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: release-build
@@ -183,9 +185,10 @@ jobs:
   # its checksums equal those of the build that was scanned and checked. The
   # release environment holds this job until a required reviewer approves it, and
   # deploys only from v* tags. No other job reads the signing secrets. Any step
-  # here can read the key, so the only actions are checkout, setup-go, the GPG
-  # import and GoReleaser, and nothing builds or runs code from a module cache
-  # that another run wrote.
+  # here can read the key, so the only actions are checkout, setup-go and the GPG
+  # import; GoReleaser, checked against its pinned checksum, is installed before the
+  # key is imported; and nothing builds or runs code from a module cache that another
+  # run wrote.
   publish:
     name: Publish
     needs: artifacts
@@ -204,19 +207,19 @@ jobs:
         with:
           go-version-file: 'go.mod'
           cache: false
+      - name: Install GoReleaser
+        run: .github/scripts/install-goreleaser.sh "$RUNNER_TEMP/goreleaser"
       - name: Import GPG key
         uses: crazy-max/ghaction-import-gpg@2dc316deee8e90f13e1a351ab510b4d5bc0c82cd  # v7.0.0
         id: import_gpg
         with:
           gpg_private_key: ${{ secrets.GPG_PRIVATE_KEY }}
           passphrase: ${{ secrets.PASSPHRASE }}
-      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de  # v7.3.0
-        with:
-          version-file: .tool-versions
-          args: release --clean
+      - name: Build, sign and upload the draft
         env:
           GITHUB_TOKEN: ${{ github.token }}
           GPG_FINGERPRINT: ${{ steps.import_gpg.outputs.fingerprint }}
+        run: goreleaser release --clean
       - name: Check the draft's files
         shell: bash
         env:
