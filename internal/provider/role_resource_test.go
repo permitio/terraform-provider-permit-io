@@ -18,11 +18,19 @@ import (
 func TestAccResources(t *testing.T) {
 	testID := acctest.RandomWithPrefix(testAccKeyPrefix)
 	documentKey := testID + "-document"
+	fileKey := testID + "-file"
+	folderKey := testID + "-folder"
+	adminKey := testID + "-admin"
+	parentKey := testID + "-parent"
 	const (
-		doc    = "permitio_resource.document"
-		admin  = "permitio_role.admin"
-		writer = "permitio_role.writer"
-		proxy  = "permitio_proxy_config.foaz"
+		doc         = "permitio_resource.document"
+		admin       = "permitio_role.admin"
+		writer      = "permitio_role.writer"
+		proxy       = "permitio_proxy_config.foaz"
+		fileAdmin   = "permitio_role.fileAdmin"
+		folderAdmin = "permitio_role.folderAdmin"
+		parent      = "permitio_relation.parent"
+		derivation  = "permitio_role_derivation.folderFileAdmin"
 	)
 	resource.Test(t, resource.TestCase{
 		PreCheck:                 func() { testAccPreCheck(t) },
@@ -321,7 +329,41 @@ func TestAccResources(t *testing.T) {
 				role     = permitio_role.folderAdmin.key
 				linked_by   = permitio_relation.parent.key
 			}`, testID, testID, testID, testID, testID, testID, testID),
-				Check: resource.ComposeAggregateTestCheckFunc(),
+				// The file and folder roles share a key, and the folder's grants the
+				// file's through the parent relation.
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(fileAdmin, "key", adminKey),
+					resource.TestCheckResourceAttr(fileAdmin, "resource", fileKey),
+					resource.TestCheckResourceAttr(fileAdmin, "description",
+						"Administrator access to files"),
+					resource.TestCheckResourceAttr(fileAdmin, "permissions.#", "4"),
+					resource.TestCheckTypeSetElemAttr(fileAdmin, "permissions.*", "read"),
+					resource.TestCheckTypeSetElemAttr(fileAdmin, "permissions.*", "create"),
+					resource.TestCheckTypeSetElemAttr(fileAdmin, "permissions.*", "update"),
+					resource.TestCheckTypeSetElemAttr(fileAdmin, "permissions.*", "delete"),
+					resource.TestCheckResourceAttr(folderAdmin, "key", adminKey),
+					resource.TestCheckResourceAttr(folderAdmin, "resource", folderKey),
+					resource.TestCheckResourceAttr(folderAdmin, "description",
+						"Administrator access to folders"),
+					resource.TestCheckResourceAttr(folderAdmin, "permissions.#", "4"),
+					resource.TestCheckTypeSetElemAttr(folderAdmin, "permissions.*", "create"),
+					resource.TestCheckTypeSetElemAttr(folderAdmin, "permissions.*", "list"),
+					resource.TestCheckTypeSetElemAttr(folderAdmin, "permissions.*", "modify"),
+					resource.TestCheckTypeSetElemAttr(folderAdmin, "permissions.*", "delete"),
+					resource.TestCheckResourceAttr(parent, "key", parentKey),
+					resource.TestCheckResourceAttr(parent, "subject_resource", folderKey),
+					resource.TestCheckResourceAttr(parent, "object_resource", fileKey),
+					resource.TestCheckResourceAttr(derivation, "resource", fileKey),
+					resource.TestCheckResourceAttr(derivation, "to_role", adminKey),
+					resource.TestCheckResourceAttr(derivation, "on_resource", folderKey),
+					resource.TestCheckResourceAttr(derivation, "role", adminKey),
+					resource.TestCheckResourceAttr(derivation, "linked_by", parentKey),
+					testAccCheckRoleGrantedTo(t, fileKey, adminKey, models.DerivedRoleRuleRead{
+						Role:             adminKey,
+						OnResource:       folderKey,
+						LinkedByRelation: parentKey,
+					}),
+				),
 			},
 		},
 	})
