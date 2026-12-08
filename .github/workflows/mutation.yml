@@ -88,7 +88,7 @@ jobs:
       # -coverage-threshold percent of the mutants are on lines the tests cover) or 2
       # (the run did not complete, or Go lines changed and no mutant on them ran),
       # and annotates the result. Test processes skip the acceptance tests
-      # (TestAcc*). The coverage threshold is the highest multiple of 5 below the
+      # (-skip '^TestAcc[A-Z]'). The coverage threshold is the highest multiple of 5 below the
       # coverage of the last passing pull request runs; raise it, never lower it.
       # The weekly run has no thresholds: it reports the whole module's efficacy and
       # coverage and fails only when it does not complete.

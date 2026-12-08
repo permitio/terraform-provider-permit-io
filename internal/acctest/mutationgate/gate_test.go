@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -231,7 +232,7 @@ func TestGremlinsEnv(t *testing.T) {
 	want := []string{
 		"HOME=/home/u", "GIT_CONFIG_KEY_0=a.b", "GIT_CONFIG_VALUE_0=c",
 		"PATH=/tmp/w/bin" + string(os.PathListSeparator) + "/bin",
-		"GOFLAGS=-mod=mod -skip=^TestAcc -p=2 " +
+		"GOFLAGS=-mod=mod -skip=^TestAcc[A-Z] -p=2 " +
 			"'-exec=/opt/mutationgate exec -cap=5m0s -memory-mib=1536 -log=/tmp/w/events.log'",
 		"GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_CONFIG_NOSYSTEM=1",
 		"GIT_CONFIG_KEY_2=diff.context", "GIT_CONFIG_VALUE_2=0", "GIT_CONFIG_COUNT=3",
@@ -244,6 +245,37 @@ func TestGremlinsEnv(t *testing.T) {
 		memoryMiB: 64}, w)
 	if !slices.Contains(got, "PATH=/tmp/w/bin") || !slices.Contains(got, "GIT_CONFIG_COUNT=1") {
 		t.Errorf("empty environment: got %q", got)
+	}
+}
+
+// Test processes skip the acceptance tests, which need the Permit API, and run every
+// other test, vulnscan's TestAccept* ones included.
+func TestGremlinsEnvSkipsOnlyTheAcceptanceTests(t *testing.T) {
+	env := gremlinsEnv(nil, "/opt/mutationgate", gateOptions{workers: 1, cap: time.Minute,
+		memoryMiB: 64}, workFiles{events: "/w/events.log", bin: "/w/bin"})
+	var pattern string
+	for _, kv := range env {
+		goflags, ok := strings.CutPrefix(kv, "GOFLAGS=")
+		for _, flag := range strings.Fields(goflags) {
+			if value, found := strings.CutPrefix(flag, "-skip="); ok && found {
+				pattern = value
+			}
+		}
+	}
+	skip, err := regexp.Compile(pattern)
+	if pattern == "" || err != nil {
+		t.Fatalf("GOFLAGS -skip %q: %v", pattern, err)
+	}
+	for _, name := range []string{"TestAccUserResource", "TestAccRoleDerivation"} {
+		if !skip.MatchString(name) {
+			t.Errorf("-skip %q runs the acceptance test %s", pattern, name)
+		}
+	}
+	for _, name := range []string{"TestAcceptedVulnerabilityIsPrintedWithItsReason",
+		"TestAcceptEntryOfTheOtherModeIsNotStale", "TestRunGate"} {
+		if skip.MatchString(name) {
+			t.Errorf("-skip %q skips %s, which is not an acceptance test", pattern, name)
+		}
 	}
 }
 

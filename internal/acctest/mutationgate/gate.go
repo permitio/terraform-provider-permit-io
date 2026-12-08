@@ -535,7 +535,7 @@ func gremlinsEnv(environ []string, self string, opts gateOptions, w workFiles) [
 	}
 	execFlag := fmt.Sprintf("'-exec=%s %s -cap=%s -memory-mib=%d -log=%s'",
 		self, commandExec, opts.cap, opts.memoryMiB, w.events)
-	goflags = strings.TrimSpace(fmt.Sprintf("%s -skip=^TestAcc -p=%d %s",
+	goflags = strings.TrimSpace(fmt.Sprintf("%s -skip=^TestAcc[A-Z] -p=%d %s",
 		goflags, opts.workers, execFlag))
 	n := strconv.Itoa(gitConfigCount)
 	env = append(env, "PATH="+searchPath, "GOFLAGS="+goflags)

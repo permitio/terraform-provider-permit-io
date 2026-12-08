@@ -57,10 +57,11 @@
 //     -all, fails the run with exit code 2.
 //
 // The gate is written for gremlins 0.7.0, the version mutation.yml installs. Test
-// runs skip the acceptance tests (-skip '^TestAcc'), which need the Permit API, and
-// gremlins runs them with -count=1, so not from the test cache. Offline tests run
-// Terraform, so set TF_ACC_TERRAFORM_PATH. mutationgate runs on Linux and macOS, in
-// the module root, which must be the repository root:
+// runs skip the acceptance tests, which need the Permit API, with -skip
+// '^TestAcc[A-Z]', which runs tests such as TestAcceptEntry..., and gremlins runs
+// them with -count=1, so not from the test cache. Offline tests run Terraform, so
+// set TF_ACC_TERRAFORM_PATH. mutationgate runs on Linux and macOS, in the module
+// root, which must be the repository root:
 //
 //	go build -o mutationgate ./internal/acctest/mutationgate
 //	./mutationgate -gremlins path/to/gremlins -base origin/main
