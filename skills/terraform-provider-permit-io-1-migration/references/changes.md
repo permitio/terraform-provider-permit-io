@@ -52,7 +52,8 @@ command.
 - Edit: upgrade Terraform where it runs and raise the pins. Optionally set
   `required_version = ">= 1.5.7"`.
 - Safety: NEEDS-REVIEW. It changes which Terraform versions can run the configuration.
-  Where Terraform is below 1.5.7, stop (SKILL.md, step 1).
+  Where Terraform is below 1.5.7, stop (SKILL.md, step 1). Where it is newer than 1.17,
+  tell the user that 1.0 is not tested on it, and continue.
 - Scanner: NEEDS-REVIEW for each pin and `required_version` below 1.5.7.
 
 ### C2. OpenTofu 1.11 through 1.13
@@ -64,7 +65,8 @@ command.
   `opentofu/opentofu:` images.
 - Edit: upgrade OpenTofu where it runs and raise the pins. The source stays
   `permitio/permit-io`.
-- Safety: NEEDS-REVIEW. Where OpenTofu is below 1.11, stop.
+- Safety: NEEDS-REVIEW. Where OpenTofu is below 1.11, stop. Where it is newer than 1.13,
+  tell the user that 1.0 is not tested on it, and continue.
 - Scanner: NEEDS-REVIEW for each pin below 1.11.
 
 ### C3. macOS 12 or later, and the published platforms

@@ -131,9 +131,9 @@ terraform {
 
 **What changed.** 1.0 supports Terraform 1.5.7 through 1.17. The README used to say Terraform 1.0 or later. The offline tests, against a mock of the Permit API, run on Terraform 1.5.7 and 1.17.
 
-**Who is affected.** Anyone who runs Terraform older than 1.5.7, or newer than 1.17, with this provider.
+**Who is affected.** Anyone who runs Terraform older than 1.5.7 with this provider. Terraform newer than 1.17 is not tested with 1.0.
 
-**What to do.** Use Terraform 1.5.7 through 1.17. Optionally, state the floor in the configuration so an older Terraform stops with a clear message:
+**What to do.** Use Terraform 1.5.7 through 1.17. On a newer Terraform, read the plan before you apply. Optionally, state the floor in the configuration so an older Terraform stops with a clear message:
 
 ```terraform
 terraform {
@@ -147,9 +147,9 @@ terraform {
 
 **What changed.** 1.0 declares support for OpenTofu 1.11 through 1.13. The offline tests run on OpenTofu 1.11, 1.12 and 1.13.
 
-**Who is affected.** OpenTofu users. 0.0.x declared no OpenTofu support.
+**Who is affected.** OpenTofu users: 0.0.x declared no OpenTofu support. OpenTofu older than 1.11 is not supported, and OpenTofu newer than 1.13 is not tested with 1.0.
 
-**What to do.** Use OpenTofu 1.11 through 1.13. The provider source stays `permitio/permit-io`.
+**What to do.** Use OpenTofu 1.11 through 1.13. On a newer OpenTofu, read the plan before you apply. The provider source stays `permitio/permit-io`.
 
 **Plan impact:** None.
 

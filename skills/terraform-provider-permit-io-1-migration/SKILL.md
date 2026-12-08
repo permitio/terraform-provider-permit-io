@@ -50,13 +50,17 @@ Work in the root module directory, the one where the user runs `terraform plan`.
    **STOP if it is Terraform below 1.5.7 or OpenTofu below 1.11** ([C1, C2](references/changes.md#c1-terraform-157-through-117)).
    Edit nothing. Explain that 1.0 supports Terraform 1.5.7 through 1.17 and OpenTofu 1.11
    through 1.13, and offer the two ways forward: upgrade the CLI, or stay on 0.0.x
-   ([Staying on 0.0.x](#staying-on-00x)). Continue only when the version command shows a
-   supported version; don't continue on an older one even if asked.
+   ([Staying on 0.0.x](#staying-on-00x)). Continue only when the version command shows the
+   floor or a later version; don't continue on an older one even if asked.
+
+   On Terraform newer than 1.17 or OpenTofu newer than 1.13, tell the user that 1.0 is not
+   tested on that version, and continue: the plan in step 6 shows what changes.
 
    Ask where else the configuration runs: CI, Terraform Cloud or Enterprise workspaces
    (their Terraform version is a workspace setting), containers, other people's machines.
-   The scan in step 2 reports the pins it can see as C1 and C2. Treat a pin below the
-   floor like the local CLI: stop until the user raises it or approves raising it.
+   The scan in step 2 reports the pins it can see as C1 and C2. Treat each pin like the
+   local CLI: below the floor, stop until the user raises it or approves raising it; newer
+   than the tested versions, tell the user it is not tested.
 
 2. **Operating system.** On a Mac, run `sw_vers -productVersion`. Below 12, STOP
    ([C3](references/changes.md#c3-macos-12-or-later-and-the-published-platforms)): 1.0

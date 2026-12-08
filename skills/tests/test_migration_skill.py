@@ -522,6 +522,8 @@ class SkillDocumentTest(unittest.TestCase):
             "**STOP if it is Terraform below 1.5.7 or OpenTofu below 1.11**", preflight_text
         )
         self.assertIn("don't continue on an older one even if asked", preflight_text)
+        self.assertIn("tell the user that 1.0 is not tested on that version, and continue",
+                      preflight_text)
 
     def test_names_the_floors_and_its_resources(self) -> None:
         text = SKILL_MD.read_text(encoding="utf-8")
