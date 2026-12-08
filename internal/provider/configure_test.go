@@ -293,6 +293,49 @@ func TestConfigureRedactsCredentialsInTheScopeError(t *testing.T) {
 	}
 }
 
+// TestConfigureRejectsKeysWithoutEnvironment checks that Configure fails, without
+// handing resources a client, when the API key belongs to a project or an
+// organization instead of an environment. With such a key the SDK would send every
+// request to a path with an empty environment, which the API answers 404, so every
+// object would look deleted.
+func TestConfigureRejectsKeysWithoutEnvironment(t *testing.T) {
+	tests := []struct {
+		name  string
+		scope string
+		level string
+	}{
+		{
+			name:  "project-level key",
+			scope: `{"organization_id":"org","project_id":"proj"}`,
+			level: "a project-level key",
+		},
+		{
+			name:  "project-level key with an empty environment",
+			scope: `{"organization_id":"org","project_id":"proj","environment_id":""}`,
+			level: "a project-level key",
+		},
+		{
+			name:  "organization-level key",
+			scope: `{"organization_id":"org"}`,
+			level: "an organization-level key",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			count := scopeServer(t, func(w http.ResponseWriter) {
+				_, _ = io.WriteString(w, tt.scope)
+			})
+
+			configureError(t, tt.level, "needs an environment-level API key", "api_key",
+				"PERMITIO_API_KEY")
+
+			if got := count.Load(); got != 1 {
+				t.Errorf("scope requests = %d, want 1", got)
+			}
+		})
+	}
+}
+
 func TestConfigureFailsWhenAPIUnreachable(t *testing.T) {
 	server := httptest.NewServer(http.NotFoundHandler())
 	server.Close()

@@ -92,7 +92,8 @@ func (p *PermitProvider) Schema(ctx context.Context, req provider.SchemaRequest,
 				Optional:  true,
 				Sensitive: true,
 				MarkdownDescription: "An environment-level API key for the Permit.io API; the " +
-					"provider manages the environment the key belongs to. Can also be set with " +
+					"provider manages the environment the key belongs to, and fails with a " +
+					"project-level or organization-level key. Can also be set with " +
 					"the `" + apiKeyEnvVar + "` environment variable; a value set here takes " +
 					"precedence. The provider needs a key from one of the two.",
 			},
@@ -170,6 +171,15 @@ func (p *PermitProvider) Configure(ctx context.Context, req provider.ConfigureRe
 	if err != nil {
 		resp.Diagnostics.AddError("Unable to read the Permit.io API key scope",
 			common.RedactCredentials(err.Error(), settings.apiKey)+"\n\n"+scopeErrorHint(err))
+		return
+	}
+	if level := keyLevelWithoutEnvironment(permitContext); level != "" {
+		resp.Diagnostics.AddAttributeError(path.Root("api_key"),
+			"Permit.io API key is not environment-level",
+			"The API key is "+level+" key. The provider manages the objects of one "+
+				"environment, so it needs an environment-level API key. Set the key of "+
+				"the environment to manage in the api_key argument or the "+apiKeyEnvVar+
+				" environment variable.")
 		return
 	}
 	permitClient := permit.NewPermit(clientConfig.WithContext(permitContext).Build())
@@ -327,6 +337,21 @@ func resolveAPIKeyScope(
 	}
 	return permitConfig.NewPermitContext(permitConfig.GetApiKeyLevel(scope),
 		scope.GetProjectId(), scope.GetEnvironmentId()), nil
+}
+
+// keyLevelWithoutEnvironment returns "a project-level" or "an organization-level"
+// when the API key scope in scope has no environment, or "" when it has one. The
+// SDK would send every request of such a key to a path with an empty environment
+// segment, which the API answers 404, so every object would look deleted.
+func keyLevelWithoutEnvironment(scope *permitConfig.PermitContext) string {
+	switch {
+	case scope.GetEnvironment() != "":
+		return ""
+	case scope.GetProject() != "":
+		return "a project-level"
+	default:
+		return "an organization-level"
+	}
 }
 
 // apiStatusError is an error answer of the Permit API.

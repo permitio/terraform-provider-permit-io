@@ -7,7 +7,7 @@
         "type": "string",
         "optional": true,
         "sensitive": true,
-        "description": "An environment-level API key for the Permit.io API; the provider manages the environment the key belongs to. Can also be set with the `PERMITIO_API_KEY` environment variable; a value set here takes precedence. The provider needs a key from one of the two."
+        "description": "An environment-level API key for the Permit.io API; the provider manages the environment the key belongs to, and fails with a project-level or organization-level key. Can also be set with the `PERMITIO_API_KEY` environment variable; a value set here takes precedence. The provider needs a key from one of the two."
       },
       "api_url": {
         "type": "string",
