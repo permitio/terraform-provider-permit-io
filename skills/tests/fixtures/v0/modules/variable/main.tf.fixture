@@ -1,0 +1,13 @@
+# A version the scanner can't read: Terraform rejects a variable here.
+terraform {
+  required_providers {
+    permitio = {
+      source  = "permitio/permit-io"
+      version = var.permit_version # expect: P1 NEEDS-REVIEW
+    }
+  }
+}
+
+variable "permit_version" {
+  type = string
+}

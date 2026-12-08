@@ -1,0 +1,14 @@
+# A required_providers entry with no version selects any version, 1.0 and 2.0
+# included.
+terraform {
+  required_providers {
+    permitio = { # expect: P1 SAFE
+      source = "permitio/permit-io"
+    }
+  }
+}
+
+resource "permitio_tenant" "open" {
+  key  = "open"
+  name = "Open"
+}

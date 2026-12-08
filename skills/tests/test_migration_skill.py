@@ -307,7 +307,7 @@ class ScannerCommandTest(unittest.TestCase):
                 "required_versions",
             },
         )
-        self.assertEqual(summary["files_scanned"], 6)
+        self.assertEqual(summary["files_scanned"], 8)
         self.assertEqual(set(summary["counts"]), set(SAFETIES))
         self.assertEqual(sum(summary["counts"].values()), len(document["findings"]))
         self.assertEqual(set(summary["ids"]), {f["id"] for f in document["findings"]})
@@ -381,6 +381,18 @@ class ScannerCommandTest(unittest.TestCase):
             self.assertIn("TypeError: an unexpected shape", warning["message"])
             self.assertGreater(warning["line"], 0)
         self.assertIn(("main.tf", 1), {(w["path"], w["line"]) for w in document["warnings"]})
+
+    def test_a_file_it_cannot_read_is_a_warning_and_exit_2(self) -> None:
+        root = materialize("v1", self.dir)
+        (root / "latin1.tf").write_bytes('locals { city = "Zürich" }\n'.encode("latin-1"))
+        code, document = scan_json(root)
+        self.assertEqual(code, 2)
+        self.assertFalse(document["complete"])
+        self.assertEqual(len(document["warnings"]), 1, document["warnings"])
+        warning = document["warnings"][0]
+        self.assertEqual(warning["path"], "latin1.tf")
+        self.assertIn("could not read the file", warning["message"])
+        self.assertTrue(document["findings"], "the readable files' findings are still reported")
 
     def test_tf_json_is_named_for_review_by_hand(self) -> None:
         root = materialize("v1", self.dir)
