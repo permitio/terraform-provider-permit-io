@@ -30,6 +30,9 @@ type replaceOnlyCase struct {
 	base map[string]string
 	// changes are the values each later step sets, one attribute at a time.
 	changes []attributeChange
+	// updateError is text in the detail of the error Update reports, when that is
+	// not the error of common.AddReplaceOnlyUpdateError.
+	updateError string
 }
 
 type attributeChange struct {
@@ -45,32 +48,42 @@ func TestReplaceOnlyResourcesReplaceOnEveryChange(t *testing.T) {
 		t.Run(c.resourceType, func(t *testing.T) {
 			m := mockpermit.New(t, c.routes...)
 			c.setup(m)
-			address := c.resourceType + ".this"
-			values := maps.Clone(c.base)
-			steps := []resource.TestStep{{Config: c.config(values)}}
-			for _, change := range c.changes {
-				values = maps.Clone(values)
-				values[change.attribute] = change.value
-				steps = append(steps, resource.TestStep{
-					Config: c.config(values),
-					ConfigPlanChecks: resource.ConfigPlanChecks{
-						PreApply: []plancheck.PlanCheck{
-							plancheck.ExpectResourceAction(address,
-								plancheck.ResourceActionDestroyBeforeCreate),
-						},
-					},
-					Check: resource.TestCheckResourceAttr(address, change.attribute,
-						change.value),
-				})
-			}
 
 			resource.UnitTest(t, resource.TestCase{
 				ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 				CheckDestroy:             m.CheckStored(c.kept...),
-				Steps:                    steps,
+				Steps: replacementSteps(c.resourceType, c.config, c.base,
+					c.changes),
 			})
 		})
 	}
+}
+
+// replacementSteps returns a step that applies config with the base values, then
+// a step for each change that applies it with that value changed too, and checks
+// that Terraform plans to replace the resource of this type named "this" and that
+// the apply gives it the new value.
+func replacementSteps(resourceType string, config func(map[string]string) string,
+	base map[string]string, changes []attributeChange,
+) []resource.TestStep {
+	address := resourceType + ".this"
+	values := maps.Clone(base)
+	steps := []resource.TestStep{{Config: config(values)}}
+	for _, change := range changes {
+		values = maps.Clone(values)
+		values[change.attribute] = change.value
+		steps = append(steps, resource.TestStep{
+			Config: config(values),
+			ConfigPlanChecks: resource.ConfigPlanChecks{
+				PreApply: []plancheck.PlanCheck{
+					plancheck.ExpectResourceAction(address,
+						plancheck.ResourceActionDestroyBeforeCreate),
+				},
+			},
+			Check: resource.TestCheckResourceAttr(address, change.attribute, change.value),
+		})
+	}
+	return steps
 }
 
 // TestReplaceOnlyCasesChangeEveryAttribute checks that each case sets and then
@@ -106,15 +119,18 @@ func TestReplaceOnlyCasesChangeEveryAttribute(t *testing.T) {
 // crashing the provider.
 func TestReplaceOnlyUpdateReportsAnError(t *testing.T) {
 	for _, c := range replaceOnlyCases() {
+		want := c.updateError
+		if want == "" {
+			want = "cannot be updated in place; all attributes force replacement"
+		}
 		var resp fwresource.UpdateResponse
 		newResourceOfType(t, c.resourceType).Update(context.Background(),
 			fwresource.UpdateRequest{}, &resp)
 		errs := resp.Diagnostics.Errors()
 		if len(errs) != 1 || len(resp.Diagnostics) != 1 ||
-			!strings.Contains(errs[0].Detail(), "cannot be updated in place; all attributes "+
-				"force replacement") {
-			t.Errorf("%s: Update reported %v, want one error that it cannot be updated in "+
-				"place", c.resourceType, resp.Diagnostics)
+			!strings.Contains(errs[0].Detail(), want) {
+			t.Errorf("%s: Update reported %v, want one error whose detail contains %q",
+				c.resourceType, resp.Diagnostics, want)
 		}
 	}
 }
@@ -284,8 +300,55 @@ resource "permitio_condition_set_rule" "this" {
 				{"resource_set", "published"},
 			},
 		},
+		{
+			resourceType: "permitio_relation",
+			routes:       []mockpermit.Routes{mockpermit.Resources, mockpermit.ResourceRelations},
+			setup:        noSetup,
+			config: func(v map[string]string) string {
+				return documentAndFolderConfig + fileAndDriveConfig + fmt.Sprintf(`
+resource "permitio_relation" "this" {
+  key              = %q
+  name             = %q
+  description      = %q
+  subject_resource = permitio_resource.%s.key
+  object_resource  = permitio_resource.%s.key
+}
+`, v["key"], v["name"], v["description"], v["subject_resource"], v["object_resource"])
+			},
+			base: map[string]string{
+				"key": "parent", "name": "Parent folder",
+				"description":      "The folder that holds the document",
+				"subject_resource": "folder", "object_resource": "document",
+			},
+			changes: []attributeChange{
+				{"key", "container"}, {"name", "Containing folder"},
+				{"description", "The folder the document is in"},
+				{"subject_resource", "drive"}, {"object_resource", "file"},
+			},
+			updateError: "resource relations must be replaced, and cannot be updated",
+		},
 	}
 }
+
+// fileAndDriveConfig is two more resources that relations refer to, beside those
+// of documentAndFolderConfig.
+const fileAndDriveConfig = `
+resource "permitio_resource" "file" {
+  key  = "file"
+  name = "File"
+  actions = {
+    read = { name = "Read" }
+  }
+}
+
+resource "permitio_resource" "drive" {
+  key  = "drive"
+  name = "Drive"
+  actions = {
+    list = { name = "List" }
+  }
+}
+`
 
 func addAliceAndBob(m *mockpermit.Server) {
 	m.AddUser(`{"key": "alice", "email": "alice@example.com"}`)
