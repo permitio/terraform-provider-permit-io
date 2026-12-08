@@ -342,7 +342,7 @@ output "billing_secret" {
 
 **Bug fix: this could never work.**
 
-**What changed.** `auth_mechanism = "Headers"` on `permitio_proxy_config` fails at plan time. The Go SDK the provider uses sends the secret as a string, and the API wants an object for Headers authentication, so it never worked. `auth_secret.headers` stays in the schema.
+**What changed.** `auth_mechanism = "Headers"` on `permitio_proxy_config` fails at plan time. The API returns a Headers secret as an object, and the Go SDK the provider uses reads the secret as a string, so the provider could never read such a proxy config back, not even the one a create returns. `auth_secret.headers` stays in the schema.
 
 **Who is affected.** Configurations that set `auth_mechanism = "Headers"`.
 
@@ -991,7 +991,7 @@ The provider can't read a resource that has an attribute of type `object` or `ob
 
 ### K2. Headers proxy authentication
 
-`auth_mechanism = "Headers"` fails at plan time ([S7](#s7-headers-proxy-authentication-is-rejected)). The Go SDK sends and reads the proxy secret as a string, and the API wants an object for Headers authentication. The provider doesn't support Headers yet; support is planned.
+`auth_mechanism = "Headers"` fails at plan time ([S7](#s7-headers-proxy-authentication-is-rejected)). The API returns a Headers secret as an object, and the Go SDK reads the proxy secret as a string. The provider doesn't support Headers yet; support is planned.
 
 ### K3. Clearing some descriptions
 
