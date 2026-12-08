@@ -112,7 +112,9 @@ jobs:
           if-no-files-found: error
 
   # Scans every platform's binary. vulnscan exits 1 on a vulnerability that is not
-  # accepted and 2 when the scan did not complete; either fails the release.
+  # accepted and 2 when the scan did not complete; either fails the release. The
+  # report holds what it writes to stderr too: why it could not run, such as a bad
+  # line in the accept file.
   scan:
     name: Scan the binaries
     needs: build
@@ -145,7 +147,7 @@ jobs:
           status=0
           "$RUNNER_TEMP/vulnscan" -mode binary -binaries "$PLATFORMS" \
             -accept .github/vulnscan-accept.txt bin/*/terraform-provider-permit-io_v* \
-            >"$report" || status=$?
+            >"$report" 2>&1 || status=$?
           cat "$report"
           {
             echo "### Vulnerability scan of the release binaries"

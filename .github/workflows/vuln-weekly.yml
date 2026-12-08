@@ -38,15 +38,18 @@ jobs:
           cache: false
       - run: go build -o "$RUNNER_TEMP/vulnscan" ./internal/acctest/vulnscan
       # Each scan step records vulnscan's exit code, 0 (pass), 1 (vulnerabilities)
-      # or 2 (did not complete), and passes, so the report step sees both scans.
+      # or 2 (did not complete), and passes, so the report step sees both scans. It
+      # keeps the report vulnscan writes to stdout and, in a .err file, what it writes
+      # to stderr: why it could not run, such as a bad line in the accept file.
       - name: Scan the source
         id: source
         shell: bash
         run: |
           status=0
           "$RUNNER_TEMP/vulnscan" -mode source -accept .github/vulnscan-accept.txt ./... \
-            >"$RUNNER_TEMP/source.txt" || status=$?
+            >"$RUNNER_TEMP/source.txt" 2>"$RUNNER_TEMP/source.err" || status=$?
           cat "$RUNNER_TEMP/source.txt"
+          cat "$RUNNER_TEMP/source.err" >&2
           echo "status=$status" >>"$GITHUB_OUTPUT"
       # Downloads every asset of the latest release but the signature, checks them
       # against the release's checksums and unzips the binaries. A failure here
@@ -76,11 +79,13 @@ jobs:
           "$RUNNER_TEMP/vulnscan" -mode binary -binaries "$PLATFORMS" \
             -accept .github/vulnscan-accept.txt \
             bin/*/terraform-provider-permit-io_v* \
-            >"$RUNNER_TEMP/release.txt" || status=$?
+            >"$RUNNER_TEMP/release.txt" 2>"$RUNNER_TEMP/release.err" || status=$?
           cat "$RUNNER_TEMP/release.txt"
+          cat "$RUNNER_TEMP/release.err" >&2
           echo "status=$status" >>"$GITHUB_OUTPUT"
-      # Exits with the worse of the two results: 2 when either scan did not complete
-      # or left no status, otherwise 1 when either found vulnerabilities.
+      # Reports each result with what the scan wrote to stderr, and exits with the
+      # worse of the two: 2 when either scan did not complete or left no status,
+      # otherwise 1 when either found vulnerabilities.
       - name: Report
         if: always()
         shell: bash
@@ -98,10 +103,23 @@ jobs:
               *) echo "did not complete" ;;
             esac
           }
+          # The non-blank lines of a scan's stderr, on one line.
+          stderr_of() {
+            local file=$RUNNER_TEMP/$1.err
+            if [[ -f $file ]]; then
+              awk 'NF {printf "%s%s", sep, $0; sep = "; "}' "$file"
+            fi
+          }
           source_result=$(describe "${SOURCE_STATUS:-2}")
           release_result=$(describe "${RELEASE_STATUS:-2}")
           summary="Source on ${GITHUB_REF_NAME}: ${source_result}."
           summary+=" Latest release ${TAG:-(not found)}: ${release_result}."
+          for scan in source release; do
+            errors=$(stderr_of "$scan")
+            if [[ -n $errors ]]; then
+              summary+=" The $scan scan wrote: ${errors}."
+            fi
+          done
           echo "$summary"
           {
             echo "### Weekly vulnerability scan"
@@ -111,6 +129,9 @@ jobs:
                 echo "#### The $scan scan"
                 echo '```'
                 cat "$RUNNER_TEMP/$scan.txt"
+                if [[ -f $RUNNER_TEMP/$scan.err ]]; then
+                  cat "$RUNNER_TEMP/$scan.err"
+                fi
                 echo '```'
               fi
             done
