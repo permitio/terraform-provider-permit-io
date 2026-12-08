@@ -36,6 +36,9 @@ var errNoEnvironment = errors.New("the Permit.io API key is not scoped to an env
 	"so there is no project and environment to send the proxy config update to; use an " +
 	"environment API key")
 
+// create creates the planned proxy config and returns it as the API returned it,
+// with its mapping rules matched to the planned ones by orderMappingRules, and
+// with the planned auth_secret when the API returns the secret masked.
 func (c *proxyConfigClient) create(ctx context.Context, model proxyConfigModel) (proxyConfigModel, error) {
 	proxyConfigCreate, err := model.toProxyConfigCreate(ctx)
 
@@ -51,6 +54,7 @@ func (c *proxyConfigClient) create(ctx context.Context, model proxyConfigModel) 
 
 	resultModel := proxyConfigModel{}
 	resultModel.fromProxyConfigRead(proxyConfig, model.AuthSecret)
+	resultModel.MappingRules = orderMappingRules(resultModel.MappingRules, model.MappingRules)
 
 	return resultModel, nil
 }

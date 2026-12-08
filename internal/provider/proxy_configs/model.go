@@ -190,7 +190,9 @@ func (rule mappingRuleModel) key() mappingRuleKey {
 // does not have, in the API's order. An update leaves the API with the planned
 // order, but a change made outside Terraform can leave it with another. The state
 // keeps the configuration's order, and a rule only the API has goes at the end,
-// where the next plan removes it.
+// where the next plan removes it. The API returns a rule without headers with an
+// empty map, which fromProxyConfigRead reads as null, so a rule whose match in
+// want has an empty map of headers gets an empty map.
 func orderMappingRules(rules, want []mappingRuleModel) []mappingRuleModel {
 	used := make([]bool, len(rules))
 	ordered := make([]mappingRuleModel, 0, len(rules))
@@ -198,6 +200,10 @@ func orderMappingRules(rules, want []mappingRuleModel) []mappingRuleModel {
 		for i, rule := range rules {
 			if !used[i] && rule.key() == wanted.key() {
 				used[i] = true
+				if rule.Headers.IsNull() && !wanted.Headers.IsNull() &&
+					!wanted.Headers.IsUnknown() && len(wanted.Headers.Elements()) == 0 {
+					rule.Headers = types.MapValueMust(types.StringType, map[string]attr.Value{})
+				}
 				ordered = append(ordered, rule)
 				break
 			}

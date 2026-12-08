@@ -199,6 +199,56 @@ resource "permitio_proxy_config" "billing" {
 	m.AssertAllRoutesHit()
 }
 
+// TestProxyConfigEmptyHeaders creates a proxy config with a mapping rule whose
+// headers are an empty map and one without headers, then adds another rule with
+// empty headers. The API returns empty headers for both, and the state must keep
+// each as configured, an empty map or null, so that no apply fails with an
+// inconsistent result and no plan shows a change.
+func TestProxyConfigEmptyHeaders(t *testing.T) {
+	m := mockpermit.New(t, mockpermit.ProxyConfigs)
+	const address = "permitio_proxy_config.billing"
+	const rules = `
+    {
+      url         = "https://billing.example.com/v1/invoices"
+      http_method = "get"
+      resource    = "invoice"
+      headers     = {}
+    },
+    {
+      url         = "https://billing.example.com/v1/invoices"
+      http_method = "post"
+      resource    = "invoice"
+    },`
+
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: providerFactories,
+		CheckDestroy:             m.CheckEmpty,
+		Steps: []resource.TestStep{
+			{
+				Config: proxyConfigWithRules(rules),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(address, "mapping_rules.0.headers.%", "0"),
+					resource.TestCheckNoResourceAttr(address, "mapping_rules.1.headers.%"),
+				),
+			},
+			{
+				Config: proxyConfigWithRules(rules + `
+    {
+      url         = "https://billing.example.com/v1/refunds"
+      http_method = "post"
+      resource    = "refund"
+      headers     = {}
+    },`),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(address, "mapping_rules.0.headers.%", "0"),
+					resource.TestCheckNoResourceAttr(address, "mapping_rules.1.headers.%"),
+					resource.TestCheckResourceAttr(address, "mapping_rules.2.headers.%", "0"),
+				),
+			},
+		},
+	})
+}
+
 // TestProxyConfigRegexURLType creates a proxy config with a mapping rule whose url
 // is a regular expression and one whose url is a URL, then adds another regular
 // expression rule. The provider must send url_type only for the regular expression
