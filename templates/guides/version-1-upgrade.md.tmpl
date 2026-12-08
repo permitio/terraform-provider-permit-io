@@ -129,7 +129,7 @@ terraform {
 
 ### C1. Terraform 1.5.7 or later
 
-**What changed.** 1.0 supports Terraform 1.5.7 or later. The README used to say Terraform 1.0 or later. The offline tests, against a mock of the Permit API, run on Terraform 1.5.7 and 1.16.
+**What changed.** 1.0 supports Terraform 1.5.7 or later. The README used to say Terraform 1.0 or later. The offline tests, against a mock of the Permit API, run on Terraform 1.5.7 and 1.17.
 
 **Who is affected.** Anyone who runs Terraform older than 1.5.7 with this provider.
 
