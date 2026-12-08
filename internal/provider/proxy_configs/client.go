@@ -30,12 +30,6 @@ type proxyConfigClient struct {
 var errNotConfigured = errors.New("the Permit.io provider is not configured, so there is " +
 	"no API URL, API key or HTTP client to send the request with")
 
-// errNoEnvironment is the error of an update made with an API key that is not
-// scoped to one environment, which the proxy config path must name.
-var errNoEnvironment = errors.New("the Permit.io API key is not scoped to an environment, " +
-	"so there is no project and environment to send the proxy config update to; use an " +
-	"environment API key")
-
 // create creates the planned proxy config and returns it as the API returned it,
 // with its mapping rules matched to the planned ones by orderMappingRules, and
 // with the planned auth_secret when the API returns the secret masked.
@@ -102,9 +96,6 @@ func (c *proxyConfigClient) update(
 ) (proxyConfigModel, error) {
 	if c.api == nil || c.api.HTTPClient == nil {
 		return proxyConfigModel{}, errNotConfigured
-	}
-	if c.api.ProjectID == "" || c.api.EnvironmentID == "" {
-		return proxyConfigModel{}, errNoEnvironment
 	}
 	patch, err := plan.toProxyConfigPatch(ctx, stored)
 	if err != nil {

@@ -422,12 +422,15 @@ func resolveAPIKeyScope(
 }
 
 // keyLevelWithoutEnvironment returns "a project-level" or "an organization-level"
-// when the API key scope in scope has no environment, or "" when it has one. The
-// SDK would send every request of such a key to a path with an empty environment
-// segment, which the API answers 404, so every object would look deleted.
+// when the API key scope in scope does not name both a project and an environment,
+// or "" when it does. The SDK, and the requests the provider sends itself, would
+// send every request of such a key to a path with an empty project or environment
+// segment, which the API answers 404, so every object would look deleted. A scope
+// with an environment and no project, which the API does not send, counts as
+// organization-level.
 func keyLevelWithoutEnvironment(scope *permitConfig.PermitContext) string {
 	switch {
-	case scope.GetEnvironment() != "":
+	case scope.GetProject() != "" && scope.GetEnvironment() != "":
 		return ""
 	case scope.GetProject() != "":
 		return "a project-level"

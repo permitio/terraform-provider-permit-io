@@ -337,20 +337,10 @@ func TestReadStopsAtThePageLimit(t *testing.T) {
 	}
 }
 
-type roundTripFunc func(*http.Request) (*http.Response, error)
-
-func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
-
 // TestReadNeedsTheProviderConfiguration checks that a client the provider has not
-// configured, or configured with an API key that is not scoped to one environment,
-// fails Read without sending a request, with an error that does not count as not
-// found.
+// configured fails Read without sending a request, with an error that does not
+// count as not found.
 func TestReadNeedsTheProviderConfiguration(t *testing.T) {
-	blocked := &http.Client{Transport: roundTripFunc(
-		func(r *http.Request) (*http.Response, error) {
-			t.Errorf("sent %s %s", r.Method, r.URL)
-			return nil, errors.New("requests are blocked in this test")
-		})}
 	tests := []struct {
 		name string
 		api  *config.API
@@ -363,21 +353,6 @@ func TestReadNeedsTheProviderConfiguration(t *testing.T) {
 				URL: "https://api.example.com", Key: "key", ProjectID: "proj", EnvironmentID: "env",
 			},
 			want: errNotConfigured,
-		},
-		{
-			name: "no project",
-			api: &config.API{
-				HTTPClient: blocked, URL: "https://api.example.com", Key: "key",
-				EnvironmentID: "env",
-			},
-			want: errNoEnvironment,
-		},
-		{
-			name: "no environment",
-			api: &config.API{
-				HTTPClient: blocked, URL: "https://api.example.com", Key: "key", ProjectID: "proj",
-			},
-			want: errNoEnvironment,
 		},
 	}
 	for _, tt := range tests {

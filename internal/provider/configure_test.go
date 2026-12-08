@@ -452,9 +452,10 @@ func logEntry(t *testing.T, logs io.Reader, message string) string {
 
 // TestConfigureRejectsKeysWithoutEnvironment checks that Configure fails, without
 // handing resources a client, when the API key belongs to a project or an
-// organization instead of an environment. With such a key the SDK would send every
-// request to a path with an empty environment, which the API answers 404, so every
-// object would look deleted.
+// organization instead of an environment, or its scope names no project. With such
+// a key the SDK would send every request to a path with an empty environment or
+// project, which the API answers 404, so every object would look deleted. The
+// provider's own requests rely on this check too: they need both IDs.
 func TestConfigureRejectsKeysWithoutEnvironment(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -474,6 +475,11 @@ func TestConfigureRejectsKeysWithoutEnvironment(t *testing.T) {
 		{
 			name:  "organization-level key",
 			scope: `{"organization_id":"org"}`,
+			level: "an organization-level key",
+		},
+		{
+			name:  "environment without a project",
+			scope: `{"organization_id":"org","environment_id":"env"}`,
 			level: "an organization-level key",
 		},
 	}

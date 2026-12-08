@@ -27,21 +27,11 @@ type groupResourceInstanceRoleAssignmentClient struct {
 var errNotConfigured = errors.New("the Permit.io provider is not configured, so there is " +
 	"no API URL, API key or HTTP client to send the request with")
 
-// errNoEnvironment is the error of a request made with an API key that is not
-// scoped to one environment, which the group roles path must name.
-var errNoEnvironment = errors.New("the Permit.io API key is not scoped to an environment, " +
-	"so there is no project and environment to send the group role request to; use an " +
-	"environment API key")
-
 // rolesURL returns the URL of the roles of group, in the project and environment
-// of the provider's API key. It fails when the provider has not been configured or
-// its API key is not scoped to an environment.
+// of the provider's API key. It fails when the provider has not been configured.
 func (c *groupResourceInstanceRoleAssignmentClient) rolesURL(group string) (string, error) {
 	if c.api == nil || c.api.HTTPClient == nil {
 		return "", errNotConfigured
-	}
-	if c.api.ProjectID == "" || c.api.EnvironmentID == "" {
-		return "", errNoEnvironment
 	}
 	return fmt.Sprintf("%s/v2/schema/%s/%s/groups/%s/roles",
 		strings.TrimSuffix(c.api.URL, "/"), url.PathEscape(c.api.ProjectID),

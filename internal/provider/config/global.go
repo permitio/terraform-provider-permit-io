@@ -10,8 +10,8 @@ import (
 // API is the provider's connection to the Permit API, as its Configure resolved it
 // for the SDK client: the HTTP client, with the provider's retries, User-Agent and
 // timeout, the base URL and API key, and the IDs of the project and environment
-// that the API key's scope names. The IDs are empty for an API key that is not
-// scoped to one environment.
+// that the API key's scope names. Configure fails for an API key whose scope does
+// not name both, so neither ID is empty.
 type API struct {
 	HTTPClient    *http.Client
 	URL           string

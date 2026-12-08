@@ -40,10 +40,9 @@ func TestHTTPRoutesMatchTheClient(t *testing.T) {
 		})
 }
 
-// TestUpdateNeedsAConfiguredEnvironment checks that an update fails with a clear
-// error, and sends nothing, before the provider is configured or with an API key
-// that is not scoped to an environment.
-func TestUpdateNeedsAConfiguredEnvironment(t *testing.T) {
+// TestUpdateNeedsTheProviderConfiguration checks that an update fails with a clear
+// error, and sends nothing, before the provider is configured.
+func TestUpdateNeedsTheProviderConfiguration(t *testing.T) {
 	tests := map[string]struct {
 		api  *config.API
 		want error
@@ -54,24 +53,6 @@ func TestUpdateNeedsAConfiguredEnvironment(t *testing.T) {
 				URL: "http://127.0.0.1:1", ProjectID: "project", EnvironmentID: "env",
 			},
 			want: errNotConfigured,
-		},
-		"no environment": {
-			api:  &config.API{HTTPClient: httpclient.New("test"), URL: "http://127.0.0.1:1"},
-			want: errNoEnvironment,
-		},
-		"no project ID": {
-			api: &config.API{
-				HTTPClient: httpclient.New("test"), URL: "http://127.0.0.1:1",
-				EnvironmentID: "env",
-			},
-			want: errNoEnvironment,
-		},
-		"no environment ID": {
-			api: &config.API{
-				HTTPClient: httpclient.New("test"), URL: "http://127.0.0.1:1",
-				ProjectID: "project",
-			},
-			want: errNoEnvironment,
 		},
 	}
 	for name, tt := range tests {

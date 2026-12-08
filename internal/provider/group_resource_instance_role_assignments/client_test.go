@@ -524,9 +524,8 @@ func TestUnexpectedSuccessHidesTheBody(t *testing.T) {
 }
 
 // TestRequestsNeedTheProviderConfiguration checks that a client the provider has
-// not configured, or configured with an API key that is not scoped to one
-// environment, fails every call without sending a request, even when API keys are
-// set in the environment.
+// not configured fails every call without sending a request, even when API keys
+// are set in the environment.
 func TestRequestsNeedTheProviderConfiguration(t *testing.T) {
 	t.Setenv("PERMITIO_API_KEY", "key-from-env")
 	t.Setenv("PERMIT_API_KEY", "key-from-env")
@@ -552,21 +551,6 @@ func TestRequestsNeedTheProviderConfiguration(t *testing.T) {
 				URL: "https://api.example.com", Key: "key", ProjectID: "proj", EnvironmentID: "env",
 			},
 			want: errNotConfigured,
-		},
-		{
-			name: "no project",
-			api: &config.API{
-				HTTPClient: blocked, URL: "https://api.example.com", Key: "key",
-				EnvironmentID: "env",
-			},
-			want: errNoEnvironment,
-		},
-		{
-			name: "no environment",
-			api: &config.API{
-				HTTPClient: blocked, URL: "https://api.example.com", Key: "key", ProjectID: "proj",
-			},
-			want: errNoEnvironment,
 		},
 	}
 	for _, tt := range tests {

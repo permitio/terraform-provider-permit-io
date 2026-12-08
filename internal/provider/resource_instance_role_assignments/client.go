@@ -37,12 +37,6 @@ type resourceInstanceRoleAssignmentClient struct {
 var errNotConfigured = errors.New("the Permit.io provider is not configured, so there is " +
 	"no API URL, API key or HTTP client to send the request with")
 
-// errNoEnvironment is the error of a read made with an API key that is not scoped
-// to one environment, which the role assignment list path must name.
-var errNoEnvironment = errors.New("the Permit.io API key is not scoped to an environment, " +
-	"so there is no project and environment to list role assignments in; use an " +
-	"environment API key")
-
 func (c *resourceInstanceRoleAssignmentClient) Create(ctx context.Context, plan *ResourceInstanceRoleAssignmentModel) error {
 	resourceInstance := fmt.Sprintf("%s:%s", plan.Resource.ValueString(), plan.ResourceInstance.ValueString())
 
@@ -100,9 +94,6 @@ func (c *resourceInstanceRoleAssignmentClient) listAssignmentsPage(ctx context.C
 ) ([]models.RoleAssignmentRead, error) {
 	if c.api == nil || c.api.HTTPClient == nil {
 		return nil, errNotConfigured
-	}
-	if c.api.ProjectID == "" || c.api.EnvironmentID == "" {
-		return nil, errNoEnvironment
 	}
 	query := url.Values{
 		"user":              {data.User.ValueString()},
