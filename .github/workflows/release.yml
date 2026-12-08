@@ -8,10 +8,8 @@ on:
     tags:
       - 'v*'
 
-# Releases need permissions to read and write the repository contents.
-# GitHub considers creating releases and uploading assets as writing contents.
-permissions:
-  contents: write
+# Nothing by default: each job grants what it uses.
+permissions: {}
 
 jobs:
   goreleaser:
@@ -20,15 +18,22 @@ jobs:
     # a reviewer's approval and deploys only from v* tags. Its secrets take
     # precedence over repository secrets of the same name.
     environment: release
+    # GitHub counts creating a release and uploading its assets as writing contents.
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           # Allow goreleaser to access older tag information.
           fetch-depth: 0
+          # GoReleaser publishes through the API with GITHUB_TOKEN, not git.
+          persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
         with:
           go-version-file: 'go.mod'
-          cache: true
+          # No module cache: a cache that another workflow run wrote could change what
+          # the release builds.
+          cache: false
       - run: go run golang.org/x/vuln/cmd/govulncheck@v1.8.0 ./...
       - name: Import GPG key
         uses: crazy-max/ghaction-import-gpg@2dc316deee8e90f13e1a351ab510b4d5bc0c82cd  # v7.0.0
