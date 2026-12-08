@@ -255,7 +255,7 @@ the state or ask Permit. So it misses:
   `"Headers"`, duplicate mapping rules built by a `for` expression, or a timeout from a
   variable.
 - **The state and Permit:** changes that depend on what Permit holds (S2, S3, S9, S10, B1,
-  B7, B10, B12, B13, ST4) show up only in the plan.
+  B7, B10, B12, B13, B15, ST4) show up only in the plan.
 - **Indirect references:** S6 follows only direct references from an output to
   `auth_secret` or the whole proxy config. B14 and K5 resolve roles and resources only
   within the same module, and B14 falls back to comparing names.
