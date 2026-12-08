@@ -11,22 +11,27 @@
 // reports how it drifted from the vendored one, leaving those keys aside.
 //
 // A call site is a call in the provider's non-test source that sends requests: a
-// method of the SDK's Api, an operation of the SDK's generated client, or a
-// net/http request the provider builds itself. apicoverage loads the provider and
-// the SDK with go/packages, follows each SDK Api method through the SDK's source
-// to the generated client operations it calls, and reads each operation's method
-// and path from its Execute method. A request the provider builds itself takes
-// its route from mockpermit's route table, whose tests check it against the
-// function that sends it, and each SDK call's route is checked against that table
-// too. Calls are named as mockpermit names its routes' operations.
+// method of the SDK's Api, an operation of the SDK's generated client, any other
+// function or method of the SDK that calls them, such as permit.Client.SyncUser,
+// or a net/http request the provider builds itself. apicoverage loads the
+// provider and the SDK's packages with go/packages, follows each SDK call through
+// the SDK's source to the generated client operations it calls, and reads each
+// operation's method and path from its Execute method. It leaves out the API key
+// scope request that the SDK sends to load a client's context lazily, since the
+// provider gives its client a context. An SDK call through an interface, or one
+// that sends net/http requests of its own, is a finding, since its requests
+// cannot be told. A request the provider builds itself takes its route from
+// mockpermit's route table, whose tests check it against the function that sends
+// it, and each SDK call's route is checked against that table too. Calls are
+// named as mockpermit names its routes' operations.
 //
 // mockpermit's TestProviderCallSitesHaveRoutes walks the same source by syntax
 // alone, in a test file this command cannot import. That walk cannot follow an
 // Api method to the generated client operations it calls, nor see a direct call
-// of the generated client, so this one loads types. mockpermit's route table ties
-// the two together: this walk fails on a call that has no route there, and
-// mockpermit's walk fails on a route for a call it does not find, outside its
-// releasedOnly list.
+// of the generated client or of the SDK outside its Api, so this one loads types.
+// mockpermit's route table ties the two together: this walk fails on a call that
+// has no route there, and mockpermit's walk fails on a route for a call it does
+// not find, outside its releasedOnly list.
 //
 // coverage/operations.yaml triages every operation of the spec: covered (a call
 // site sends it, with the calls that do), equivalent, inline, planned (with a

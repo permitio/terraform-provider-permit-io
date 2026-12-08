@@ -30,9 +30,12 @@ const (
 	modulePath    = "github.com/permitio/terraform-provider-permit-io"
 	providerPath  = modulePath + "/internal/provider"
 	mockPath      = modulePath + "/internal/acctest/mockpermit"
-	sdkAPIPath    = "github.com/permitio/permit-golang/pkg/api"
-	sdkClientPath = "github.com/permitio/permit-golang/pkg/openapi"
-	sdkModelsPath = "github.com/permitio/permit-golang/pkg/models"
+	sdkModule     = "github.com/permitio/permit-golang"
+	sdkAPIPath    = sdkModule + "/pkg/api"
+	sdkClientPath = sdkModule + "/pkg/openapi"
+	sdkModelsPath = sdkModule + "/pkg/models"
+	// sdkPackages are the SDK's packages, whose source the resolver follows.
+	sdkPackages = sdkModule + "/pkg/..."
 )
 
 // httpSuffix ends the name of a call that sends a request the provider builds
@@ -84,8 +87,8 @@ type facts struct {
 	problems []string
 }
 
-// gatherFacts loads the provider, mockpermit and the SDK's API and generated
-// client from source in the module at root, and walks them.
+// gatherFacts loads the provider, mockpermit and the SDK's packages from source in
+// the module at root, and walks them.
 func gatherFacts(root string) (facts, error) {
 	cfg := &packages.Config{
 		Mode: packages.NeedName | packages.NeedFiles | packages.NeedSyntax |
@@ -93,20 +96,23 @@ func gatherFacts(root string) (facts, error) {
 		Dir: root,
 	}
 	pkgs, err := packages.Load(cfg, "./internal/provider/...", "./internal/acctest/mockpermit",
-		sdkAPIPath, sdkClientPath)
+		sdkPackages)
 	if err != nil {
 		return facts{}, fmt.Errorf("loading the packages: %w", err)
 	}
 	var loadErrors []string
 	byPath := map[string]*packages.Package{}
-	var providerPkgs []*packages.Package
+	var providerPkgs, sdkPkgs []*packages.Package
 	for _, pkg := range pkgs {
 		for _, loadErr := range pkg.Errors {
 			loadErrors = append(loadErrors, loadErr.Error())
 		}
 		byPath[pkg.PkgPath] = pkg
-		if pkg.PkgPath == providerPath || strings.HasPrefix(pkg.PkgPath, providerPath+"/") {
+		switch {
+		case pkg.PkgPath == providerPath || strings.HasPrefix(pkg.PkgPath, providerPath+"/"):
 			providerPkgs = append(providerPkgs, pkg)
+		case strings.HasPrefix(pkg.PkgPath, sdkModule+"/"):
+			sdkPkgs = append(sdkPkgs, pkg)
 		}
 	}
 	if len(loadErrors) > 0 {
@@ -127,7 +133,10 @@ func gatherFacts(root string) (facts, error) {
 		return facts{}, err
 	}
 	f := facts{clientOperations: len(clientRoutes), models: clientModels(clientRoutes)}
-	resolver := newSDKResolver(byPath[sdkAPIPath])
+	resolver := newSDKResolver(sdkPkgs)
+	if err := resolver.knowsLazyContextLoad(); err != nil {
+		return facts{}, err
+	}
 	for _, pkg := range providerPkgs {
 		sites, problems := walkPackage(pkg, root, resolver, clientRoutes)
 		f.sites = append(f.sites, sites...)
@@ -252,22 +261,44 @@ func clientModels(clientRoutes map[string]route) map[string]reflect.Type {
 	return models
 }
 
-// sdkResolver finds the generated client operations an SDK Api method sends,
-// following the calls it makes to other functions of the SDK's API package.
+// lazyContextLoad is the SDK function that sends the API key scope request when a
+// client has no context, which the SDK's Api methods call before their own
+// requests. The resolver does not follow it: the provider gives its client a
+// context, and reads the scope itself for the provider block.
+const lazyContextLoad = "(*" + sdkAPIPath + ".permitBaseApi).loadPermitContext"
+
+// sdkResolver finds the requests a function of the SDK sends, following its calls
+// through the SDK's source.
 type sdkResolver struct {
-	info  *types.Info
-	decls map[string]*ast.FuncDecl
-	memo  map[string][]string
+	funcs map[string]sdkFunc
+	memo  map[string]requests
 }
 
-func newSDKResolver(pkg *packages.Package) *sdkResolver {
-	r := &sdkResolver{info: pkg.TypesInfo, decls: map[string]*ast.FuncDecl{},
-		memo: map[string][]string{}}
-	for _, file := range pkg.Syntax {
-		for _, decl := range file.Decls {
-			if fn, ok := decl.(*ast.FuncDecl); ok && fn.Body != nil {
-				if obj, ok := pkg.TypesInfo.Defs[fn.Name].(*types.Func); ok {
-					r.decls[obj.FullName()] = fn
+// sdkFunc is a function of the SDK, with the type information of its package.
+type sdkFunc struct {
+	decl *ast.FuncDecl
+	info *types.Info
+}
+
+// requests are what a function of the SDK sends.
+type requests struct {
+	// operations are the generated client operations it calls, directly or through
+	// other functions of the SDK, as sorted Service.Operation names.
+	operations []string
+	// http is true when it, or a function of the SDK it calls, builds a net/http
+	// request of its own, which is no operation of the generated client.
+	http bool
+}
+
+func newSDKResolver(pkgs []*packages.Package) *sdkResolver {
+	r := &sdkResolver{funcs: map[string]sdkFunc{}, memo: map[string]requests{}}
+	for _, pkg := range pkgs {
+		for _, file := range pkg.Syntax {
+			for _, decl := range file.Decls {
+				if fn, ok := decl.(*ast.FuncDecl); ok && fn.Body != nil {
+					if obj, ok := pkg.TypesInfo.Defs[fn.Name].(*types.Func); ok {
+						r.funcs[obj.FullName()] = sdkFunc{decl: fn, info: pkg.TypesInfo}
+					}
 				}
 			}
 		}
@@ -275,36 +306,153 @@ func newSDKResolver(pkg *packages.Package) *sdkResolver {
 	return r
 }
 
-// resolve returns the generated client operations fn calls, directly or through
-// other functions of the API package, as sorted Service.Operation names.
-func (r *sdkResolver) resolve(fn *types.Func) []string {
-	name := fn.Origin().FullName()
-	if operations, done := r.memo[name]; done {
-		return operations
+// knowsLazyContextLoad returns an error when the SDK's source has no
+// lazyContextLoad, since the resolver would then follow the SDK's lazy context
+// loading to wherever it moved.
+func (r *sdkResolver) knowsLazyContextLoad() error {
+	if r.funcs[lazyContextLoad].decl == nil {
+		return fmt.Errorf("the SDK has no %s, which loads a client's context lazily and which "+
+			"apicoverage does not follow; find the function that does now and update "+
+			"lazyContextLoad", lazyContextLoad)
 	}
-	r.memo[name] = nil
-	decl := r.decls[name]
-	if decl == nil {
-		return nil
+	return nil
+}
+
+// resolve returns the requests fn sends.
+func (r *sdkResolver) resolve(fn *types.Func) requests {
+	name := fn.Origin().FullName()
+	if sent, done := r.memo[name]; done {
+		return sent
+	}
+	r.memo[name] = requests{}
+	f, ok := r.funcs[name]
+	if !ok {
+		return requests{}
 	}
 	found := map[string]bool{}
-	ast.Inspect(decl.Body, func(node ast.Node) bool {
+	var sent requests
+	ast.Inspect(f.decl.Body, func(node ast.Node) bool {
 		call, ok := node.(*ast.CallExpr)
 		if !ok {
 			return true
 		}
-		callee := typeutil.StaticCallee(r.info, call)
-		if operation, ok := clientOperation(callee); ok {
+		callee := typeutil.StaticCallee(f.info, call)
+		operation, isClient := clientOperation(callee)
+		switch {
+		case isClient:
 			found[operation] = true
-		} else if callee != nil && callee.Pkg() != nil && callee.Pkg().Path() == sdkAPIPath {
-			for _, operation := range r.resolve(callee) {
+		case callee != nil && callee.Pkg() != nil && isHTTPRequest(callee):
+			sent.http = true
+		case isSDK(callee) && callee.Origin().FullName() != lazyContextLoad:
+			inner := r.resolve(callee)
+			for _, operation := range inner.operations {
 				found[operation] = true
 			}
+			sent.http = sent.http || inner.http
 		}
 		return true
 	})
-	r.memo[name] = slices.Sorted(maps.Keys(found))
-	return r.memo[name]
+	sent.operations = slices.Sorted(maps.Keys(found))
+	r.memo[name] = sent
+	return sent
+}
+
+// sdkCall is a call of a function of the SDK that sends requests.
+type sdkCall struct {
+	// name names the call as mockpermit names its routes' operations: Group.Method
+	// for a method of the SDK's Api, Service.Operation for an operation of its
+	// generated client, and package.Function or package.Type.Method for any other
+	// function of the SDK, such as permit.Client.SyncUser.
+	name       string
+	operations []string
+	// problem says why the requests the call sends cannot be told, if they cannot.
+	problem string
+}
+
+// call returns what a call of fn sends, or false when fn is not a function of the
+// SDK or sends nothing. The Execute method of a generated client's request sends
+// what the operation that built the request sends, so the walk counts that
+// operation's call instead.
+func (r *sdkResolver) call(fn *types.Func) (sdkCall, bool) {
+	if !isSDK(fn) || isRequestExecute(fn) {
+		return sdkCall{}, false
+	}
+	if operation, isClient := clientOperation(fn); isClient {
+		return sdkCall{name: operation, operations: []string{operation}}, true
+	}
+	call := sdkCall{name: sdkCallName(fn)}
+	if isInterfaceMethod(fn) {
+		call.problem = call.name + " is called through an interface, so the requests it " +
+			"sends cannot be told"
+		return call, true
+	}
+	sent := r.resolve(fn)
+	call.operations = sent.operations
+	switch {
+	case sent.http:
+		call.problem = call.name + " sends requests of its own with net/http, which are no " +
+			"operations of the SDK's generated client, so they cannot be told"
+	case len(sent.operations) > 0:
+	case isAPIMethod(fn):
+		call.problem = "found no request that " + call.name + " sends in the SDK's source"
+	case r.funcs[fn.Origin().FullName()].decl == nil:
+		call.problem = "apicoverage did not load the source of " + call.name +
+			", so the requests it sends cannot be told"
+	default:
+		return sdkCall{}, false
+	}
+	return call, true
+}
+
+// isSDK reports whether fn is a function or method of the SDK.
+func isSDK(fn *types.Func) bool {
+	if fn == nil || fn.Pkg() == nil {
+		return false
+	}
+	path := fn.Pkg().Path()
+	return path == sdkModule || strings.HasPrefix(path, sdkModule+"/")
+}
+
+// isRequestExecute reports whether fn is the Execute method of a request of the
+// SDK's generated client, such as ApiGetTenantRequest.Execute.
+func isRequestExecute(fn *types.Func) bool {
+	receiver := methodReceiver(fn)
+	return fn.Pkg().Path() == sdkClientPath && fn.Name() == "Execute" &&
+		strings.HasPrefix(receiver, "Api") && strings.HasSuffix(receiver, "Request")
+}
+
+// isInterfaceMethod reports whether fn is a method of an interface.
+func isInterfaceMethod(fn *types.Func) bool {
+	recv := fn.Signature().Recv()
+	return recv != nil && types.IsInterface(recv.Type())
+}
+
+// interfaceMethod returns the interface method a call calls, or nil when the call
+// is not of an interface method.
+func interfaceMethod(info *types.Info, call *ast.CallExpr) *types.Func {
+	selector, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+	if !ok {
+		return nil
+	}
+	method, ok := info.Uses[selector.Sel].(*types.Func)
+	if !ok || !isInterfaceMethod(method) {
+		return nil
+	}
+	return method
+}
+
+// sdkCallName names a call of a function of the SDK other than an operation of
+// its generated client, as sdkCall.name says.
+func sdkCallName(fn *types.Func) string {
+	receiver := methodReceiver(fn)
+	switch {
+	case isAPIMethod(fn):
+		return receiver + "." + fn.Name()
+	case receiver != "":
+		return fn.Pkg().Name() + "." + receiver + "." + fn.Name()
+	default:
+		return fn.Pkg().Name() + "." + fn.Name()
+	}
 }
 
 // clientOperation returns Service.Operation when fn is an operation, or its
@@ -358,8 +506,8 @@ func isHTTPRequest(fn *types.Func) bool {
 }
 
 // walkPackage returns the call sites in a provider package, and a problem for
-// each use of an SDK operation that is not a direct call, and for each SDK Api
-// method call whose requests the resolver cannot find.
+// each use of an SDK function that sends requests that is not a direct call, and
+// for each SDK call whose requests the resolver cannot tell.
 func walkPackage(pkg *packages.Package, root string, resolver *sdkResolver,
 	clientRoutes map[string]route,
 ) ([]callSite, []string) {
@@ -385,21 +533,23 @@ func walkPackage(pkg *packages.Package, root string, resolver *sdkResolver,
 					called[selector] = true
 				}
 				callee := typeutil.StaticCallee(pkg.TypesInfo, call)
+				if callee == nil {
+					callee = interfaceMethod(pkg.TypesInfo, call)
+				}
 				if callee == nil || callee.Pkg() == nil {
 					return true
 				}
 				site := callSite{position: relativePosition(pkg.Fset, call.Pos(), root), pkg: dir}
 				var operations []string
-				clientCall, isClient := clientOperation(callee)
+				sdk, sends := resolver.call(callee)
 				switch {
-				case isAPIMethod(callee):
-					site.call = methodReceiver(callee) + "." + callee.Name()
+				case sends && sdk.problem != "":
+					problems = append(problems, site.position+": "+sdk.problem)
+					return true
+				case sends:
+					site.call = sdk.name
 					site.sdk = true
-					operations = resolver.resolve(callee)
-				case isClient:
-					site.call = clientCall
-					site.sdk = true
-					operations = []string{clientCall}
+					operations = sdk.operations
 				case isHTTPRequest(callee):
 					site.call = dir + "." + function + httpSuffix
 				default:
@@ -433,7 +583,7 @@ func walkPackage(pkg *packages.Package, root string, resolver *sdkResolver,
 			if !ok || method.Pkg() == nil {
 				return true
 			}
-			if _, isClient := clientOperation(method); isClient || isAPIMethod(method) {
+			if _, sends := resolver.call(method); sends {
 				position := relativePosition(pkg.Fset, selector.Pos(), root)
 				problems = append(problems, fmt.Sprintf("%s: %s is used but not called directly, "+
 					"so its requests cannot be told", position, selector.Sel.Name))

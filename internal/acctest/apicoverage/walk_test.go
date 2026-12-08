@@ -104,35 +104,136 @@ func TestGatherFacts(t *testing.T) {
 	}
 }
 
-// TestWalkPackage walks testdata/walk with a resolver that knows no SDK source, so
-// no Api method call can be followed to the requests it sends.
-func TestWalkPackage(t *testing.T) {
+// loadWalkTestdata loads testdata/walk, and the SDK's packages when withSDK is
+// true.
+func loadWalkTestdata(t *testing.T, withSDK bool) (*packages.Package, []*packages.Package) {
+	t.Helper()
 	cfg := &packages.Config{
 		Mode: packages.NeedName | packages.NeedFiles | packages.NeedSyntax |
 			packages.NeedTypes | packages.NeedTypesInfo,
 		Dir: "testdata/walk",
 	}
-	pkgs, err := packages.Load(cfg, ".")
+	patterns := []string{"."}
+	if withSDK {
+		patterns = append(patterns, sdkPackages)
+	}
+	pkgs, err := packages.Load(cfg, patterns...)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(pkgs) != 1 || len(pkgs[0].Errors) > 0 {
-		t.Fatalf("loaded %d packages, errors %v", len(pkgs), pkgs[0].Errors)
+	var walked *packages.Package
+	var sdk []*packages.Package
+	for _, pkg := range pkgs {
+		if len(pkg.Errors) > 0 {
+			t.Fatalf("loading %s: %v", pkg.PkgPath, pkg.Errors)
+		}
+		if strings.HasPrefix(pkg.PkgPath, sdkModule+"/") {
+			sdk = append(sdk, pkg)
+		} else {
+			walked = pkg
+		}
 	}
-	resolver := &sdkResolver{decls: map[string]*ast.FuncDecl{}, memo: map[string][]string{}}
+	if walked == nil || withSDK != (len(sdk) > 0) {
+		t.Fatalf("loaded %d packages, %d of the SDK", len(pkgs), len(sdk))
+	}
+	return walked, sdk
+}
 
-	sites, problems := walkPackage(pkgs[0], ".", resolver, map[string]route{})
+// TestWalkPackage walks testdata/walk with a resolver that knows no SDK source, so
+// no SDK call but an operation of the generated client can be followed to the
+// requests it sends.
+func TestWalkPackage(t *testing.T) {
+	pkg, _ := loadWalkTestdata(t, false)
+	scope := route{"GET", "/v2/api-key/scope"}
+	clientRoutes := map[string]route{"APIKeysApiService.GetApiKeyScope": scope}
 
+	sites, problems := walkPackage(pkg, ".", newSDKResolver(nil), clientRoutes)
+
+	noSource := ", so the requests it sends cannot be told"
 	want := []string{
-		"testdata/walk/walk.go:13:12: found no request that Tenants.Get sends in the SDK's source",
-		"testdata/walk/walk.go:18:20: Delete is used but not called directly, so its requests " +
+		"testdata/walk/walk.go:21:12: found no request that Tenants.Get sends in the SDK's source",
+		"testdata/walk/walk.go:35:12: apicoverage did not load the source of " +
+			"permit.Client.SyncUser" + noSource,
+		"testdata/walk/walk.go:40:12: permit.PermitInterface.SyncUser is called through an " +
+			"interface" + noSource,
+		"testdata/walk/walk.go:45:9: apicoverage did not load the source of " +
+			"permit.Client.Check" + noSource,
+		"testdata/walk/walk.go:54:12: apicoverage did not load the source of " +
+			"config.PermitContextFactory" + noSource,
+		"testdata/walk/walk.go:26:20: Delete is used but not called directly, so its requests " +
 			"cannot be told",
 	}
 	if !slices.Equal(problems, want) {
 		t.Errorf("problems = %q, want %q", problems, want)
 	}
-	if len(sites) != 1 || !strings.HasSuffix(sites[0].call, "/walk.send (HTTP)") || sites[0].sdk {
-		t.Errorf("sites = %+v, want the net/http request in send only", sites)
+	if len(sites) != 2 || !strings.HasSuffix(sites[0].call, "/walk.send (HTTP)") ||
+		sites[0].sdk || sites[1].call != "APIKeysApiService.GetApiKeyScope" ||
+		!slices.Equal(sites[1].routes, []route{scope}) {
+		t.Errorf("sites = %+v, want the net/http request in send and the scope operation, "+
+			"once for the operation and its request's Execute", sites)
+	}
+}
+
+// TestWalkPackageWithSDK walks testdata/walk with the SDK's source, so each SDK
+// call is followed through it to the requests it sends, leaving out the API key
+// scope request the SDK sends to load a client's context lazily.
+func TestWalkPackageWithSDK(t *testing.T) {
+	pkg, sdk := loadWalkTestdata(t, true)
+	var client *packages.Package
+	for _, p := range sdk {
+		if p.PkgPath == sdkClientPath {
+			client = p
+		}
+	}
+	clientRoutes, err := indexClient(client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolver := newSDKResolver(sdk)
+	if err := resolver.knowsLazyContextLoad(); err != nil {
+		t.Error(err)
+	}
+
+	sites, problems := walkPackage(pkg, ".", resolver, clientRoutes)
+
+	want := []string{
+		"testdata/walk/walk.go:40:12: permit.PermitInterface.SyncUser is called through an " +
+			"interface, so the requests it sends cannot be told",
+		"testdata/walk/walk.go:45:9: permit.Client.Check sends requests of its own with " +
+			"net/http, which are no operations of the SDK's generated client, so they cannot " +
+			"be told",
+		"testdata/walk/walk.go:26:20: Delete is used but not called directly, so its requests " +
+			"cannot be told",
+	}
+	if !slices.Equal(problems, want) {
+		t.Errorf("problems = %q, want %q", problems, want)
+	}
+	users := "/v2/facts/{proj_id}/{env_id}/users"
+	scope := []route{{"GET", "/v2/api-key/scope"}}
+	wantRoutes := map[string][]route{
+		"Tenants.Get": {{"GET", "/v2/facts/{proj_id}/{env_id}/tenants/{tenant_id}"}},
+		"permit.Client.SyncUser": {
+			{"POST", users}, {"GET", users + "/{user_id}"}, {"PATCH", users + "/{user_id}"},
+		},
+		"APIKeysApiService.GetApiKeyScope": scope,
+		"config.PermitContextFactory":      scope,
+	}
+	got := map[string][]route{}
+	for _, site := range sites {
+		if site.sdk {
+			got[site.call] = site.routes
+		}
+	}
+	if !reflect.DeepEqual(got, wantRoutes) || len(sites) != len(wantRoutes)+1 {
+		t.Errorf("SDK call sites %v of %d sites, want %v and the net/http request", got,
+			len(sites), wantRoutes)
+	}
+}
+
+func TestKnowsLazyContextLoad(t *testing.T) {
+	err := newSDKResolver(nil).knowsLazyContextLoad()
+	if err == nil || !strings.Contains(err.Error(), "the SDK has no "+lazyContextLoad) {
+		t.Errorf("error = %v, want one that names %s", err, lazyContextLoad)
 	}
 }
 
