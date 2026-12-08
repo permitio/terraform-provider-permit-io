@@ -49,7 +49,7 @@ Each entry has an ID, such as `S4`, that stays the same across versions of this 
 | [C3](#c3-macos-12-or-later-and-the-published-platforms) | macOS 12 or later; the published platforms | None |
 | [S1](#s1-changing-key-replaces-the-object) | Changing `key` replaces the object | Replacement, when a key changes |
 | [S2](#s2-changing-a-relations-name-or-description-replaces-it) | Changing a relation's `name` or `description` replaces it | Replacement, when they change |
-| [S3](#s3-changing-permitio_resource_setresource-to-another-resource-replaces-the-set) | Changing a resource set's `resource` to another resource replaces the set | Replacement, when it changes |
+| [S3](#s3-changing-permitio_resource_setresource-to-another-resource-replaces-the-set) | Changing a resource set's `resource` to another resource replaces the set | Replacement, when it names another resource; in-place update, between the key and the ID of the same resource |
 | [S4](#s4-permitio_user_setresource-is-removed) | `permitio_user_set.resource` is removed | Plan error until removed |
 | [S5](#s5-updated_at-is-read-only) | `updated_at` is read-only | Plan error until removed |
 | [S6](#s6-permitio_proxy_configauth_secret-is-sensitive) | `permitio_proxy_config.auth_secret` is sensitive | Plan error for outputs that aren't sensitive |
