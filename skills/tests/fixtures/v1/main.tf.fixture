@@ -111,11 +111,11 @@ output "files_proxy_id" {
   value = permitio_proxy_config.files.id
 }
 
-# A user key that is a UUID, as an identity provider issues them. It is declared
-# here, so naming the user by it is naming it by key: nothing to report.
-resource "permitio_user" "alice" {
-  key   = "5b0c7e0e-2f4a-4d8b-9c1e-1a2b3c4d5e6f"
-  email = "alice@example.com"
+# A user key that is a UUID, as an identity provider issues them. The data source
+# reads the user by it, so naming the user by it is naming it by key: nothing to
+# report.
+data "permitio_user" "alice" {
+  key = "5b0c7e0e-2f4a-4d8b-9c1e-1a2b3c4d5e6f"
 }
 
 resource "permitio_role_assignment" "alice_admin" {
