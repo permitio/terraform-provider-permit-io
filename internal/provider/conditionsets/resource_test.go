@@ -168,7 +168,7 @@ resource "permitio_user_set" "engineers" {
 // conditions, with other whitespace than the API answers with, give an empty plan
 // after a create and after an update. The numbers in them, 18.0 and an integer
 // beyond 2^53 that a float64 would round to 9007199254740992, reach the API as
-// written (PER-16603).
+// written.
 func TestUserSetConditionsJSON(t *testing.T) {
 	m := mockpermit.New(t, mockpermit.ConditionSets)
 	const (
@@ -251,7 +251,7 @@ resource "permitio_user_set" "reviewers" {
 // API and the state as "", on create and on update, and stays "" when the API
 // answers with null for it, and that removing a description clears it: the
 // provider sends "", which the Go SDK can send where it cannot send null, and
-// keeps the description null in the state (PER-16604).
+// keeps the description null in the state.
 func TestUserSetDescription(t *testing.T) {
 	m := mockpermit.New(t, mockpermit.ConditionSets)
 	const (
@@ -367,8 +367,8 @@ resource "permitio_user_set" %[1]q {
 // TestUserSetParentCannotBeRemoved checks that a plan that removes parent_id from a
 // set that has a parent fails, and sends nothing. The API detaches a set only when
 // an update sends a null parent_id, which the Go SDK cannot send, so an apply would
-// have kept the parent while the state said there was none (PER-16604). It also
-// checks the remedy the error names: a tainted set is replaced without a parent.
+// have kept the parent while the state said there was none. It also checks the
+// remedy the error names: a tainted set is replaced without a parent.
 func TestUserSetParentCannotBeRemoved(t *testing.T) {
 	m := mockpermit.New(t, mockpermit.ConditionSets)
 	const (

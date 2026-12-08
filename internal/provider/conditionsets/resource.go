@@ -207,7 +207,7 @@ func (c *conditionSetResource) baseAttributes() map[string]schema.Attribute {
 // refuseParentRemoval is the plan modifier of parent_id that fails a plan that
 // removes the parent of a set that has one. The API detaches a set only when an
 // update sends parent_id as null, and the Go SDK leaves a null parent_id out of
-// the request, so the apply would keep the parent (PER-16604).
+// the request, so the apply would keep the parent.
 type refuseParentRemoval struct{}
 
 func (refuseParentRemoval) Description(context.Context) string {
