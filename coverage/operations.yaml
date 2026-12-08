@@ -350,22 +350,20 @@ operations:
 known_decode_failures:
   - variant: AttributeType=object
     note: The SDK's AttributeType enum lacks object, so a resource with such an
-      attribute cannot be read (PER-16616).
+      attribute cannot be read.
   - variant: AttributeType=object_array
     note: The SDK's AttributeType enum lacks object_array, so a resource with such
-      an attribute cannot be read (PER-16616).
+      an attribute cannot be read.
   - variant: ProxyConfigRead.secret as HeadersAuth
     note: No fixture can be built, since the spec types secret as HeadersAuth,
-      BasicAuth or BearerAuth, which are not JSON Schema types (PER-16342), so this
-      check never decodes a Headers secret. The SDK reads secret as a string and
-      cannot read a Headers secret, an object (PER-16617);
-      TestSDKCannotReadHeadersSecret checks that directly.
+      BasicAuth or BearerAuth, which are not JSON Schema types, so this check never
+      decodes a Headers secret. The SDK reads secret as a string and cannot read a
+      Headers secret, an object; TestSDKCannotReadHeadersSecret checks that
+      directly.
   - variant: ProxyConfigRead.secret as BasicAuth
-    note: No fixture can be built, since BasicAuth is not a JSON Schema type
-      (PER-16342).
+    note: No fixture can be built, since BasicAuth is not a JSON Schema type.
   - variant: ProxyConfigRead.secret as BearerAuth
-    note: No fixture can be built, since BearerAuth is not a JSON Schema type
-      (PER-16342).
+    note: No fixture can be built, since BearerAuth is not a JSON Schema type.
   - variant: ResponseListRoleAssignmentsV2FactsProjIdEnvIdRoleAssignmentsGet as PaginatedResult_RoleAssignmentRead_
     note: The SDK's model has no paginated form. The API sends it only when asked
       with include_total_count, which the SDK cannot send.

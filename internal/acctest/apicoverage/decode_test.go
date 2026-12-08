@@ -152,10 +152,9 @@ func TestFixtures(t *testing.T) {
 
 // TestSDKCannotReadHeadersSecret pins an SDK defect the decode check cannot reach.
 // The spec types a proxy config's secret with names that are not JSON Schema
-// types (PER-16342), so no fixture of it can be built, and the SDK reads secret
-// as a string, so it cannot read a Headers secret, an object (PER-16617). When
-// the SDK can, this fails: remove it and fix the ProxyConfigRead.secret notes in
-// coverage/operations.yaml.
+// types, so no fixture of it can be built, and the SDK reads secret as a string,
+// so it cannot read a Headers secret, an object. When the SDK can, this fails:
+// remove it and fix the ProxyConfigRead.secret notes in coverage/operations.yaml.
 func TestSDKCannotReadHeadersSecret(t *testing.T) {
 	goType := reflect.TypeFor[*models.ProxyConfigRead]()
 	if err := decodeInto(goType, map[string]any{"key": "k", "secret": "token"}); err != nil {
@@ -165,7 +164,8 @@ func TestSDKCannotReadHeadersSecret(t *testing.T) {
 	err := decodeInto(goType, headers)
 	if err == nil || !strings.Contains(err.Error(), "ProxyConfigRead.secret") {
 		t.Errorf("decoding a Headers secret: error %v, want the SDK to reject secret; if the "+
-			"SDK reads it now, remove this test and fix the notes (PER-16617)", err)
+			"SDK reads it now, remove this test and fix the notes in coverage/operations.yaml",
+			err)
 	}
 }
 
