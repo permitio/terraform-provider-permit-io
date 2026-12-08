@@ -461,6 +461,12 @@ func scopeErrorHint(err error) string {
 				"contact Permit.io support if it keeps failing."
 		}
 	}
+	var netErr net.Error
+	if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &netErr) && netErr.Timeout()) {
+		return "The request timed out. Raise the timeout argument or the PERMITIO_TIMEOUT " +
+			"environment variable, or check that the API at the api_url argument or the " +
+			"PERMITIO_API_URL environment variable answers from here."
+	}
 	return "Check the api_url argument or the PERMITIO_API_URL environment variable, " +
 		"and the api_key argument or the PERMITIO_API_KEY environment variable."
 }

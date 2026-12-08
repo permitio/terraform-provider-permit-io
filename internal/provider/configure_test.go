@@ -602,6 +602,28 @@ func TestConfigureFailsWhenAPIUnreachable(t *testing.T) {
 	configureError(t, apiKeyScopePath, "dial tcp", "PERMITIO_API_URL")
 }
 
+// TestConfigureHintsAtTimeoutWhenScopeTimesOut checks that a scope read that gets
+// no answer within the timeout fails with a hint to raise the timeout.
+func TestConfigureHintsAtTimeoutWhenScopeTimesOut(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-r.Context().Done():
+		case <-time.After(5 * time.Second):
+		}
+	}))
+	t.Cleanup(server.Close)
+	t.Setenv("PERMITIO_API_URL", server.URL)
+	t.Setenv("PERMITIO_API_KEY", "fake-key")
+	t.Setenv("PERMITIO_TIMEOUT", "1")
+
+	detail := configureError(t, apiKeyScopePath, "timed out", "Raise the timeout argument",
+		"PERMITIO_TIMEOUT")
+
+	if strings.Contains(detail, "api_key argument") {
+		t.Errorf("error detail = %q, want no hint about the API key", detail)
+	}
+}
+
 func TestConfigureRetriesRateLimitedScope(t *testing.T) {
 	count := scopeServer(t, func(w http.ResponseWriter) {
 		w.Header().Set("Retry-After", "0")
