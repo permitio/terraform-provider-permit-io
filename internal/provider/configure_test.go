@@ -296,6 +296,25 @@ func TestConfigureFailsWithScopeError(t *testing.T) {
 			notWant: []string{"rejected the API key"},
 		},
 		{
+			name: "gateway timeout",
+			reply: func(w http.ResponseWriter) {
+				w.WriteHeader(http.StatusGatewayTimeout)
+			},
+			retried: true,
+			want: []string{apiKeyScopePath, "504 Gateway Timeout", "busy or unavailable",
+				"PERMITIO_TIMEOUT"},
+		},
+		{
+			name: "internal server error",
+			reply: func(w http.ResponseWriter) {
+				w.WriteHeader(http.StatusInternalServerError)
+				_, _ = io.WriteString(w, `{"message":"Unexpected failure"}`)
+			},
+			want: []string{apiKeyScopePath, "500 Internal Server Error", "Unexpected failure",
+				"failed to handle the request", "Try again later", "Permit.io support"},
+			notWant: []string{"PERMITIO_TIMEOUT", "busy or unavailable", "rejected the API key"},
+		},
+		{
 			name: "large HTML error page",
 			reply: func(w http.ResponseWriter) {
 				w.Header().Set("Content-Type", "text/html")

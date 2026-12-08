@@ -447,11 +447,18 @@ func scopeErrorHint(err error) string {
 		case statusErr.code == http.StatusUnauthorized || statusErr.code == http.StatusForbidden:
 			return "The Permit.io API rejected the API key. Check the api_key argument or " +
 				"the PERMITIO_API_KEY environment variable."
+		// The statuses the provider's HTTP client retries while the timeout leaves
+		// time.
 		case statusErr.code == http.StatusTooManyRequests ||
-			statusErr.code >= http.StatusInternalServerError:
+			statusErr.code == http.StatusBadGateway ||
+			statusErr.code == http.StatusServiceUnavailable ||
+			statusErr.code == http.StatusGatewayTimeout:
 			return "The Permit.io API is busy or unavailable. Try again later, or raise " +
 				"the timeout argument or the PERMITIO_TIMEOUT environment variable so " +
 				"that the provider retries for longer."
+		case statusErr.code >= http.StatusInternalServerError:
+			return "The Permit.io API failed to handle the request. Try again later, and " +
+				"contact Permit.io support if it keeps failing."
 		}
 	}
 	return "Check the api_url argument or the PERMITIO_API_URL environment variable, " +
