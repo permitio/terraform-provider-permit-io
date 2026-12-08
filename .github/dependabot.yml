@@ -12,3 +12,37 @@ updates:
       go-modules:
         patterns:
           - "*"
+  # The actions are pinned by commit SHA with the release in a comment; Dependabot updates
+  # both. Minor and patch updates come in one pull request, each major in its own.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+    groups:
+      github-actions:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
+    ignore:
+      # Held until HashiCorp confirms remediation of its December 2026 CI incident
+      # (HCSEC-2026-64): setup-terraform stays at v4.0.1, released before it.
+      - dependency-name: "hashicorp/*"
+  # The hook revs in .pre-commit-config.yaml, pinned by commit SHA with the release in a
+  # `# frozen:` comment; Dependabot updates both.
+  - package-ecosystem: "pre-commit"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+    groups:
+      pre-commit-hooks:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
