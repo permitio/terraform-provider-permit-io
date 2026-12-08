@@ -12,10 +12,12 @@ import (
 	"net"
 	"net/http"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
 	"github.com/hashicorp/terraform-plugin-log/tflog"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
 )
 
 // The retry limits of the client New returns. The client's Timeout bounds all the
@@ -109,9 +111,11 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 			_, _ = io.Copy(io.Discard, resp.Body)
 			_ = resp.Body.Close()
 		}
+		// A dial error names the host, which can hold an API key put in the API
+		// URL by mistake.
 		tflog.Info(req.Context(), "Retrying a Permit API request", map[string]any{
 			"method":  req.Method,
-			"reason":  reason,
+			"reason":  common.RedactCredentials(reason, bearerKey(req)),
 			"attempt": attempt + 1,
 			"wait":    wait.String(),
 		})
@@ -136,6 +140,12 @@ func (t *Transport) attemptRequest(req *http.Request, attempt int) (*http.Reques
 		next.Body = body
 	}
 	return next, nil
+}
+
+// bearerKey returns the API key that req sends after "Bearer " in its
+// Authorization header, or "" when it sends none.
+func bearerKey(req *http.Request) string {
+	return strings.TrimPrefix(req.Header.Get("Authorization"), "Bearer ")
 }
 
 // retryReason says why the outcome of an attempt is worth another one, or returns

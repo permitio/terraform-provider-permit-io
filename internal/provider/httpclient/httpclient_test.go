@@ -630,6 +630,57 @@ func TestRetryLogLeavesOutURL(t *testing.T) {
 	}
 }
 
+// TestRetryLogRedactsCredentials retries a request whose dial failed with an error
+// naming a host that holds an API key, as when a key was put in the API URL's host
+// by mistake, and checks that the retry log shows the reason without the key: the
+// request's own bearer key, and any value that starts with permit_key_.
+func TestRetryLogRedactsCredentials(t *testing.T) {
+	tests := []struct {
+		name          string
+		authorization string
+		key           string
+	}{
+		{"the request's API key", "Bearer abcdefghij0123456789", "abcdefghij0123456789"},
+		{"a permit_key_ value", "", "permit_key_FAKEleaked0123"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			srv := newServer(t, "")
+			transport := quickTransport()
+			transport.Base = &failFirst{err: &net.OpError{Op: "dial", Net: "tcp",
+				Err: &net.DNSError{Err: "server misbehaving", Name: tt.key + ".example.com",
+					IsTemporary: true}}}
+			var output bytes.Buffer
+			ctx := tflogtest.RootLogger(t.Context(), &output)
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tt.authorization != "" {
+				req.Header.Set("Authorization", tt.authorization)
+			}
+
+			resp, err := transport.RoundTrip(req)
+
+			if err != nil {
+				t.Fatalf("RoundTrip() error = %v, want 200 from the retry", err)
+			}
+			_ = resp.Body.Close()
+			if strings.Contains(output.String(), tt.key) {
+				t.Errorf("retry log = %s, want it without %q", output.String(), tt.key)
+			}
+			entries, err := tflogtest.MultilineJSONDecode(&output)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := "dial tcp: lookup [REDACTED].example.com: server misbehaving"
+			if len(entries) != 1 || entries[0]["reason"] != want {
+				t.Errorf("retry log = %v, want one entry with the reason %q", entries, want)
+			}
+		})
+	}
+}
+
 func TestDelay(t *testing.T) {
 	now := time.Date(2026, 9, 30, 12, 0, 0, 0, time.UTC)
 	transport := &Transport{BaseDelay: time.Second, MaxDelay: 16 * time.Second}
