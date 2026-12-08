@@ -12,7 +12,28 @@ on:
 permissions: {}
 
 jobs:
+  # Kept out of the release job: `go run` builds and runs third-party code, and that job's
+  # runner gets the signing key with the job, where any step can read it with sudo.
+  govulncheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
+        with:
+          go-version-file: 'go.mod'
+          # No module cache: a cache that another workflow run wrote could change what
+          # govulncheck builds and scans.
+          cache: false
+      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+
   goreleaser:
+    # Release only code that passed the vulnerability scan.
+    needs: govulncheck
     runs-on: ubuntu-latest
     # The release environment holds the signing key and its passphrase, waits for
     # a reviewer's approval and deploys only from v* tags. Its secrets take
@@ -34,7 +55,6 @@ jobs:
           # No module cache: a cache that another workflow run wrote could change what
           # the release builds.
           cache: false
-      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
       - name: Import GPG key
         uses: crazy-max/ghaction-import-gpg@2dc316deee8e90f13e1a351ab510b4d5bc0c82cd  # v7.0.0
         id: import_gpg
