@@ -94,3 +94,21 @@ resource "permitio_relation" "parent" {
 		},
 	})
 }
+
+// TestRelationUpdateReportsReplaceOnlyError calls Update, which Terraform never
+// does because every argument replaces a relation, and checks that it reports the
+// error the other replace-only resources report.
+func TestRelationUpdateReportsReplaceOnlyError(t *testing.T) {
+	var response fwresource.UpdateResponse
+
+	relations.NewRelationResource().Update(t.Context(), fwresource.UpdateRequest{}, &response)
+
+	errs := response.Diagnostics.Errors()
+	const detail = "A relation cannot be updated in place; all attributes force " +
+		"replacement. Please report this issue to the provider developers."
+	if len(response.Diagnostics) != 1 || len(errs) != 1 ||
+		errs[0].Summary() != "Unable to update relation" || errs[0].Detail() != detail {
+		t.Errorf("Update reported %v, want one error %q: %q", response.Diagnostics,
+			"Unable to update relation", detail)
+	}
+}

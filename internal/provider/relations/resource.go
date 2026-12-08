@@ -158,10 +158,7 @@ func (c *RelationResource) Read(ctx context.Context, request resource.ReadReques
 }
 
 func (c *RelationResource) Update(_ context.Context, _ resource.UpdateRequest, response *resource.UpdateResponse) {
-	response.Diagnostics.AddError(
-		"Unsupported operation",
-		"resource relations must be replaced, and cannot be updated",
-	)
+	common.AddReplaceOnlyUpdateError(&response.Diagnostics, "relation")
 }
 
 func (c *RelationResource) Delete(ctx context.Context, request resource.DeleteRequest, response *resource.DeleteResponse) {
