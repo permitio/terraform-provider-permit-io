@@ -267,11 +267,11 @@ resource "permitio_user_set" "reviewers" {
 
 ### S5. `updated_at` is read-only
 
-**Bug fix: this could never work.**
+**Bug fix, for resources: this could never work.**
 
-**What changed.** `updated_at` is read-only on every resource that has it, and on the `permitio_resource` and `permitio_role` data sources. In 0.0.x, setting it failed after apply.
+**What changed.** `updated_at` is read-only on every resource that has it, and on the `permitio_resource` and `permitio_role` data sources. In 0.0.x, setting it on a resource failed after apply. On those two data sources, 0.0.x accepted it and replaced it with Permit's value; 1.0 rejects it.
 
-**Who is affected.** Configurations that set `updated_at`.
+**Who is affected.** Configurations that set `updated_at` on a resource, or on a `permitio_resource` or `permitio_role` data source.
 
 **What to do.** Remove `updated_at` from the configuration.
 

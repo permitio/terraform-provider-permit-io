@@ -143,7 +143,9 @@ command.
 [Guide: S5](https://registry.terraform.io/providers/permitio/permit-io/latest/docs/guides/version-1-upgrade#s5-updated_at-is-read-only)
 
 - Detect: `updated_at` in any `permitio_*` resource or data source block.
-- Edit: delete the line. Setting it failed after every apply with 0.0.x.
+- Edit: delete the line. On a resource, setting it failed after every apply with 0.0.x.
+  On the `permitio_resource` and `permitio_role` data sources, 0.0.x replaced it with
+  Permit's value, so deleting it there doesn't change what they return.
 - Safety: NEEDS-REVIEW. Recommend the deletion.
 - Scanner: NEEDS-REVIEW.
 
