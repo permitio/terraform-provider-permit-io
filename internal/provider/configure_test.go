@@ -1,6 +1,9 @@
 package provider
 
 import (
+	"bytes"
+	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"maps"
@@ -16,6 +19,7 @@ import (
 	fwprovider "github.com/hashicorp/terraform-plugin-framework/provider"
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-go/tftypes"
+	"github.com/hashicorp/terraform-plugin-log/tflogtest"
 	"github.com/permitio/permit-golang/pkg/models"
 	"github.com/permitio/permit-golang/pkg/permit"
 	"github.com/permitio/terraform-provider-permit-io/internal/acctest/mockpermit"
@@ -33,7 +37,15 @@ func configure(t *testing.T) *fwprovider.ConfigureResponse {
 // attributes in block and leaves the others out.
 func configureBlock(t *testing.T, block map[string]tftypes.Value) *fwprovider.ConfigureResponse {
 	t.Helper()
-	ctx := t.Context()
+	return configureInContext(t.Context(), t, block)
+}
+
+// configureInContext is configureBlock with ctx as Configure's context, such as one
+// that holds a test logger.
+func configureInContext(
+	ctx context.Context, t *testing.T, block map[string]tftypes.Value,
+) *fwprovider.ConfigureResponse {
+	t.Helper()
 	p := New("test")()
 	var schemaResp fwprovider.SchemaResponse
 	p.Schema(ctx, fwprovider.SchemaRequest{}, &schemaResp)
@@ -172,7 +184,13 @@ func configureError(t *testing.T, want ...string) string {
 // attributes in block.
 func configureBlockError(t *testing.T, block map[string]tftypes.Value, want ...string) string {
 	t.Helper()
-	resp := configureBlock(t, block)
+	return checkConfigureError(t, configureBlock(t, block), want...)
+}
+
+// checkConfigureError checks resp, the response of Configure, as configureError
+// does, and returns the error detail.
+func checkConfigureError(t *testing.T, resp *fwprovider.ConfigureResponse, want ...string) string {
+	t.Helper()
 	if !resp.Diagnostics.HasError() {
 		t.Fatal("Configure() has no error, want one")
 	}
@@ -272,6 +290,7 @@ func TestConfigureFailsWithScopeError(t *testing.T) {
 // API key scope read shows no API key or other credential, whether they come in
 // the API's answer, in its message, or in the text of an error without an answer,
 // and that an answer without a message is shown as the SDK redacts its own errors.
+// The log entry in which Configure names the API URL and key shows none either.
 func TestConfigureRedactsCredentialsInTheScopeError(t *testing.T) {
 	tests := []struct {
 		name string
@@ -316,15 +335,42 @@ func TestConfigureRedactsCredentialsInTheScopeError(t *testing.T) {
 			t.Setenv("PERMITIO_API_KEY", mockpermit.APIKey)
 			t.Setenv("PERMITIO_TIMEOUT", "1")
 
-			detail := configureError(t, tt.want...)
+			var logs bytes.Buffer
+			resp := configureInContext(tflogtest.RootLogger(t.Context(), &logs), t, nil)
 
+			detail := checkConfigureError(t, resp, tt.want...)
+			entry := logEntry(t, &logs, "Instantiating Permit.io client")
 			for _, credential := range mockpermit.Credentials {
 				if strings.Contains(detail, credential) {
 					t.Errorf("error detail = %q, want it without %q", detail, credential)
 				}
+				if strings.Contains(entry, credential) {
+					t.Errorf("log entry = %s, want it without %q", entry, credential)
+				}
 			}
 		})
 	}
+}
+
+// logEntry returns, as JSON, the entry of logs, which tflogtest.RootLogger wrote,
+// with this message.
+func logEntry(t *testing.T, logs io.Reader, message string) string {
+	t.Helper()
+	entries, err := tflogtest.MultilineJSONDecode(logs)
+	if err != nil {
+		t.Fatalf("decoding the logs: %v", err)
+	}
+	for _, entry := range entries {
+		if entry["@message"] == message {
+			encoded, err := json.Marshal(entry)
+			if err != nil {
+				t.Fatalf("encoding the log entry %q: %v", message, err)
+			}
+			return string(encoded)
+		}
+	}
+	t.Fatalf("the logs have no entry %q", message)
+	return ""
 }
 
 // TestConfigureRejectsKeysWithoutEnvironment checks that Configure fails, without

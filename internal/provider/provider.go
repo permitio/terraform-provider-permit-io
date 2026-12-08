@@ -165,7 +165,10 @@ func (p *PermitProvider) Configure(ctx context.Context, req provider.ConfigureRe
 		return
 	}
 
-	ctx = tflog.SetField(ctx, "permitio_api_url", settings.apiURL)
+	// An API key put in the API URL's host by mistake is not logged, as it is not
+	// shown in errors.
+	ctx = tflog.SetField(ctx, "permitio_api_url",
+		common.RedactCredentials(settings.apiURL, settings.apiKey))
 	ctx = tflog.SetField(ctx, "permitio_api_key", settings.apiKey)
 	ctx = tflog.SetField(ctx, "permitio_timeout", settings.timeout.String())
 	ctx = tflog.MaskFieldValuesWithFieldKeys(ctx, "permitio_api_key")
