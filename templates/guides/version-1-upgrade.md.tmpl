@@ -35,7 +35,7 @@ Each entry has an ID, such as `S4`, that stays the same across versions of this 
    - A `timeout` of 0 or less, or an `api_url` that isn't an absolute `http` or `https` URL ([S11](#s11-the-provider-checks-api_url-and-timeout)).
    - An ID in an argument that names a resource, role or relation ([S15](#s15-arguments-that-name-a-resource-role-or-relation-reject-ids)), and a `permitio_resource_instance` without `tenant` ([S16](#s16-permitio_resource_instancetenant-is-required)).
    - A condition set held in the state under the other type ([ST4](#st4-a-condition-set-of-the-other-type-is-refused)).
-   - Placeholder values in the provider block ([B4](#b4-the-provider-block-overrides-environment-variables)), and runs without a valid API key ([B3](#b3-the-provider-checks-the-api-key-on-every-run)).
+   - Placeholder values, and empty strings from variables, in the provider block ([B4](#b4-the-provider-block-overrides-environment-variables)), and runs without a valid API key ([B3](#b3-the-provider-checks-the-api-key-on-every-run)).
 4. Run `terraform plan`. Compare every change with the plan impact of its entry below. Stop at any replacement (`-/+`) you didn't expect.
 5. Apply. If the state has user sets, run `terraform apply -refresh-only` too, so the state no longer holds their removed `resource` ([S4](#s4-permitio_user_setresource-is-removed)).
 
@@ -762,9 +762,9 @@ provider "permitio" {
 
 **What changed.** The provider takes each setting from the provider block first, then from a non-empty environment variable, then from the default. In 0.0.x, `PERMITIO_API_KEY`, `PERMITIO_API_URL` and `PERMITIO_TIMEOUT` overrode the block, even when set to an empty string, and an empty `PERMITIO_API_KEY` sent requests with no key. An empty environment variable now counts as unset. With no API key in the block or in `PERMITIO_API_KEY`, the provider fails before it sends any request.
 
-**Who is affected.** Configurations that set a value in the provider block and rely on its environment variable to override it. That includes the placeholders from the old README, `api_key = "YOUR_API_KEY"` and `api_url = "https://api.permit.io"`, kept in the block while the real values come from the environment.
+**Who is affected.** Configurations that set a value in the provider block and rely on its environment variable to override it. That includes the placeholders from the old README, `api_key = "YOUR_API_KEY"` and `api_url = "https://api.permit.io"`, kept in the block while the real values come from the environment. It also includes a block that takes `api_key` or `api_url` from a Terraform variable whose default is `""`, set only in some runs: an empty string in the block is a value, so it wins over the environment variable, and fails with `Missing Permit.io API key` or `Invalid Permit.io API URL`.
 
-**What to do.** Leave an argument out of the provider block to use its environment variable.
+**What to do.** Leave an argument out of the provider block to use its environment variable. If the block takes the argument from a variable, give the variable `default = null` instead of `""`: a null value leaves the argument out.
 
 Before (0.0.x), with the key in `PERMITIO_API_KEY`:
 
@@ -779,6 +779,20 @@ After (1.0):
 
 ```terraform
 provider "permitio" {}
+```
+
+With the key from a variable that only some runs set, and from `PERMITIO_API_KEY` in the others:
+
+```terraform
+variable "permit_api_key" {
+  type      = string
+  sensitive = true
+  default   = null
+}
+
+provider "permitio" {
+  api_key = var.permit_api_key
+}
 ```
 
 **Plan impact:** None for the state. A placeholder key left in the block fails the plan ([B3](#b3-the-provider-checks-the-api-key-on-every-run)).

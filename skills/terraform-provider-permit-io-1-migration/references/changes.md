@@ -385,10 +385,13 @@ command.
 
 - Detect: a literal `api_key` in a `provider "permitio"` block, whether a placeholder
   such as `YOUR_API_KEY` or a real key; a literal `api_url`, which now wins over
-  `PERMITIO_API_URL`. The scanner never prints the value.
+  `PERMITIO_API_URL`; an `api_key` or `api_url` from a variable whose `default` is `""`,
+  which now wins over the environment variable and fails the plan. The scanner never
+  prints the value.
 - Edit: remove a placeholder `api_key`. Move a real key to a sensitive variable or
   `PERMITIO_API_KEY`, and tell the user it has been in the file, so they can decide
   whether to rotate it. Remove `api_url` when runs set `PERMITIO_API_URL` to another URL.
+  Change a `default = ""` of a variable the block reads to `default = null`.
 - Safety: NEEDS-REVIEW.
 - Scanner: NEEDS-REVIEW for a literal `api_key`; INFO for a literal `api_url`.
 
