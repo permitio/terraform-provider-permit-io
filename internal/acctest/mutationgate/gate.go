@@ -26,7 +26,7 @@ const (
 	defaultWorkers     = 2
 	defaultCoefficient = 5
 	maxCoefficient     = 5
-	defaultCap         = 3 * time.Minute
+	defaultCap         = 5 * time.Minute
 	defaultMemoryMiB   = 4096
 	defaultThreshold   = 90
 )

@@ -2,7 +2,7 @@
 # pull request it mutates the Go lines the pull request adds or changes and fails
 # when the tests detect fewer than 90% of the mutants that ran. Every Monday it
 # mutates the whole module on main and reports the result. Both runs bound every
-# test process to at most 3 minutes, 4096 MiB (RLIMIT_AS, as ulimit -v sets) and
+# test process to at most 5 minutes, 4096 MiB (RLIMIT_AS, as ulimit -v sets) and
 # 64 MiB of output, test 2 mutants at a time and run gremlins' unmutated coverage
 # run with go test -p 2. The gate checks that the kernel enforces the memory limit
 # before it starts. Mutants that do not compile are not counted. The report,
@@ -88,6 +88,15 @@ jobs:
       # the result. Test processes skip the acceptance tests (TestAcc*). The weekly
       # run has no threshold: it reports the whole module's efficacy and fails only
       # when it does not complete.
+      # The gate stops the run when a test process without a mutant takes more than
+      # half of -cap, so that a mutant cannot reach the cap, and count as killed,
+      # only because its package's tests are slow. internal/provider's are the
+      # slowest: 69 to 82 seconds in the gate's coverage run on this runner, over 90
+      # seconds in two runs of December 2026, and 64 to 105 seconds in test.yml's
+      # Linux offline legs. Half of 5 minutes, 150 seconds, leaves room for that
+      # spread and for the suite to grow. A mutant reaches the cap only when it
+      # stops a retry loop from ending, 0 to 2 per run so far, so the longer cap
+      # adds at most a few minutes to a run that takes about 17 of its 60.
       - name: Run the mutation tests
         shell: bash
         env:
@@ -101,4 +110,4 @@ jobs:
             scope=(-all -threshold 0)
           fi
           "$RUNNER_TEMP/mutationgate" "${scope[@]}" -gremlins "$RUNNER_TEMP/gremlins/gremlins" \
-            -workers 2 -timeout-coefficient 5 -cap 3m -memory-mib 4096
+            -workers 2 -timeout-coefficient 5 -cap 5m -memory-mib 4096

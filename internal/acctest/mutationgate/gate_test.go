@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"slices"
 	"strings"
@@ -127,9 +128,34 @@ func TestParseGateArgsDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if opts.workers != 2 || opts.coefficient != 5 || opts.cap.Minutes() != 3 ||
+	if opts.workers != 2 || opts.coefficient != 5 || opts.cap.Minutes() != 5 ||
 		opts.memoryMiB != 4096 || opts.threshold != 90 || opts.summary != "/tmp/summary.md" {
 		t.Errorf("defaults: %+v", opts)
+	}
+}
+
+// The mutation workflow and CLAUDE.md must state the bounds the gate defaults to.
+func TestDefaultsMatchTheWorkflowAndCLAUDE(t *testing.T) {
+	flags := fmt.Sprintf("-workers %d -timeout-coefficient %d -cap %dm -memory-mib %d",
+		defaultWorkers, defaultCoefficient, int(defaultCap.Minutes()), defaultMemoryMiB)
+	documented := []string{
+		fmt.Sprintf("%d workers and go test -p %d", defaultWorkers, defaultWorkers),
+		fmt.Sprintf("-timeout-coefficient %d (max %d)", defaultCoefficient, maxCoefficient),
+		fmt.Sprintf("-cap %dm and -memory-mib %d", int(defaultCap.Minutes()), defaultMemoryMiB),
+	}
+	for file, wants := range map[string][]string{
+		"../../../.github/workflows/mutation.yml": {flags},
+		"../../../CLAUDE.md":                      documented,
+	} {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range wants {
+			if !strings.Contains(string(data), want) {
+				t.Errorf("%s does not state %q", file, want)
+			}
+		}
 	}
 }
 
@@ -147,7 +173,7 @@ func TestGremlinsEnv(t *testing.T) {
 		"HOME=/home/u", "GIT_CONFIG_KEY_0=a.b", "GIT_CONFIG_VALUE_0=c",
 		"PATH=/tmp/w/bin" + string(os.PathListSeparator) + "/bin",
 		"GOFLAGS=-mod=mod -skip=^TestAcc -p=2 " +
-			"'-exec=/opt/mutationgate exec -cap=3m0s -memory-mib=1536 -log=/tmp/w/events.log'",
+			"'-exec=/opt/mutationgate exec -cap=5m0s -memory-mib=1536 -log=/tmp/w/events.log'",
 		"GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_CONFIG_NOSYSTEM=1",
 		"GIT_CONFIG_KEY_2=diff.context", "GIT_CONFIG_VALUE_2=0", "GIT_CONFIG_COUNT=3",
 	}
