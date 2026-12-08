@@ -2,7 +2,7 @@ module github.com/permitio/terraform-provider-permit-io
 
 go 1.26.0
 
-toolchain go1.26.10
+toolchain go1.26.11
 
 require (
 	github.com/hashicorp/terraform-plugin-docs v0.16.0
