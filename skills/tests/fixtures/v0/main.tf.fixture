@@ -118,6 +118,18 @@ resource "permitio_resource_instance_role_assignment" "alice_reads_handbook" {
   tenant            = permitio_tenant.acme.key
 }
 
+# A group resource instance role assignment keeps its group and tenant as
+# written, so an ID there doesn't drift, and changing it replaces the
+# assignment: no K6. Its resource_instance is compared with the key Permit
+# returns, as on the other assignments.
+resource "permitio_group_resource_instance_role_assignment" "reviewers_read_handbook" {
+  group             = "0c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f"
+  role              = "viewer"
+  resource          = permitio_resource.document.key
+  resource_instance = permitio_resource_instance.handbook.id # expect: K6 NEEDS-REVIEW
+  tenant            = permitio_tenant.acme.id
+}
+
 resource "permitio_user_attribute" "profile" {
   key         = "profile"
   type        = "object_array" # expect: K1 NEEDS-REVIEW

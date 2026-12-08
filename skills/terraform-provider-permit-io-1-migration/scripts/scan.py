@@ -97,18 +97,16 @@ KEY_ONLY_ARGS = {
 # worked with 0.0.x, and changing it to the key plans a replacement (S15).
 KEPT_AS_WRITTEN = ("resource", "to_role")
 # The other arguments that name another object, which work reliably only with its
-# key. 1.0 doesn't check them, because their keys can be UUIDs (K6).
+# key. 1.0 doesn't check them, because their keys can be UUIDs (K6). A group
+# resource instance role assignment keeps its group and tenant as written, so an ID
+# there doesn't drift, and changing it would only replace the assignment.
 OBJECT_ARGS = {
     "permitio_resource_set": ("resource",),
     "permitio_role": ("resource", "extends", "permissions"),
     "permitio_resource_instance": ("tenant",),
     "permitio_role_assignment": ("user", "tenant"),
     "permitio_resource_instance_role_assignment": ("user", "resource_instance", "tenant"),
-    "permitio_group_resource_instance_role_assignment": (
-        "group",
-        "resource_instance",
-        "tenant",
-    ),
+    "permitio_group_resource_instance_role_assignment": ("resource_instance",),
 }
 # JSON string arguments that 1.0 compares as JSON (B9).
 JSON_ARGS = {
