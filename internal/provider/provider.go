@@ -104,9 +104,18 @@ func (p *PermitProvider) Schema(ctx context.Context, req provider.SchemaRequest,
 			"timeout": schema.Int64Attribute{
 				Optional: true,
 				MarkdownDescription: "The time limit, in seconds, for each request to the " +
-					"Permit.io API, including its retries after a 429, 502, 503 or 504 response. " +
-					"Must be greater than 0. Defaults to `10`. Can also be set with the `" +
-					timeoutEnvVar + "` environment variable; a value set here takes precedence.",
+					"Permit.io API, its retries included. The provider sends a request again " +
+					"after a 429 response; after a 502, 503 or 504 response or a connection " +
+					"that broke before the response, for GET, HEAD, OPTIONS, PUT and DELETE " +
+					"requests; and after a connection that could not be opened, unless the " +
+					"host name does not resolve. Before each retry it waits for the " +
+					"response's `Retry-After`, or else 1 second, doubled for each later " +
+					"retry; a wait is at most 16 seconds, plus up to a quarter more so that " +
+					"parallel requests do not retry in step. It starts a retry only when the " +
+					"time limit leaves room for the wait and another attempt of at least 1 " +
+					"second, and it sends a request at most 6 times. Must be greater than 0. " +
+					"Defaults to `10`. Can also be set with the `" + timeoutEnvVar + "` " +
+					"environment variable; a value set here takes precedence.",
 				Validators: []validator.Int64{int64validator.Between(1, maxTimeoutSeconds)},
 			},
 		},
