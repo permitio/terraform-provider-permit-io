@@ -335,8 +335,8 @@ command.
 - Detect: nothing in the configuration. The plan fails with
   `Condition set of another type`.
 - Edit: move the set to the right resource type in the state: a `removed` block with
-  `destroy = false` and an `import` block (Terraform 1.7 or later, or OpenTofu), or
-  `terraform state rm` and `terraform import`. Both write the state: only with the
+  `destroy = false` and an `import` block (Terraform added `removed` in 1.7; every
+  supported OpenTofu version has it), or `terraform state rm` and `terraform import`. Both write the state: only with the
   user's approval.
 - Safety: NEEDS-REVIEW.
 - Scanner: not reported.

@@ -129,7 +129,7 @@ terraform {
 
 ### C1. Terraform 1.5.7 through 1.17
 
-**What changed.** 1.0 supports Terraform 1.5.7 through 1.17. The README used to say Terraform 1.0 or later. The offline tests, against a mock of the Permit API, run on Terraform 1.5.7 and 1.17.
+**What changed.** 1.0 supports Terraform 1.5.7 through 1.17. The README used to name Terraform 1.0 as the oldest supported version, and no newest one. The offline tests, against a mock of the Permit API, run on Terraform 1.5.7 and 1.17.
 
 **Who is affected.** Anyone who runs Terraform older than 1.5.7 with this provider. Terraform newer than 1.17 is not tested with 1.0.
 
@@ -685,7 +685,7 @@ resource "permitio_resource" "document" {
 
 **Who is affected.** States that hold a condition set under the wrong resource type, for example after an import of the wrong type.
 
-**What to do.** Remove it from the state and import it as the right type. With any supported version, run `terraform state rm` on the address, then `terraform import` with the right type. With Terraform 1.7 or later, or OpenTofu, you can do both in the configuration:
+**What to do.** Remove it from the state and import it as the right type. With any supported version, run `terraform state rm` on the address, then `terraform import` with the right type. Terraform added the `removed` block in 1.7, and every supported OpenTofu version has it; with it, you can do both in the configuration:
 
 ```terraform
 removed {
