@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -78,6 +79,38 @@ func TestParseAddedLines(t *testing.T) {
 	}
 }
 
+// Go files in directories that go test ./... leaves out, testdata and names that
+// begin with . or _, are out of scope: no test covers them.
+func TestParseAddedLinesLeavesOutSkippedDirectories(t *testing.T) {
+	var diff strings.Builder
+	for _, file := range []string{"internal/a/testdata/walk/walk.go", ".claude/w/a.go",
+		"internal/_old/b.go", "testdata/c.go", "internal/a/a.go", "internal/a/testdata.go"} {
+		fmt.Fprintf(&diff, "--- a/%s\n+++ b/%s\n@@ -1 +1 @@\n-x\n+y\n", file, file)
+	}
+	got, err := parseAddedLines([]byte(diff.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"internal/a/a.go", "internal/a/testdata.go"}
+	if files := slices.Sorted(maps.Keys(got)); !slices.Equal(files, want) {
+		t.Errorf("got %v, want %v", files, want)
+	}
+}
+
+// gremlins' --exclude-files pattern must leave out the same files as the gate.
+func TestExcludeSkippedDirsMatchesTheGatesScope(t *testing.T) {
+	exclude := regexp.MustCompile(excludeSkippedDirs)
+	for _, file := range []string{"a.go", "internal/a/a.go", "internal/a/testdata.go",
+		"internal/a/my_testdata/a.go", "internal/a.b/a.go", "testdata/a.go",
+		"internal/a/testdata/walk/walk.go", ".claude/worktrees/x/main.go", "_tools/a.go",
+		"internal/_old/a.go", "internal/.cache/a.go"} {
+		if excluded := exclude.MatchString(file); excluded == inScope(file) {
+			t.Errorf("%s: gremlins excludes it: %v, the gate's scope holds it: %v", file, excluded,
+				inScope(file))
+		}
+	}
+}
+
 func TestParseAddedLinesErrors(t *testing.T) {
 	tests := map[string]string{
 		"quoted file name": "--- a/x.go\n+++ \"b/sp\\tace.go\"\n",
@@ -122,6 +155,8 @@ func TestNotBuiltHere(t *testing.T) {
 		"p/sub/tagged.go":       "//go:build e2e\n\npackage sub\n",
 		"p/sub/tagged_test.go":  "//go:build e2e\n\npackage sub\n",
 		"p/README.md":           "//go:build ignore\n",
+		"p/testdata/ignored.go": "//go:build ignore\n\npackage p\n",
+		"_tools/ignored.go":     "//go:build ignore\n\npackage p\n",
 	})
 	files := []string{"p/built.go", "p/ignored.go", "p/missing.go", "p/os_" + other + ".go",
 		"p/unreadable.go"}
@@ -307,13 +342,14 @@ func TestBuildGremlinsArgs(t *testing.T) {
 	s := scope{base: "origin/main"}
 	got := strings.Join(buildGremlinsArgs(opts, s, "/w/results.json", "/w/gremlins.yaml"), " ")
 	want := "unleash --config /w/gremlins.yaml --workers 2 --timeout-coefficient 5 " +
-		"--output /w/results.json --diff origin/main"
+		"--output /w/results.json --exclude-files (^|/)(testdata|[._][^/]*)/ --diff origin/main"
 	if got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
 	}
 	s.all = true
 	got = strings.Join(buildGremlinsArgs(opts, s, "/r", "/c"), " ")
-	want = "unleash --config /c --workers 2 --timeout-coefficient 5 --output /r"
+	want = "unleash --config /c --workers 2 --timeout-coefficient 5 --output /r " +
+		"--exclude-files (^|/)(testdata|[._][^/]*)/"
 	if got != want {
 		t.Errorf("-all: got  %s\nwant %s", got, want)
 	}

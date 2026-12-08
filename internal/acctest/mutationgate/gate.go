@@ -361,8 +361,8 @@ func noChangeNotice(s scope) string {
 			"command does not build on %s/%s (listed below); nothing was mutated.", s.base,
 			build.Default.GOOS, build.Default.GOARCH)
 	}
-	return fmt.Sprintf("No non-test Go line was added or changed since the merge base with %s; "+
-		"nothing to mutate.", s.base)
+	return fmt.Sprintf("No non-test Go line outside testdata, and directories whose names begin "+
+		"with . or _, was added or changed since the merge base with %s; nothing to mutate.", s.base)
 }
 
 // notBuiltHere returns those of files, paths relative to the module root root,
@@ -382,13 +382,16 @@ func notBuiltHere(root string, files []string) []string {
 }
 
 // moduleFilesNotBuilt returns the non-test Go files under root, the module root,
-// that the go command does not build on this platform. Like gremlins, it looks at
-// every directory under root.
+// that the go command does not build on this platform. Like gremlins with
+// excludeSkippedDirs, it looks at every directory under root but skipped ones.
 func moduleFilesNotBuilt(root string) ([]string, error) {
 	var files []string
 	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
+		}
+		if d.IsDir() && p != root && skippedDir(d.Name()) {
+			return fs.SkipDir
 		}
 		if d.IsDir() || !isMutable(d.Name()) {
 			return nil
@@ -406,6 +409,30 @@ func moduleFilesNotBuilt(root string) ([]string, error) {
 // isMutable reports whether gremlins mutates a file of this name, if it builds.
 func isMutable(name string) bool {
 	return strings.HasSuffix(name, ".go") && !strings.HasSuffix(name, "_test.go")
+}
+
+// skippedDir reports whether go test ./... leaves out a directory of this name, and
+// every file under it: testdata, and names that begin with . or _. No test covers
+// the Go files there, so the gate leaves them out of its scope.
+func skippedDir(name string) bool {
+	return name == "testdata" || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_")
+}
+
+// excludeSkippedDirs is gremlins' --exclude-files pattern for the files under a
+// skipped directory. gremlins matches it against the slash-separated path from the
+// module root.
+const excludeSkippedDirs = `(^|/)(testdata|[._][^/]*)/`
+
+// inScope reports whether the gate mutates the file at path, slash-separated from
+// the module root: a non-test Go file in no skipped directory.
+func inScope(path string) bool {
+	elements := strings.Split(path, "/")
+	for _, dir := range elements[:len(elements)-1] {
+		if skippedDir(dir) {
+			return false
+		}
+	}
+	return isMutable(elements[len(elements)-1])
 }
 
 var hunkHeader = regexp.MustCompile(`^@@ -[0-9]+(?:,([0-9]+))? \+([0-9]+)(?:,([0-9]+))? @@`)
@@ -441,7 +468,7 @@ func parseAddedLines(diff []byte) (map[string][]lineRange, error) {
 			default:
 				return nil, fmt.Errorf("git diff: cannot read the file name in %q", line)
 			}
-			if !isMutable(file) {
+			if !inScope(file) {
 				file = ""
 			}
 		case strings.HasPrefix(line, "@@ "):
@@ -481,6 +508,7 @@ func buildGremlinsArgs(opts gateOptions, s scope, resultsPath, configPath string
 		"--workers", strconv.Itoa(opts.workers),
 		"--timeout-coefficient", strconv.Itoa(opts.coefficient),
 		"--output", resultsPath,
+		"--exclude-files", excludeSkippedDirs,
 	}
 	if !s.all {
 		args = append(args, "--diff", s.base)

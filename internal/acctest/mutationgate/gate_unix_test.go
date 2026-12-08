@@ -132,7 +132,18 @@ func TestRunGate(t *testing.T) {
 			run:      fakeRun{diff: "--- a/README.md\n+++ b/README.md\n@@ -1 +1 @@\n-a\n+b\n"},
 			wantExit: exitPassed, noGremlins: true,
 			wantOutput: []string{
-				"No non-test Go line was added or changed since the merge base with main",
+				"No non-test Go line outside testdata, and directories whose names begin with . or _, " +
+					"was added or changed since the merge base with main; nothing to mutate.",
+			},
+		},
+		{
+			name: "only a testdata fixture changed",
+			args: base,
+			run: fakeRun{diff: "--- a/internal/x/testdata/walk/walk.go\n" +
+				"+++ b/internal/x/testdata/walk/walk.go\n@@ -1 +1 @@\n-a\n+b\n"},
+			wantExit: exitPassed, noGremlins: true,
+			wantOutput: []string{
+				"No non-test Go line outside testdata, and directories whose names begin with . or _,",
 			},
 		},
 		{

@@ -51,6 +51,10 @@
 //     platform, such as limit_darwin.go on Linux, and does not say so. mutationgate
 //     lists those files, of the changed ones or with -all of the module's, as not
 //     mutated, and does not start gremlins when they are the only changed Go files.
+//   - gremlins mutates Go files under testdata, and under directories whose names
+//     begin with . or _, which go test ./... leaves out, so no test covers them.
+//     mutationgate leaves them out of its scope and passes gremlins
+//     --exclude-files for them.
 //   - gremlins reports a mutant that a //nomutant comment turns off as SKIPPED, as
 //     it does one on a line that did not change. mutationgate does not accept those
 //     comments: a skipped mutant on a changed line, or any skipped mutant with
