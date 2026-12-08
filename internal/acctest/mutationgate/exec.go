@@ -259,7 +259,10 @@ func (t *testProcess) stop(kind, detail string) int {
 	if err := t.cmd.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
 		_, _ = fmt.Fprintf(t.stderr, "mutationgate exec: kill %s: %v\n", t.opts.command[0], err)
 	}
-	<-t.done
+	// The process was killed on purpose, so Wait's error says only that: the event
+	// below is the result. `_ = <-t.done` would not do: staticcheck (S1005) rewrites
+	// it to this receive, which errcheck then reports.
+	<-t.done //nolint:errcheck // Wait's error after Kill has nothing to report.
 	reportEvent(t.opts, t.stderr, kind, detail)
 	return exitFailed
 }
