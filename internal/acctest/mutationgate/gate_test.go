@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -91,46 +90,6 @@ func TestParseAddedLinesErrors(t *testing.T) {
 	}
 }
 
-func TestMisattributedDirs(t *testing.T) {
-	root := filepath.Join(string(filepath.Separator), "repo")
-	pkg := func(dir, name string) goPackage {
-		abs := filepath.Join(root, filepath.FromSlash(dir))
-		return goPackage{dir: abs, importPath: "m/" + dir, name: name}
-	}
-	pkgs := []goPackage{
-		{dir: root, importPath: "m", name: "main"},
-		pkg("cmd/tool", "main"),
-		pkg("internal/x", "x"),
-		pkg("internal/foo_bar", "foobar"),
-		pkg("internal/provider", "provider"),
-		pkg("internal/provider/sub", "provider"),
-	}
-	got, err := misattributedDirs("m", root, pkgs)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := []string{"cmd/tool", "internal/foo_bar", "internal/provider/sub"}
-	if !slices.Equal(got, want) {
-		t.Errorf("got %v, want %v", got, want)
-	}
-}
-
-func TestSplitExcluded(t *testing.T) {
-	changed := map[string][]lineRange{
-		"cmd/tool/main.go":     {{1, 1}},
-		"cmd/tool/sub/x.go":    {{1, 1}},
-		"internal/x/x.go":      {{2, 3}},
-		"cmd/toolbox/other.go": {{4, 4}},
-	}
-	kept, dropped := splitExcluded(changed, []string{"cmd/tool"})
-	if !slices.Equal(dropped, []string{"cmd/tool/main.go"}) {
-		t.Errorf("dropped %v", dropped)
-	}
-	if len(kept) != 3 || kept["cmd/tool/main.go"] != nil {
-		t.Errorf("kept %v", kept)
-	}
-}
-
 func TestParseGateArgs(t *testing.T) {
 	good := [][]string{
 		{"-base", "origin/main"},
@@ -187,7 +146,7 @@ func TestGremlinsEnv(t *testing.T) {
 	want := []string{
 		"HOME=/home/u", "GIT_CONFIG_KEY_0=a.b", "GIT_CONFIG_VALUE_0=c",
 		"PATH=/tmp/w/bin" + string(os.PathListSeparator) + "/bin",
-		"GOFLAGS=-mod=mod -count=1 -skip=^TestAcc -p=2 " +
+		"GOFLAGS=-mod=mod -skip=^TestAcc -p=2 " +
 			"'-exec=/opt/mutationgate exec -cap=3m0s -memory-mib=1536 -log=/tmp/w/events.log'",
 		"GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_CONFIG_NOSYSTEM=1",
 		"GIT_CONFIG_KEY_2=diff.context", "GIT_CONFIG_VALUE_2=0", "GIT_CONFIG_COUNT=3",
@@ -205,18 +164,18 @@ func TestGremlinsEnv(t *testing.T) {
 
 func TestBuildGremlinsArgs(t *testing.T) {
 	opts := gateOptions{workers: 2, coefficient: 5}
-	s := scope{base: "origin/main", excludedDirs: []string{"internal/acctest/vulnscan"}}
+	s := scope{base: "origin/main"}
 	got := strings.Join(buildGremlinsArgs(opts, s, "/w/results.json", "/w/gremlins.yaml"), " ")
 	want := "unleash --config /w/gremlins.yaml --workers 2 --timeout-coefficient 5 " +
-		"--output /w/results.json --diff origin/main " +
-		`--exclude-files ^internal/acctest/vulnscan/[^/]+\.go$`
+		"--output /w/results.json --diff origin/main"
 	if got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
 	}
 	s.all = true
 	got = strings.Join(buildGremlinsArgs(opts, s, "/r", "/c"), " ")
-	if strings.Contains(got, "--diff") {
-		t.Errorf("-all ran with --diff: %s", got)
+	want = "unleash --config /c --workers 2 --timeout-coefficient 5 --output /r"
+	if got != want {
+		t.Errorf("-all: got  %s\nwant %s", got, want)
 	}
 }
 

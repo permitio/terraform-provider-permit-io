@@ -181,7 +181,7 @@ func superviseTest(opts execOptions, m monitor, stdout, stderr io.Writer) int {
 		case <-ticker.C:
 			if m.orphaned() {
 				return t.stop(eventOrphan,
-					"outlived the go command that started it (gremlins' timeout)")
+					"outlived the go command that started it")
 			}
 			if m.memoryKiB == nil {
 				continue

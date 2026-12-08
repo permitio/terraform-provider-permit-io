@@ -108,7 +108,7 @@ func TestSuperviseTestStops(t *testing.T) {
 			name: "when the go command exits", cap: time.Minute,
 			mon:     monitor{interval: tick, orphaned: func() bool { return true }},
 			command: sleep,
-			wantLog: "orphan\tsleep\toutlived the go command that started it (gremlins' timeout)\n",
+			wantLog: "orphan\tsleep\toutlived the go command that started it\n",
 		},
 		{
 			name: "when its memory cannot be read", cap: time.Minute,

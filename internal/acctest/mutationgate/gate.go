@@ -10,7 +10,6 @@ import (
 	"maps"
 	"os"
 	"os/exec"
-	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -45,13 +44,6 @@ type gateOptions struct {
 	summary     string
 }
 
-// goPackage is one package of the module, as go list reports it.
-type goPackage struct {
-	dir        string
-	importPath string
-	name       string
-}
-
 // tools are the commands the gate runs, replaced in tests.
 type tools struct {
 	// self is the path of this executable, which go test runs as -exec.
@@ -61,10 +53,10 @@ type tools struct {
 	// diff returns git diff -U0 from the merge base with base to the work tree.
 	diff func(base string) ([]byte, error)
 	// gremlinsDiff returns git diff from the merge base with base as gremlins runs
-	// it, with env.
-	gremlinsDiff func(base string, env []string) ([]byte, error)
-	// packages returns the module path, its root directory and its packages.
-	packages func() (module, root string, pkgs []goPackage, err error)
+	// it, in the module root root, with env.
+	gremlinsDiff func(root, base string, env []string) ([]byte, error)
+	// moduleRoot returns the module root, which must be the working directory.
+	moduleRoot func() (string, error)
 	// probe runs a process that allocates without end under the limits, and
 	// returns how much it allocated before it was stopped.
 	probe func(opts gateOptions) (stoppedAtMiB int64, err error)
@@ -90,7 +82,7 @@ func systemTools() (tools, error) {
 		goPath:       goPath,
 		diff:         gitDiff,
 		gremlinsDiff: gremlinsGitDiff,
-		packages:     goListPackages,
+		moduleRoot:   goModuleRoot,
 		probe:        func(opts gateOptions) (int64, error) { return probeMemoryLimit(self, opts) },
 		gremlins:     runGremlins,
 	}, nil
@@ -123,29 +115,24 @@ func runGate(args []string, stdout, stderr io.Writer, t tools) int {
 		stoppedAt)
 	_, _ = fmt.Fprintf(stdout, "mutationgate: %s\n", limits)
 
-	module, root, pkgs, err := t.packages()
+	root, err := t.moduleRoot()
 	if err != nil {
 		return out.didNotRun(err, nil)
 	}
-	excluded, err := misattributedDirs(module, root, pkgs)
-	if err != nil {
-		return out.didNotRun(err, nil)
-	}
-	s := scope{all: opts.all, base: opts.base, excludedDirs: excluded}
-	var changed map[string][]lineRange
+	s := scope{all: opts.all, base: opts.base}
 	if !opts.all {
 		diff, err := t.diff(opts.base)
 		if err != nil {
 			return out.didNotRun(err, nil)
 		}
-		changed, err = parseAddedLines(diff)
+		s.changed, err = parseAddedLines(diff)
 		if err != nil {
 			return out.didNotRun(err, nil)
 		}
-		s.changed, s.notMutated = splitExcluded(changed, excluded)
 		if len(s.changed) == 0 {
 			r := report{opts: opts, limits: limits, scope: s}
-			return r.finish(out, outcome{exit: exitPassed, notice: noChangeNotice(s)})
+			return r.finish(out, outcome{exit: exitPassed, notice: fmt.Sprintf("No non-test Go "+
+				"line was added or changed since the merge base with %s; nothing to mutate.", s.base)})
 		}
 	}
 
@@ -163,7 +150,7 @@ func runGate(args []string, stdout, stderr io.Writer, t tools) int {
 	}
 	env := gremlinsEnv(os.Environ(), t.self, opts, w)
 	if !opts.all {
-		if err := checkGremlinsDiff(t, opts.base, env, changed); err != nil {
+		if err := checkGremlinsDiff(t, root, opts.base, env, s.changed); err != nil {
 			return out.didNotRun(err, nil)
 		}
 	}
@@ -317,14 +304,11 @@ func newWorkFiles(dir string, t tools) (workFiles, error) {
 }
 
 // scope is what a run mutates: every file (all), or the lines changed since the
-// merge base with base, less the packages gremlins would test with the wrong
-// package's tests.
+// merge base with base.
 type scope struct {
-	all          bool
-	base         string
-	changed      map[string][]lineRange
-	notMutated   []string
-	excludedDirs []string
+	all     bool
+	base    string
+	changed map[string][]lineRange
 }
 
 // lineRange is a run of added or edited lines, first to last.
@@ -337,15 +321,6 @@ func (s scope) isChanged(file string, line int) bool {
 		}
 	}
 	return false
-}
-
-func noChangeNotice(s scope) string {
-	if len(s.notMutated) > 0 {
-		return fmt.Sprintf("Go files changed since the merge base with %s, but only in packages "+
-			"gremlins cannot test (listed below); nothing was mutated.", s.base)
-	}
-	return fmt.Sprintf("No non-test Go line was added or changed since the merge base with %s; "+
-		"nothing to mutate.", s.base)
 }
 
 var hunkHeader = regexp.MustCompile(`^@@ -[0-9]+(?:,([0-9]+))? \+([0-9]+)(?:,([0-9]+))? @@`)
@@ -414,54 +389,6 @@ func hunkCount(s string) int {
 	return n
 }
 
-// misattributedDirs returns the directories, relative to the module root, of the
-// packages gremlins 0.6.0 would test with another package's tests. It names a
-// mutant's package after the nearest directory, from the file's own up, whose path
-// ends with the package name, or the module root when none does.
-func misattributedDirs(module, root string, pkgs []goPackage) ([]string, error) {
-	var dirs []string
-	for _, p := range pkgs {
-		rel, err := filepath.Rel(root, p.dir)
-		if err != nil {
-			return nil, fmt.Errorf("package %s is not under the module root: %w", p.importPath, err)
-		}
-		rel = filepath.ToSlash(rel)
-		if rel != "." && gremlinsImportPath(module, rel, p.name) != p.importPath {
-			dirs = append(dirs, rel)
-		}
-	}
-	slices.Sort(dirs)
-	return dirs, nil
-}
-
-func gremlinsImportPath(module, dir, name string) string {
-	for p := dir; ; p = path.Dir(p) {
-		if strings.HasSuffix(p, name) {
-			return module + "/" + p
-		}
-		if path.Dir(p) == p {
-			return module
-		}
-	}
-}
-
-// splitExcluded separates the changed files in excluded directories from the rest.
-func splitExcluded(
-	changed map[string][]lineRange, excluded []string,
-) (map[string][]lineRange, []string) {
-	kept := map[string][]lineRange{}
-	var dropped []string
-	for file, ranges := range changed {
-		if slices.Contains(excluded, path.Dir(file)) {
-			dropped = append(dropped, file)
-			continue
-		}
-		kept[file] = ranges
-	}
-	slices.Sort(dropped)
-	return kept, dropped
-}
-
 func buildGremlinsArgs(opts gateOptions, s scope, resultsPath, configPath string) []string {
 	args := []string{
 		"unleash",
@@ -472,9 +399,6 @@ func buildGremlinsArgs(opts gateOptions, s scope, resultsPath, configPath string
 	}
 	if !s.all {
 		args = append(args, "--diff", s.base)
-	}
-	for _, dir := range s.excludedDirs {
-		args = append(args, "--exclude-files", "^"+regexp.QuoteMeta(dir)+`/[^/]+\.go$`)
 	}
 	return args
 }
@@ -505,7 +429,8 @@ func isolateGit(environ []string) []string {
 // gremlinsEnv returns the environment for gremlins: the gate's own, without
 // GREMLINS_ settings or git settings from the environment, the user or the system,
 // with the go shim first on PATH, go test flags added to GOFLAGS and git diff's
-// context set to 0 lines.
+// context set to 0 lines, so that each hunk of the diff gremlins reads is one run of
+// changed lines, as in the gate's own git diff -U0.
 func gremlinsEnv(environ []string, self string, opts gateOptions, w workFiles) []string {
 	var env []string
 	goflags := ""
@@ -532,7 +457,7 @@ func gremlinsEnv(environ []string, self string, opts gateOptions, w workFiles) [
 	}
 	execFlag := fmt.Sprintf("'-exec=%s %s -cap=%s -memory-mib=%d -log=%s'",
 		self, commandExec, opts.cap, opts.memoryMiB, w.events)
-	goflags = strings.TrimSpace(fmt.Sprintf("%s -count=1 -skip=^TestAcc -p=%d %s",
+	goflags = strings.TrimSpace(fmt.Sprintf("%s -skip=^TestAcc -p=%d %s",
 		goflags, opts.workers, execFlag))
 	n := strconv.Itoa(gitConfigCount)
 	env = append(env, "PATH="+searchPath, "GOFLAGS="+goflags)
@@ -543,11 +468,13 @@ func gremlinsEnv(environ []string, self string, opts gateOptions, w workFiles) [
 	)
 }
 
-// checkGremlinsDiff runs git diff as gremlins will, with its environment, and fails
-// unless it reports the changed lines the gate read itself. The repository's own
-// git config still applies to both.
-func checkGremlinsDiff(t tools, base string, env []string, want map[string][]lineRange) error {
-	out, err := t.gremlinsDiff(base, env)
+// checkGremlinsDiff runs git diff as gremlins will, in the module root root with
+// gremlins' environment, and fails unless it reports the changed lines the gate read
+// itself. The repository's own git config still applies to both.
+func checkGremlinsDiff(
+	t tools, root, base string, env []string, want map[string][]lineRange,
+) error {
+	out, err := t.gremlinsDiff(root, base, env)
 	if err != nil {
 		return err
 	}
@@ -557,9 +484,9 @@ func checkGremlinsDiff(t tools, base string, env []string, want map[string][]lin
 			err)
 	}
 	if !maps.EqualFunc(got, want, func(a, b []lineRange) bool { return slices.Equal(a, b) }) {
-		return fmt.Errorf("git diff --merge-base %s as gremlins runs it reports changed lines in %d "+
-			"Go files, git diff -U0 --no-ext-diff in %d, or other lines: check the diff settings "+
-			"in .git/config, such as diff.external", base, len(got), len(want))
+		return fmt.Errorf("git diff --relative --merge-base %s as gremlins runs it reports changed "+
+			"lines in %d Go files, git diff -U0 --no-ext-diff in %d, or other lines: check the diff "+
+			"settings in .git/config, such as diff.external", base, len(got), len(want))
 	}
 	return nil
 }
@@ -580,52 +507,37 @@ func gitDiff(base string) ([]byte, error) {
 	return out, nil
 }
 
-// gremlinsGitDiff runs the git diff gremlins 0.6.0 runs, with env.
-func gremlinsGitDiff(base string, env []string) ([]byte, error) {
-	cmd := exec.Command("git", "diff", "--merge-base", base)
+// gremlinsGitDiff runs the git diff gremlins 0.7.0 runs, in the module root root,
+// with env.
+func gremlinsGitDiff(root, base string, env []string) ([]byte, error) {
+	cmd := exec.Command("git", "-C", root, "diff", "--relative", "--merge-base", base)
 	cmd.Env = env
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
-		return nil, fmt.Errorf("git diff --merge-base %s as gremlins runs it: %w: %s",
+		return nil, fmt.Errorf("git diff --relative --merge-base %s as gremlins runs it: %w: %s",
 			base, err, strings.TrimSpace(stderr.String()))
 	}
 	return out, nil
 }
 
-func goListPackages() (string, string, []goPackage, error) {
-	modOut, err := goList("-m", "-f", "{{.Path}}\t{{.Dir}}")
+// goModuleRoot returns the module root, which must be the working directory: the
+// gate reads git diff's paths, and gremlins its mutants' paths, relative to it.
+func goModuleRoot() (string, error) {
+	out, err := goList("-m", "-f", "{{.Dir}}")
 	if err != nil {
-		return "", "", nil, err
+		return "", err
 	}
-	module, root, ok := strings.Cut(strings.TrimSpace(modOut), "\t")
-	if !ok {
-		return "", "", nil, fmt.Errorf("go list -m: unexpected output %q", modOut)
-	}
+	root := strings.TrimSpace(out)
 	wd, err := os.Getwd()
 	if err != nil {
-		return "", "", nil, err
+		return "", err
 	}
 	if !sameDir(wd, root) {
-		return "", "", nil, fmt.Errorf("run mutationgate in the module root %s, not %s", root, wd)
+		return "", fmt.Errorf("run mutationgate in the module root %q, not %s", root, wd)
 	}
-	pkgOut, err := goList("-f", "{{.Dir}}\t{{.ImportPath}}\t{{.Name}}", "./...")
-	if err != nil {
-		return "", "", nil, err
-	}
-	var pkgs []goPackage
-	for line := range strings.Lines(pkgOut) {
-		fields := strings.Split(strings.TrimSpace(line), "\t")
-		if len(fields) != 3 {
-			return "", "", nil, fmt.Errorf("go list: unexpected line %q", line)
-		}
-		pkgs = append(pkgs, goPackage{dir: fields[0], importPath: fields[1], name: fields[2]})
-	}
-	if len(pkgs) == 0 {
-		return "", "", nil, errors.New("go list ./... found no packages")
-	}
-	return module, root, pkgs, nil
+	return root, nil
 }
 
 func sameDir(a, b string) bool {

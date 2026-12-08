@@ -21,11 +21,12 @@ on:
 permissions: {}
 
 # gremlins' version and the SHA-256 of its linux_amd64 archive, from the release's
-# checksums.txt. Dependabot does not update them: change both together, to a
-# release at least 7 days old.
+# checksums.txt (gremlins does not sign its releases). Dependabot does not update
+# them: change both together, to a release at least 7 days old, and check that
+# internal/acctest/mutationgate still handles what gremlins changed.
 env:
-  GREMLINS_VERSION: 0.6.0
-  GREMLINS_SHA256: b02a42e47935f891c9a411d68c07e211c7082609e79c2435b67c85ee9658c538
+  GREMLINS_VERSION: 0.7.0
+  GREMLINS_SHA256: fea655ddc0719109637698dae8bdca4b7d286e6d3975d7db8666fac2a2664686
 
 jobs:
   mutation:

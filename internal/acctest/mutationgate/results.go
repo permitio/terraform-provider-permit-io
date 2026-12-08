@@ -15,7 +15,7 @@ import (
 	"time"
 )
 
-// The statuses gremlins 0.6.0 gives a mutant in its JSON output.
+// The statuses gremlins 0.7.0 gives a mutant in its JSON output.
 const (
 	statusKilled     = "KILLED"
 	statusLived      = "LIVED"
@@ -155,7 +155,9 @@ func (r report) evaluate() outcome {
 	}
 	if len(mismatched) > 0 {
 		return outcome{exit: exitDidNotRun, listed: mismatched, notice: fmt.Sprintf(
-			"gremlins' changed lines differ from git diff's for %d mutants (listed below)", len(mismatched))}
+			"%d mutants (listed below) were skipped in the gate's scope or run outside it: "+
+				"gremlins' changed lines differ from git diff's, or a //nomutant comment, which the "+
+				"gate does not accept, turned mutants off", len(mismatched))}
 	}
 	if counts[statusRunnable] > 0 {
 		return outcome{exit: exitDidNotRun, counts: counts, notice: fmt.Sprintf(
@@ -261,20 +263,7 @@ func (r report) markdown(o outcome) string {
 	writeEvents(&b, r.events)
 	writeMutations(&b, "Surviving mutants", r.withStatus(statusLived))
 	writeMutations(&b, "Mutants on lines no test covers", r.withStatus(statusNotCovered))
-	writeMutations(&b, "Mutants whose changed lines differ between gremlins and git diff", o.listed)
-	notMutated, what := r.scope.notMutated, "Changed files"
-	if r.scope.all {
-		notMutated, what = r.scope.excludedDirs, "Packages"
-	}
-	if len(notMutated) > 0 {
-		fmt.Fprintf(&b, "#### %s not mutated (%d)\n\ngremlins 0.6.0 would test them "+
-			"with another package's tests: their package is main in a subdirectory, or its name "+
-			"differs from its directory.\n\n", what, len(notMutated))
-		for _, f := range notMutated {
-			fmt.Fprintf(&b, "- `%s`\n", f)
-		}
-		b.WriteString("\n")
-	}
+	writeMutations(&b, "Mutants skipped in the gate's scope or run outside it", o.listed)
 	return b.String()
 }
 

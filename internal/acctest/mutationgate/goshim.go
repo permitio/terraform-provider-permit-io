@@ -15,13 +15,13 @@ import (
 
 // commandGo is the subcommand the gate puts first on gremlins' PATH as go.
 //
-// gremlins 0.6.0 counts a mutant as not viable only when go test exits 2, but go
+// gremlins 0.7.0 counts a mutant as not viable only when go test exits 2, but go
 // test exits 1 when the build fails, so a mutant that does not compile, such as +
 // turned into - between two strings, would count as killed. For a gremlins mutant
 // run, go first builds the mutated package and exits 2 when it does not compile.
 // It then replaces itself with the real go command, as it does for every other
-// command, so gremlins' timeout still kills the process it started. A mutant that
-// breaks only the package's test files still counts as killed.
+// command, so the process gremlins started and times out is the go command. A
+// mutant that breaks only the package's test files still counts as killed.
 const commandGo = "go"
 
 // exitNotViable is the go test exit code gremlins reads as a mutant that does not
@@ -67,9 +67,9 @@ func parseGoShimArgs(args []string, stderr io.Writer) (goShimOptions, error) {
 	return opts, nil
 }
 
-// mutantTestRun reports whether args are gremlins 0.6.0's go test of one mutant,
-// "test [-tags T] -timeout D -failfast [-cpu N] package", and returns the package
-// and the flags to build it with.
+// mutantTestRun reports whether args are gremlins 0.7.0's go test of one mutant,
+// "test -count=1 [-tags T] -timeout D -failfast [-cpu N] package", and returns the
+// package and the flags to build it with.
 func mutantTestRun(args []string) (string, []string, bool) {
 	if len(args) < 2 || args[0] != "test" || !slices.Contains(args, "-failfast") {
 		return "", nil, false

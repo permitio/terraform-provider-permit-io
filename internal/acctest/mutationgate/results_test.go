@@ -56,12 +56,12 @@ func TestEvaluate(t *testing.T) {
 		{
 			name: "gremlins skipped a changed line", scope: diffScope, threshold: 90,
 			mutations: []mutation{m("a.go", 10, statusKilled), m("a.go", 11, statusSkipped)},
-			wantExit:  exitDidNotRun, wantNotice: "differ from git diff's for 1 mutants",
+			wantExit:  exitDidNotRun, wantNotice: "1 mutants (listed below) were skipped in the gate's",
 		},
 		{
 			name: "gremlins mutated an unchanged line", scope: diffScope, threshold: 90,
 			mutations: []mutation{m("a.go", 10, statusKilled), m("a.go", 13, statusLived)},
-			wantExit:  exitDidNotRun, wantNotice: "differ from git diff's for 1 mutants",
+			wantExit:  exitDidNotRun, wantNotice: "gremlins' changed lines differ from git diff's",
 		},
 		{
 			name: "a mutant was left unrun", scope: diffScope, threshold: 90,
@@ -124,9 +124,10 @@ func TestEvaluate(t *testing.T) {
 			wantExit:  exitPassed, wantNotice: "detected 1 of the 2 mutants that ran: 50.00%",
 		},
 		{
-			name: "whole module with a skipped mutant", scope: scope{all: true}, threshold: 50,
+			name:  "whole module with a mutant a //nomutant comment turned off",
+			scope: scope{all: true}, threshold: 50,
 			mutations: []mutation{m("a.go", 1, statusKilled), m("b.go", 2, statusSkipped)},
-			wantExit:  exitDidNotRun, wantNotice: "differ from git diff's",
+			wantExit:  exitDidNotRun, wantNotice: "a //nomutant comment, which the gate does not accept",
 		},
 		{
 			name: "whole module with nothing to mutate", scope: scope{all: true}, threshold: 50,

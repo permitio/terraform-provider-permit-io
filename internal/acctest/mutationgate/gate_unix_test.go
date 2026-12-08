@@ -7,16 +7,18 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
-// fakeRun is a gate run against fake tools: diff returns the fixture, go list
-// finds two packages, one of them main in a subdirectory, and gremlins writes
-// results (when set) and appends events (when set). git diff as gremlins runs it
-// returns gremlinsDiff when set, and the fixture otherwise.
+// fakeRun is a gate run against fake tools: diff returns the fixture, the module
+// root is /repo unless rootErr is set, and gremlins writes results (when set) and
+// appends events (when set). git diff as gremlins runs it returns gremlinsDiff when
+// set, and the fixture otherwise, and records the module root it ran in.
 type fakeRun struct {
 	diff         string
 	gremlinsDiff *string
@@ -24,10 +26,12 @@ type fakeRun struct {
 	events       string
 	gremlinsExit int
 	probeErr     error
+	rootErr      error
 	self         string
 	goPath       string
 	calls        int
 	env          []string
+	diffRoot     string
 }
 
 func (f *fakeRun) tools() tools {
@@ -43,20 +47,16 @@ func (f *fakeRun) tools() tools {
 		self:   self,
 		goPath: goPath,
 		diff:   func(string) ([]byte, error) { return []byte(f.diff), nil },
-		gremlinsDiff: func(string, []string) ([]byte, error) {
+		gremlinsDiff: func(root, _ string, _ []string) ([]byte, error) {
+			f.diffRoot = root
 			if f.gremlinsDiff != nil {
 				return []byte(*f.gremlinsDiff), nil
 			}
 			return []byte(f.diff), nil
 		},
-		packages: func() (string, string, []goPackage, error) {
-			return "m", "/repo", []goPackage{
-				{dir: "/repo/pkg", importPath: "m/pkg", name: "pkg"},
-				{dir: "/repo/cmd/tool", importPath: "m/cmd/tool", name: "main"},
-			}, nil
-		},
-		probe:    func(gateOptions) (int64, error) { return 1600, f.probeErr },
-		gremlins: f.gremlins,
+		moduleRoot: func() (string, error) { return "/repo", f.rootErr },
+		probe:      func(gateOptions) (int64, error) { return 1600, f.probeErr },
+		gremlins:   f.gremlins,
 	}
 }
 
@@ -126,13 +126,12 @@ func TestRunGate(t *testing.T) {
 			},
 		},
 		{
-			name: "only a package gremlins cannot test changed",
+			name: "not run in the module root",
 			args: base,
-			run: fakeRun{
-				diff: "--- a/cmd/tool/main.go\n+++ b/cmd/tool/main.go\n@@ -1 +1 @@\n-a\n+b\n",
-			},
-			wantExit: exitPassed, noGremlins: true,
-			wantOutput: []string{"only in packages gremlins cannot test", "- `cmd/tool/main.go`"},
+			run: fakeRun{diff: newFileDiff,
+				rootErr: errors.New("run mutationgate in the module root")},
+			wantExit: exitDidNotRun, noGremlins: true,
+			wantOutput: []string{"run mutationgate in the module root", "DID NOT RUN"},
 		},
 		{
 			name: "the memory limit is not enforced",
@@ -170,7 +169,9 @@ func TestRunGate(t *testing.T) {
 			wantExit: exitDidNotRun, noGremlins: true,
 			wantOutput: []string{"as gremlins runs it reports changed lines in 0 Go files, " +
 				"git diff -U0 --no-ext-diff in 1"},
-			wantSummary: []string{"**DID NOT RUN**: git diff --merge-base main as gremlins runs it"},
+			wantSummary: []string{
+				"**DID NOT RUN**: git diff --relative --merge-base main as gremlins runs it",
+			},
 		},
 		{
 			name: "gremlins fails",
@@ -203,7 +204,20 @@ func TestRunGate(t *testing.T) {
 				"**PASSED**", "detected 2 of the 3 mutants that ran: 66.67%, threshold 50%",
 				"1 mutants that do not compile are not counted",
 				"#### Surviving mutants (1)", "| `pkg/new.go:2:2` | CONDITIONALS_NEGATION | LIVED |",
-				"--diff main --exclude-files ^cmd/tool/",
+				" --diff main\n",
+			},
+		},
+		{
+			name: "a //nomutant comment turned off a mutant on a changed line",
+			args: base,
+			run: fakeRun{diff: newFileDiff, results: results(mutant(1, statusKilled),
+				mutant(3, statusSkipped))},
+			wantExit: exitDidNotRun,
+			wantOutput: []string{
+				"**DID NOT RUN**: 1 mutants (listed below) were skipped in the gate's scope",
+				"a //nomutant comment, which the gate does not accept",
+				"#### Mutants skipped in the gate's scope or run outside it (1)",
+				"| `pkg/new.go:3:2` | CONDITIONALS_NEGATION | SKIPPED |",
 			},
 		},
 		{
@@ -240,7 +254,6 @@ func TestRunGate(t *testing.T) {
 				"Slowest test process without a mutant: `provider.test`, 1m1s.",
 				"#### Test processes exec stopped, and errors (1)",
 				"- `pkg.test` (cap): ran longer than the 3m0s cap",
-				"#### Packages not mutated (1)", "- `cmd/tool`",
 			},
 		},
 	}
@@ -308,6 +321,9 @@ func TestRunGateGivesGremlinsTheGoShim(t *testing.T) {
 	if goflags := envValue(run.env, "GOFLAGS"); !strings.Contains(goflags, " -p=1 ") {
 		t.Errorf("GOFLAGS %q", goflags)
 	}
+	if run.diffRoot != "/repo" {
+		t.Errorf("git diff as gremlins runs it ran in %q, not the module root", run.diffRoot)
+	}
 }
 
 func TestRunGateAnnotatesUnderGitHubActions(t *testing.T) {
@@ -320,5 +336,89 @@ func TestRunGateAnnotatesUnderGitHubActions(t *testing.T) {
 		"0.00%25, threshold 90%25. The job summary lists the surviving mutants.\n"
 	if exit != exitFailed || !strings.HasSuffix(stdout.String(), want) {
 		t.Errorf("exit %d, output:\n%s", exit, stdout.String())
+	}
+}
+
+// scratchRepo makes a git repository in a new directory, commits files to it, then
+// writes changed over them, and returns the directory. Git runs without the
+// environment's GIT_ settings, such as the GIT_INDEX_FILE of a git hook these tests
+// run under, and without the user's and the system's git config.
+func scratchRepo(t *testing.T, files, changed map[string]string) string {
+	t.Helper()
+	for _, kv := range os.Environ() {
+		key, _, _ := strings.Cut(kv, "=")
+		if strings.HasPrefix(key, "GIT_") {
+			t.Setenv(key, "")
+			if err := os.Unsetenv(key); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	dir := t.TempDir()
+	write := func(set map[string]string) {
+		for name, content := range set {
+			if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	write(files)
+	gitIn(t, dir, "init", "-q")
+	gitIn(t, dir, "add", ".")
+	gitIn(t, dir, "commit", "-q", "-m", "base")
+	write(changed)
+	return dir
+}
+
+func gitIn(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+	cmd.Env = append(isolateGit(os.Environ()), "GIT_AUTHOR_NAME=t",
+		"GIT_AUTHOR_EMAIL=t@example.com", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
+	}
+}
+
+// git diff as gremlins 0.7.0 runs it, in the module root with the environment the
+// gate gives gremlins, must report the lines the gate reads from its own git diff
+// -U0, also for two edits close enough to share a hunk at git's default context. It
+// runs from another directory, so it must run git in the module root it is given.
+// An external diff tool in the repository's git config, which applies to both, is
+// caught.
+func TestGremlinsGitDiffAgreesWithTheGatesOwn(t *testing.T) {
+	var before strings.Builder
+	for i := 1; i <= 12; i++ {
+		fmt.Fprintf(&before, "line %d\n", i)
+	}
+	after := strings.NewReplacer("line 4\n", "line four\n", "line 8\n", "line eight\n").
+		Replace(before.String()) + "line 13\n"
+	repo := scratchRepo(t, map[string]string{"a.go": before.String(), "README.md": "a\n"},
+		map[string]string{"a.go": after, "README.md": "b\n"})
+	t.Chdir(repo)
+	own, err := gitDiff("HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := parseAddedLines(own)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(want) != 1 || !slices.Equal(want["a.go"], []lineRange{{4, 4}, {8, 8}, {13, 13}}) {
+		t.Fatalf("the gate's own git diff reads %v", want)
+	}
+	w := workFiles{events: filepath.Join(t.TempDir(), "events.log"), bin: t.TempDir()}
+	opts := gateOptions{workers: 1, cap: time.Minute, memoryMiB: 64}
+	env := gremlinsEnv(os.Environ(), "/opt/mutationgate", opts, w)
+	gremlinsTools := tools{gremlinsDiff: gremlinsGitDiff}
+	t.Chdir(t.TempDir())
+	if err := checkGremlinsDiff(gremlinsTools, repo, "HEAD", env, want); err != nil {
+		t.Fatal(err)
+	}
+
+	gitIn(t, repo, "config", "diff.external", "true")
+	err = checkGremlinsDiff(gremlinsTools, repo, "HEAD", env, want)
+	if err == nil || !strings.Contains(err.Error(), "in 0 Go files, git diff -U0 --no-ext-diff in 1") {
+		t.Errorf("an external diff tool in .git/config: got %v", err)
 	}
 }

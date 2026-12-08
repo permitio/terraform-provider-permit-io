@@ -8,6 +8,7 @@ import (
 	"testing"
 )
 
+// The mutant runs and coverage runs are gremlins 0.7.0's go test command lines.
 func TestMutantTestRun(t *testing.T) {
 	tests := []struct {
 		args      []string
@@ -16,15 +17,20 @@ func TestMutantTestRun(t *testing.T) {
 		wantOK    bool
 	}{
 		{
-			args:    []string{"test", "-timeout", "5m2s", "-failfast", "m/pkg"},
+			args:    []string{"test", "-count=1", "-timeout", "5m2s", "-failfast", "m/pkg"},
 			wantPkg: "m/pkg", wantOK: true,
 		},
 		{
-			args:    []string{"test", "-tags", "e2e", "-timeout", "5m2s", "-failfast", "-cpu 2", "m/pkg"},
+			args: []string{"test", "-count=1", "-tags", "e2e", "-timeout", "5m2s", "-failfast",
+				"-cpu", "2", "m/pkg"},
 			wantPkg: "m/pkg", wantFlags: []string{"-tags", "e2e"}, wantOK: true,
 		},
-		{args: []string{"test", "-timeout", "5m2s", "-failfast", "./..."}},
-		{args: []string{"test", "-cover", "-coverprofile", "/w/coverage", "./..."}},
+		{args: []string{"test", "-count=1", "-timeout", "5m2s", "-failfast", "./..."}},
+		{args: []string{"test", "-count=1", "-cover", "-coverprofile", "/w/coverage", "./..."}},
+		{
+			args: []string{"test", "-count=1", "-tags", "e2e", "-coverpkg", "./...", "-cover",
+				"-coverprofile", "/w/coverage", "./..."},
+		},
 		{args: []string{"test", "m/pkg"}},
 		{args: []string{"test", "-failfast"}},
 		{args: []string{"mod", "download"}},

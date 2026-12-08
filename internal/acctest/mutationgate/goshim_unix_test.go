@@ -78,7 +78,10 @@ func runShim(t *testing.T, dir string, args ...string) (int, string, string) {
 	return cmd.ProcessState.ExitCode(), out.String(), string(log)
 }
 
-var mutantRunArgs = []string{"test", "-timeout", "1m", "-failfast", "example.com/m/greet"}
+// mutantRunArgs is gremlins 0.7.0's go test of one mutant.
+var mutantRunArgs = []string{
+	"test", "-count=1", "-timeout", "1m", "-failfast", "-cpu", "1", "example.com/m/greet",
+}
 
 func TestGoShimTestsAMutantThatCompiles(t *testing.T) {
 	dir := scratchModule(t, `return "hello, " + name + "!"`)
@@ -106,7 +109,7 @@ func TestGoShimReportsAMutantThatDoesNotCompile(t *testing.T) {
 
 func TestGoShimFailsTheGateWhenThePackageCannotLoad(t *testing.T) {
 	dir := scratchModule(t, `return "hello, " + name + "!"`)
-	args := []string{"test", "-timeout", "1m", "-failfast", "example.com/m/missing"}
+	args := []string{"test", "-count=1", "-timeout", "1m", "-failfast", "example.com/m/missing"}
 	exit, out, log := runShim(t, dir, args...)
 	want := "error\tgo\tgo build example.com/m/missing failed, and go list cannot load the package"
 	if exit != exitFailed || !strings.HasPrefix(log, want) {
@@ -120,8 +123,9 @@ func TestGoShimRunsOtherCommandsAsIs(t *testing.T) {
 	if exit != 0 || strings.TrimSpace(out) != runtime.GOOS || log != "" {
 		t.Errorf("exit %d, log %q, output:\n%s", exit, log, out)
 	}
-	exit, out, _ = runShim(t, dir, "test", "-count=1", "./...")
+	coverage := filepath.Join(t.TempDir(), "coverage")
+	exit, out, _ = runShim(t, dir, "test", "-count=1", "-cover", "-coverprofile", coverage, "./...")
 	if exit != 1 || !strings.Contains(out, "[build failed]") {
-		t.Errorf("a go test that is not a mutant run: exit %d, output:\n%s", exit, out)
+		t.Errorf("gremlins' coverage run: exit %d, output:\n%s", exit, out)
 	}
 }
