@@ -93,7 +93,7 @@ resource "permitio_proxy_config" "files" {
       action      = "write"
     },
     {
-      url         = "^https://files\\.example\\.com/folders/[a-z]{3,8}$"
+      url         = "^https://files\\.example\\.com/folders/[a-z]+$"
       url_type    = "regex"
       http_method = "get"
       resource    = permitio_resource.folder.key

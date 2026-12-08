@@ -649,6 +649,36 @@ class ApiUrlTest(unittest.TestCase):
         self.assertEqual(reported, [(8, "S11", "NEEDS-REVIEW"), (12, "B4", "INFO")])
 
 
+class UrlPlaceholderTest(unittest.TestCase):
+    """K5 reports the braces in a mapping rule url whose text is a valid attribute key."""
+
+    def test_braces_that_are_not_an_attribute_key_are_not_reported(self) -> None:
+        rules = "".join(
+            f'    {{ url = "^https://files\\\\.example\\\\.com/{part}$", url_type = "regex",'
+            f' http_method = "get", resource = permitio_resource.folder.key }},\n'
+            for part in ("folders/[a-z]{3,8}", "years/[0-9]{4}")
+        )
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "main.tf").write_text(
+                'terraform {\n  required_providers {\n    permitio = { source = '
+                '"permitio/permit-io", version = "~> 1.0" }\n  }\n}\n'
+                'resource "permitio_resource" "folder" {\n  key        = "folder"\n'
+                '  name       = "Folder"\n  attributes = {}\n}\n'
+                'resource "permitio_proxy_config" "files" {\n  key           = "files"\n'
+                '  mapping_rules = [\n' + rules + '  ]\n}\n',
+                encoding="utf-8",
+            )
+            code, document = scan_json(root)
+        self.assertEqual(code, 0, document["warnings"])
+        placeholders = [
+            re.search(r"the url placeholder (\{[^}]*\})", f["message"]).group(1)
+            for f in document["findings"]
+            if f["id"] == "K5"
+        ]
+        self.assertEqual(placeholders, ["{4}"])
+
+
 class ReferenceSyncTest(unittest.TestCase):
     """references/changes.md matches the guide's entries and the scanner's rules."""
 
