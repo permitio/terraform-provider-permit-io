@@ -1,1 +1,1 @@
-Inappropriate value for attribute "permissions": set of string required
+main.tf:13: Incorrect attribute value type: Inappropriate value for attribute "permissions": set of string required

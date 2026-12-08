@@ -1,1 +1,1 @@
-Invalid resource attribute type: text
+main.tf:17: Invalid resource attribute type: Resource attribute "title" has type "text"

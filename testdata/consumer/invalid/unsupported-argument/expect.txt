@@ -1,1 +1,1 @@
-An argument named "display_name" is not expected here
+main.tf:13: Unsupported argument: An argument named "display_name" is not expected here

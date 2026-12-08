@@ -1,1 +1,1 @@
-Expected a key, got an ID
+main.tf:14: Expected a key, got an ID

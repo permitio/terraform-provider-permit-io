@@ -1,1 +1,1 @@
-Invalid Configuration for Read-Only Attribute
+main.tf:13: Invalid Configuration for Read-Only Attribute

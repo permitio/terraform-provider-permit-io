@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -21,8 +22,9 @@ import (
 // with the validate command of the Terraform or OpenTofu the offline tests use.
 // valid/*.tf is one configuration that must validate and must use every resource
 // type and data source the provider serves. Each invalid/<case>/ directory holds a
-// main.tf that must fail validation and an expect.txt with the text that every
-// error it reports must contain.
+// main.tf that must fail validation and an expect.txt, whose lines are the forms
+// its errors may take: every error it reports, as "main.tf:<line>: <summary>:
+// <detail>", must contain one of them.
 const (
 	consumerValidDir   = "testdata/consumer/valid"
 	consumerInvalidDir = "testdata/consumer/invalid"
@@ -59,14 +61,16 @@ func TestConsumerFixtures(t *testing.T) {
 		t.Run("invalid/"+name, func(t *testing.T) {
 			t.Parallel()
 			readInvalidConfig(t, dir)
-			want := expectedError(t, dir)
+			want := expectedErrors(t, dir)
 			errs := validate(t, cli, cliConfig, dir).reportedErrors()
 			if len(errs) == 0 {
-				t.Fatalf("%s validates; it must fail with an error containing %q", dir, want)
+				t.Fatalf("%s validates; it must fail with an error containing one of %q",
+					dir, want)
 			}
 			for _, got := range errs {
-				if !strings.Contains(got, want) {
-					t.Errorf("%s reports an error without %q:\n\t%s", dir, want, got)
+				matches := func(w string) bool { return strings.Contains(got, w) }
+				if !slices.ContainsFunc(want, matches) {
+					t.Errorf("%s reports an error without any of %q:\n\t%s", dir, want, got)
 				}
 			}
 		})
@@ -173,19 +177,27 @@ func readInvalidConfig(t *testing.T, dir string) {
 	}
 }
 
-// expectedError returns the text in dir/expect.txt, which every error that
-// validating dir reports must contain.
-func expectedError(t *testing.T, dir string) string {
+// expectedErrors returns the lines of dir/expect.txt. Every error that validating
+// dir reports must contain one of them. A case needs more than one line only when
+// the CLIs the tests run report its error at different places: Terraform 1.5 and
+// OpenTofu 1.13 show an error at an attribute nested in a list or an object on the
+// first line of the resource block, and Terraform 1.17 on the attribute's line.
+func expectedErrors(t *testing.T, dir string) []string {
 	t.Helper()
 	path := filepath.Join(dir, "expect.txt")
 	content, err := os.ReadFile(path)
 	if err != nil {
-		t.Fatalf("reading the expected error: %v; write the text the error must "+
-			"contain in %s", err, path)
+		t.Fatalf("reading the expected errors: %v; write the text an error must contain "+
+			"in %s", err, path)
 	}
-	want := strings.TrimSpace(string(content))
-	if want == "" {
-		t.Fatalf("%s is empty; write the text the error must contain", path)
+	var want []string
+	for line := range strings.Lines(string(content)) {
+		if line = strings.TrimSpace(line); line != "" {
+			want = append(want, line)
+		}
+	}
+	if len(want) == 0 {
+		t.Fatalf("%s is empty; write the text an error must contain", path)
 	}
 	return want
 }

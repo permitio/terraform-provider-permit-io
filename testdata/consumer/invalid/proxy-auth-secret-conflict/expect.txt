@@ -1,1 +1,2 @@
-These attributes cannot be configured together
+main.tf:18: Invalid Attribute Combination: These attributes cannot be configured together
+main.tf:12: Invalid Attribute Combination: These attributes cannot be configured together

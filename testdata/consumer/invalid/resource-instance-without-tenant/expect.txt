@@ -1,1 +1,1 @@
-The argument "tenant" is required
+main.tf:10: Missing required argument: The argument "tenant" is required
