@@ -426,7 +426,7 @@
         "attributes": {
           "type": "map_nested",
           "optional": true,
-          "description": "Attributes that each resource of this type defines, and can be used in your ABAC policies."
+          "description": "Attributes that each resource of this type defines, and can be used in your ABAC policies. Leaving the argument out clears the resource's attributes in Permit, and leaving an attribute out removes it from Permit. Removing an attribute also makes Permit delete the resource sets whose conditions reference it."
         },
         "attributes.description": {
           "type": "string",

@@ -153,7 +153,11 @@ func (r *ResourceResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 				Required: true,
 			},
 			"attributes": schema.MapNestedAttribute{
-				MarkdownDescription: "Attributes that each resource of this type defines, and can be used in your ABAC policies.",
+				MarkdownDescription: "Attributes that each resource of this type defines, and can " +
+					"be used in your ABAC policies. Leaving the argument out clears the " +
+					"resource's attributes in Permit, and leaving an attribute out removes it " +
+					"from Permit. Removing an attribute also makes Permit delete the resource " +
+					"sets whose conditions reference it.",
 				NestedObject: schema.NestedAttributeObject{
 					Attributes: map[string]schema.Attribute{
 						"type": schema.StringAttribute{

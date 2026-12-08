@@ -60,7 +60,7 @@ resource "permitio_resource" "document" {
 
 ### Optional
 
-- `attributes` (Attributes Map) Attributes that each resource of this type defines, and can be used in your ABAC policies. (see [below for nested schema](#nestedatt--attributes))
+- `attributes` (Attributes Map) Attributes that each resource of this type defines, and can be used in your ABAC policies. Leaving the argument out clears the resource's attributes in Permit, and leaving an attribute out removes it from Permit. Removing an attribute also makes Permit delete the resource sets whose conditions reference it. (see [below for nested schema](#nestedatt--attributes))
 - `description` (String) An optional longer description of what this resource represents in your system. Leaving it out keeps the description the resource has in Permit.
 - `urn` (String) The URN (Uniform Resource Name) of the resource
 
