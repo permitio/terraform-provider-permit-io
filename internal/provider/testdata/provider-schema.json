@@ -709,7 +709,10 @@
           "type": "string",
           "custom_type": "jsontypes.NormalizedType",
           "required": true,
-          "description": "a boolean expression that consists of multiple conditions, with and/or logic. A JSON object, such as `jsonencode({ allOf = [...] })`. Differences in whitespace and key order from the object Permit returns do not show as changes."
+          "description": "a boolean expression that consists of multiple conditions, with and/or logic. A JSON object, such as `jsonencode({ allOf = [...] })`. Differences in whitespace and key order from the object Permit returns do not show as changes.",
+          "validators": [
+            "value must be a JSON object"
+          ]
         },
         "description": {
           "type": "string",
@@ -1192,7 +1195,10 @@
           "type": "string",
           "custom_type": "jsontypes.NormalizedType",
           "required": true,
-          "description": "a boolean expression that consists of multiple conditions, with and/or logic. A JSON object, such as `jsonencode({ allOf = [...] })`. Differences in whitespace and key order from the object Permit returns do not show as changes."
+          "description": "a boolean expression that consists of multiple conditions, with and/or logic. A JSON object, such as `jsonencode({ allOf = [...] })`. Differences in whitespace and key order from the object Permit returns do not show as changes.",
+          "validators": [
+            "value must be a JSON object"
+          ]
         },
         "description": {
           "type": "string",

@@ -879,6 +879,59 @@ resource "permitio_user_set" "reviewers" {
 	})
 }
 
+// TestConditionsMustBeObject checks that a plan fails when conditions hold JSON
+// that is not an object, such as a list of conditions without the allOf around
+// them, on a user set and on a resource set. Only an object reaches the API, so
+// without the check the plan passes and the apply fails.
+func TestConditionsMustBeObject(t *testing.T) {
+	mockpermit.New(t, mockpermit.ConditionSets)
+	config := func(setType, extra, conditions string) string {
+		return fmt.Sprintf(`
+resource %q "reviewers" {
+  key        = "reviewers"
+  name       = "Reviewers"
+  %s
+  conditions = %s
+}
+`, setType, extra, conditions)
+	}
+	notObject := func(kind string) *regexp.Regexp {
+		return regexp.MustCompile(`(?s)Conditions must be a JSON object.*conditions is\s+` +
+			kind + `,\s+not a JSON object`)
+	}
+	const list = `jsonencode([{ "subject.team" = { equals = "review" } }])`
+
+	steps := []resource.TestStep{
+		{
+			Config:      config("permitio_user_set", "", list),
+			PlanOnly:    true,
+			ExpectError: notObject("a JSON list"),
+		},
+		{
+			Config:      config("permitio_resource_set", `resource = "document"`, list),
+			PlanOnly:    true,
+			ExpectError: notObject("a JSON list"),
+		},
+	}
+	for kind, conditions := range map[string]string{
+		"a JSON string":  `jsonencode("subject.team")`,
+		"a JSON number":  `"18"`,
+		"a JSON boolean": `"true"`,
+		"JSON null":      `"null"`,
+	} {
+		steps = append(steps, resource.TestStep{
+			Config:      config("permitio_user_set", "", conditions),
+			PlanOnly:    true,
+			ExpectError: notObject(kind),
+		})
+	}
+
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: providerFactories,
+		Steps:                    steps,
+	})
+}
+
 // TestUserSetStateWithResourceUpgrades gives the provider the state of a user set
 // that an earlier release saved with a resource, as Terraform does before it uses
 // a saved state, and checks that the provider drops the resource and keeps every

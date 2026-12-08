@@ -11,6 +11,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/permitio/permit-golang/pkg/models"
@@ -197,6 +198,7 @@ func (c *conditionSetResource) baseAttributes() map[string]schema.Attribute {
 				"not show as changes.",
 			Required:   true,
 			CustomType: jsontypes.NormalizedType{},
+			Validators: []validator.String{conditionsObject{}},
 		},
 		"parent_id": schema.StringAttribute{
 			MarkdownDescription: "The parent condition set id. Allows creating a nested " +
