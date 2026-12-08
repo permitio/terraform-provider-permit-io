@@ -45,7 +45,9 @@ func (r *TenantResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 		MarkdownDescription: "Arbitrary tenant attributes in JSON format that will be used to enforce attribute-based access control policies. A JSON object, such as `jsonencode({ tier = \"gold\" })`. Differences in whitespace and key order from the object Permit returns do not show as changes. Leaving the argument out means the tenant has no attributes, so removing it clears them in Permit.",
 		Optional:            true,
 		CustomType:          jsontypes.NormalizedType{},
-		Validators:          []validator.String{attributesObjectValidator{}},
+		Validators: []validator.String{common.JSONObject("Invalid tenant attributes",
+			"attributes must be a JSON object, such as jsonencode({ tier = \"gold\" }) "+
+				"returns, not %s. Leave the argument out for a tenant without attributes.")},
 	}
 
 	resp.Schema = schema.Schema{

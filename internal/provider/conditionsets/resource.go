@@ -224,7 +224,11 @@ func (c *conditionSetResource) baseAttributes() map[string]schema.Attribute {
 				"the same object.",
 			Required:   true,
 			CustomType: jsontypes.NormalizedType{},
-			Validators: []validator.String{conditionsObject{}},
+			Validators: []validator.String{common.JSONObject(
+				"Conditions must be a JSON object",
+				"conditions is %s, not a JSON object. Write the conditions as an object, "+
+					"such as jsonencode({ allOf = [ ... ] }), and put a list of conditions "+
+					"inside allOf or anyOf.")},
 		},
 		"parent_id": schema.StringAttribute{
 			MarkdownDescription: "The parent condition set id. Allows creating a nested " +

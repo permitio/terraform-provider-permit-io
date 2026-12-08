@@ -71,7 +71,10 @@ func (r *ResourceInstanceResource) Schema(_ context.Context, _ resource.SchemaRe
 		MarkdownDescription: "Arbitrary resource instance attributes in JSON format that will be used to enforce attribute-based access control policies. A JSON object, such as `jsonencode({ pages = 12 })`. Differences in whitespace and key order from the object Permit returns do not show as changes. Leaving the argument out means the instance has no attributes, so removing it clears them in Permit.",
 		Optional:            true,
 		CustomType:          jsontypes.NormalizedType{},
-		Validators:          []validator.String{attributesObjectValidator{}},
+		Validators: []validator.String{common.JSONObject(
+			"Invalid resource instance attributes",
+			"attributes must be a JSON object, such as jsonencode({ pages = 12 }) returns, "+
+				"not %s. Leave the argument out for an instance without attributes.")},
 	}
 
 	resp.Schema = schema.Schema{

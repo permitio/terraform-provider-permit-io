@@ -1087,19 +1087,19 @@ resource %q "reviewers" {
 		{
 			Config:      config("permitio_user_set", "", list),
 			PlanOnly:    true,
-			ExpectError: notObject("a JSON list"),
+			ExpectError: notObject("an array"),
 		},
 		{
 			Config:      config("permitio_resource_set", `resource = "document"`, list),
 			PlanOnly:    true,
-			ExpectError: notObject("a JSON list"),
+			ExpectError: notObject("an array"),
 		},
 	}
 	for kind, conditions := range map[string]string{
-		"a JSON string":  `jsonencode("subject.team")`,
-		"a JSON number":  `"18"`,
-		"a JSON boolean": `"true"`,
-		"JSON null":      `"null"`,
+		"a string":  `jsonencode("subject.team")`,
+		"a number":  `"18"`,
+		"a boolean": `"true"`,
+		"null":      `"null"`,
 	} {
 		steps = append(steps, resource.TestStep{
 			Config:      config("permitio_user_set", "", conditions),
