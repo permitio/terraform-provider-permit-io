@@ -1,6 +1,7 @@
 package resources
 
 import (
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +13,7 @@ import (
 	"github.com/permitio/permit-golang/pkg/models"
 	"github.com/permitio/permit-golang/pkg/permit"
 	"github.com/permitio/terraform-provider-permit-io/internal/acctest/mockpermit"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
 )
 
 // TestResourceReadNamesAnUnnamedActionByItsKey reads a resource whose action the
@@ -113,5 +115,67 @@ func TestResourceUpdateFailsWhenTheAnswerHasNoActions(t *testing.T) {
 
 	if err == nil || !strings.Contains(err.Error(), `update of resource "document" with no actions`) {
 		t.Errorf("ResourceUpdate = %v, want an error that the answer has no actions", err)
+	}
+}
+
+// TestResourceReadUnreadableAttributeType answers the client's Read with a resource
+// and checks that only a resource with an attribute of a type the SDK cannot
+// decode, object or object_array, gets the error that names the attribute and the
+// known issue; any other failure to decode the answer keeps the SDK's error.
+func TestResourceReadUnreadableAttributeType(t *testing.T) {
+	const knownIssue = `its attribute "profile" has type %q in Permit, which this version ` +
+		`of the provider cannot read yet (known issue K1 in the provider's version 1 ` +
+		`upgrade guide). Manage this resource outside Terraform: remove it from the ` +
+		`configuration, and from the state with terraform state rm if the state holds it`
+	cases := map[string]struct {
+		attributeType string
+		createdAt     string
+		want          string
+	}{
+		"object": {
+			attributeType: "object", createdAt: "2026-01-01T00:00:00Z",
+			want: fmt.Sprintf(knownIssue, "object"),
+		},
+		"object_array": {
+			attributeType: "object_array", createdAt: "2026-01-01T00:00:00Z",
+			want: fmt.Sprintf(knownIssue, "object_array"),
+		},
+		"another decoding failure": {
+			attributeType: "string", createdAt: "yesterday",
+			want: `ErrorCode: UnexpectedError, ErrorType: general_error, Message: ` +
+				`parsing time "yesterday" as "2006-01-02T15:04:05Z07:00": ` +
+				`cannot parse "yesterday" as "2006"`,
+		},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(
+				func(w http.ResponseWriter, _ *http.Request) {
+					w.Header().Set("Content-Type", "application/json")
+					_, _ = fmt.Fprintf(w, `{"key": "document", "id": "1", "name": "Document", `+
+						`"organization_id": "3", "project_id": "4", "environment_id": "5", `+
+						`"created_at": %q, "updated_at": "2026-01-01T00:00:00Z", `+
+						`"actions": {"read": {"id": "6", "name": "Read"}}, `+
+						`"attributes": {"profile": {"id": "7", "type": %q}}}`,
+						c.createdAt, c.attributeType)
+				}))
+			defer server.Close()
+			client := ResourceClient{client: permit.NewPermit(
+				config.NewConfigBuilder(mockpermit.APIKey).
+					WithApiUrl(server.URL).
+					WithContext(config.NewPermitContext(config.EnvironmentAPIKeyLevel,
+						mockpermit.ProjectID, mockpermit.EnvironmentID)).
+					Build())}
+
+			_, err := client.ResourceRead(t.Context(),
+				ResourceModel{Key: types.StringValue("document")})
+
+			if err == nil || err.Error() != c.want {
+				t.Errorf("ResourceRead error = %v, want %q", err, c.want)
+			}
+			if common.IsNotFoundErr(err) {
+				t.Errorf("IsNotFoundErr(%v) = true, want false", err)
+			}
+		})
 	}
 }

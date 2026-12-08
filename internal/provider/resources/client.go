@@ -2,14 +2,24 @@ package resources
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"maps"
+	"slices"
 
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-log/tflog"
+	permitErrors "github.com/permitio/permit-golang/pkg/errors"
 	"github.com/permitio/permit-golang/pkg/models"
 	"github.com/permitio/permit-golang/pkg/permit"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
 )
+
+// unreadableTypes are the attribute types Permit has that the SDK cannot decode, so
+// the provider cannot read a resource with an attribute of one of them: known issue
+// K1 in the provider's version 1 upgrade guide.
+var unreadableTypes = []string{"object", "object_array"}
 
 type ResourceClient struct {
 	client *permit.Client
@@ -18,7 +28,7 @@ type ResourceClient struct {
 func (d *ResourceClient) ResourceRead(ctx context.Context, data ResourceModel) (ResourceModel, error) {
 	resource, err := d.client.Api.Resources.Get(ctx, data.Key.ValueString())
 	if err != nil {
-		return ResourceModel{}, err
+		return ResourceModel{}, explainUnreadableAttribute(err)
 	}
 
 	var (
@@ -46,6 +56,36 @@ func (d *ResourceClient) ResourceRead(ctx context.Context, data ResourceModel) (
 		Attributes:     attributes,
 	}
 	return state, nil
+}
+
+// explainUnreadableAttribute returns err, the error of reading a resource, or, when
+// the answer has an attribute whose type is in unreadableTypes, which the SDK
+// failed to decode, an error that names the attribute, the known issue and what to
+// do. It decides from the types in the answer's body, not from the SDK's message.
+func explainUnreadableAttribute(err error) error {
+	var permitErr permitErrors.PermitError
+	if !errors.As(err, &permitErr) {
+		return err
+	}
+	var resource struct {
+		Attributes map[string]struct {
+			Type string `json:"type"`
+		} `json:"attributes"`
+	}
+	if json.Unmarshal([]byte(permitErr.ResponseBody), &resource) != nil {
+		return err
+	}
+	for _, key := range slices.Sorted(maps.Keys(resource.Attributes)) {
+		attributeType := resource.Attributes[key].Type
+		if slices.Contains(unreadableTypes, attributeType) {
+			return fmt.Errorf("its attribute %q has type %q in Permit, which this version of "+
+				"the provider cannot read yet (known issue K1 in the provider's version 1 "+
+				"upgrade guide). Manage this resource outside Terraform: remove it from the "+
+				"configuration, and from the state with terraform state rm if the state "+
+				"holds it", key, attributeType)
+		}
+	}
+	return err
 }
 
 func (r *ResourceClient) ResourceCreate(ctx context.Context, resourcePlan *ResourceModel) error {
