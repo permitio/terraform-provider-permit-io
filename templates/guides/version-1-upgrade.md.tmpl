@@ -634,7 +634,9 @@ resource "permitio_resource_instance" "handbook" {
 | `permitio_resource_instance_role_assignment` | `user:role:resource:resource_instance:tenant` | no |
 | `permitio_group_resource_instance_role_assignment` | `group:role:resource:resource_instance:tenant` | no |
 
-Where the whole ID is a key, a key that contains `:` works. In `object_resource:key`, `object_resource` is the resource's key. Every part of a role derivation ID is a key, as in its configuration ([S15](#s15-arguments-that-name-a-resource-role-or-relation-reject-ids)). A proxy config import reads the secret back from Permit.
+Where the whole ID is a key, a key that contains `:` works. In `object_resource:key`, `object_resource` is the resource's key. Every part of a role derivation ID is a key, as in its configuration ([S15](#s15-arguments-that-name-a-resource-role-or-relation-reject-ids)).
+
+A proxy config import reads the secret back from Permit only with an API key that may update the proxy config. With any other key, the API returns the secret masked: the import leaves `auth_secret` out of the state and warns, and the next apply sends the secret in the configuration to Permit. A refresh with such a key keeps the secret the state has, so Terraform doesn't detect a secret changed outside Terraform.
 
 **Who is affected.** Anyone who wants to bring objects created outside Terraform, or left in Permit by a failed apply, under Terraform.
 

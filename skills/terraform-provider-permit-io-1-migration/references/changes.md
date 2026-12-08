@@ -302,7 +302,9 @@ command.
 
 - Detect: nothing to change.
 - Edit: none. Importing is optional and writes the state: only with the user's
-  approval, after a plan with the `import` block.
+  approval, after a plan with the `import` block. A proxy config import with an API key
+  that may not update the proxy config leaves `auth_secret` out of the state and warns;
+  the next apply sends the secret in the configuration.
 - Safety: SAFE.
 - Scanner: not reported.
 
