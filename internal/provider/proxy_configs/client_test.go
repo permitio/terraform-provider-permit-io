@@ -49,8 +49,28 @@ func TestUpdateNeedsAConfiguredEnvironment(t *testing.T) {
 		want error
 	}{
 		"not configured": {api: nil, want: errNotConfigured},
+		"no HTTP client": {
+			api: &config.API{
+				URL: "http://127.0.0.1:1", ProjectID: "project", EnvironmentID: "env",
+			},
+			want: errNotConfigured,
+		},
 		"no environment": {
 			api:  &config.API{HTTPClient: httpclient.New("test"), URL: "http://127.0.0.1:1"},
+			want: errNoEnvironment,
+		},
+		"no project ID": {
+			api: &config.API{
+				HTTPClient: httpclient.New("test"), URL: "http://127.0.0.1:1",
+				EnvironmentID: "env",
+			},
+			want: errNoEnvironment,
+		},
+		"no environment ID": {
+			api: &config.API{
+				HTTPClient: httpclient.New("test"), URL: "http://127.0.0.1:1",
+				ProjectID: "project",
+			},
 			want: errNoEnvironment,
 		},
 	}
