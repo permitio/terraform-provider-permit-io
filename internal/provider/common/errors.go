@@ -46,6 +46,11 @@ func (e *APIStatusError) Error() string {
 	return fmt.Sprintf("API request failed with status %d: %s", e.statusCode, e.body)
 }
 
+// StatusCode returns the HTTP status code of the response.
+func (e *APIStatusError) StatusCode() int {
+	return e.statusCode
+}
+
 // IsNotFoundErr reports whether err says the Permit API has no such object. It
 // decides from the error's type and status code, never from its message, so an
 // error that only mentions "not found", such as a missing API token, does not count.

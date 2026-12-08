@@ -2,7 +2,6 @@ package provider
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -178,7 +177,9 @@ func (p *PermitProvider) Configure(ctx context.Context, req provider.ConfigureRe
 	permitContext, err := resolveAPIKeyScope(ctx, clientConfig)
 	if err != nil {
 		resp.Diagnostics.AddError("Unable to read the Permit.io API key scope",
-			common.RedactCredentials(err.Error(), settings.apiKey)+"\n\n"+scopeErrorHint(err))
+			common.RedactCredentials(
+				common.APIErrorDetail("read", "the Permit.io API key scope", "", err),
+				settings.apiKey)+"\n\n"+scopeErrorHint(err))
 		return
 	}
 	if level := keyLevelWithoutEnvironment(permitContext); level != "" {
@@ -389,8 +390,9 @@ const apiKeyScopePath = "/v2/api-key/scope"
 // the requests the provider sends itself need the project and environment IDs.
 // Asking here fails Configure, before any object is read, with the API's status,
 // its message and a hint. Left to ask on its first call, the SDK reports a failure
-// without the API's message. The credentials in the API's answer are redacted
-// before its message is taken out of it, as APIErrorDetail does.
+// without the API's message. An error answer is returned as a common.APIStatusError,
+// which holds its body with the credentials redacted, so that APIErrorDetail
+// describes it as it describes the errors of the provider's other requests.
 func resolveAPIKeyScope(
 	ctx context.Context, cfg *permitConfig.PermitConfig,
 ) (*permitConfig.PermitContext, error) {
@@ -400,12 +402,7 @@ func resolveAPIKeyScope(
 		var apiErr *openapi.GenericOpenAPIError
 		if httpResp != nil && httpResp.StatusCode >= http.StatusMultipleChoices &&
 			errors.As(err, &apiErr) {
-			err = &apiStatusError{
-				code:   httpResp.StatusCode,
-				status: httpResp.Status,
-				message: apiErrorMessage(
-					common.RedactCredentials(string(apiErr.Body()), cfg.GetToken())),
-			}
+			err = common.NewAPIStatusError(httpResp.StatusCode, apiErr.Body(), cfg.GetToken())
 		}
 		return nil, fmt.Errorf("GET %s: %w", apiKeyScopePath, err)
 	}
@@ -428,35 +425,22 @@ func keyLevelWithoutEnvironment(scope *permitConfig.PermitContext) string {
 	}
 }
 
-// apiStatusError is an error answer of the Permit API.
-type apiStatusError struct {
-	code    int
-	status  string
-	message string
-}
-
-func (e *apiStatusError) Error() string {
-	return fmt.Sprintf("the Permit.io API answered %s: %s", e.status, e.message)
-}
-
 // scopeErrorHint says what to check when reading the API key scope failed with err.
 func scopeErrorHint(err error) string {
-	var statusErr *apiStatusError
+	var statusErr *common.APIStatusError
 	if errors.As(err, &statusErr) {
-		switch {
-		case statusErr.code == http.StatusUnauthorized || statusErr.code == http.StatusForbidden:
+		switch code := statusErr.StatusCode(); {
+		case code == http.StatusUnauthorized || code == http.StatusForbidden:
 			return "The Permit.io API rejected the API key. Check the api_key argument or " +
 				"the PERMITIO_API_KEY environment variable."
 		// The statuses the provider's HTTP client retries while the timeout leaves
 		// time.
-		case statusErr.code == http.StatusTooManyRequests ||
-			statusErr.code == http.StatusBadGateway ||
-			statusErr.code == http.StatusServiceUnavailable ||
-			statusErr.code == http.StatusGatewayTimeout:
+		case code == http.StatusTooManyRequests || code == http.StatusBadGateway ||
+			code == http.StatusServiceUnavailable || code == http.StatusGatewayTimeout:
 			return "The Permit.io API is busy or unavailable. Try again later, or raise " +
 				"the timeout argument or the PERMITIO_TIMEOUT environment variable so " +
 				"that the provider retries for longer."
-		case statusErr.code >= http.StatusInternalServerError:
+		case code >= http.StatusInternalServerError:
 			return "The Permit.io API failed to handle the request. Try again later, and " +
 				"contact Permit.io support if it keeps failing."
 		}
@@ -469,29 +453,6 @@ func scopeErrorHint(err error) string {
 	}
 	return "Check the api_url argument or the PERMITIO_API_URL environment variable, " +
 		"and the api_key argument or the PERMITIO_API_KEY environment variable."
-}
-
-// maxErrorBodyBytes caps how much of an error body without a message, such as the
-// HTML page of a proxy, goes into an error.
-const maxErrorBodyBytes = 512
-
-// apiErrorMessage returns the message of a Permit API error body, or else the start
-// of the body.
-func apiErrorMessage(body string) string {
-	var apiError struct {
-		Message string `json:"message"`
-	}
-	if err := json.Unmarshal([]byte(body), &apiError); err == nil && apiError.Message != "" {
-		return apiError.Message
-	}
-	trimmed := strings.TrimSpace(body)
-	if trimmed == "" {
-		return "(empty response body)"
-	}
-	if len(trimmed) > maxErrorBodyBytes {
-		return strings.ToValidUTF8(trimmed[:maxErrorBodyBytes], "") + "... (truncated)"
-	}
-	return trimmed
 }
 
 func (p *PermitProvider) Resources(_ context.Context) []func() resource.Resource {

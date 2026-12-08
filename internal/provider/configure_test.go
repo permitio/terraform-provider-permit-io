@@ -270,8 +270,18 @@ func TestConfigureFailsWithScopeError(t *testing.T) {
 			reply: func(w http.ResponseWriter) {
 				w.WriteHeader(http.StatusUnauthorized)
 			},
-			want: []string{apiKeyScopePath, "401 Unauthorized", "(empty response body)",
-				"rejected the API key"},
+			want: []string{apiKeyScopePath + ": 401 Unauthorized\n\n", "rejected the API key"},
+		},
+		{
+			name: "validation error",
+			reply: func(w http.ResponseWriter) {
+				w.WriteHeader(http.StatusUnprocessableEntity)
+				_, _ = io.WriteString(w, `{"detail":[{"loc":["header","authorization"],`+
+					`"msg":"Field required","type":"missing"}]}`)
+			},
+			want: []string{apiKeyScopePath,
+				"422 Unprocessable Entity: header.authorization: Field required"},
+			notWant: []string{`"loc"`},
 		},
 		{
 			name: "rate-limited API",
