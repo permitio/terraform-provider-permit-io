@@ -186,17 +186,26 @@ func (c *conditionSetResource) baseAttributes() map[string]schema.Attribute {
 			Required:            true,
 		},
 		"description": schema.StringAttribute{
-			MarkdownDescription: "an optional longer description of the set. Removing it clears the description in Permit.",
-			Optional:            true,
+			MarkdownDescription: "an optional longer description of the set. Removing it " +
+				"clears the description in Permit.",
+			Optional: true,
 		},
 		"conditions": schema.StringAttribute{
-			MarkdownDescription: "a boolean expression that consists of multiple conditions, with and/or logic. A JSON object, such as `jsonencode({ allOf = [...] })`. Differences in whitespace and key order from the object Permit returns do not show as changes.",
-			Required:            true,
-			CustomType:          jsontypes.NormalizedType{},
+			MarkdownDescription: "a boolean expression that consists of multiple conditions, " +
+				"with and/or logic. A JSON object, such as `jsonencode({ allOf = [...] })`. " +
+				"Differences in whitespace and key order from the object Permit returns do " +
+				"not show as changes.",
+			Required:   true,
+			CustomType: jsontypes.NormalizedType{},
 		},
 		"parent_id": schema.StringAttribute{
-			MarkdownDescription: "The parent condition set id. Allows creating a nested condition set hierarchy. A plan that removes it from a set that has a parent fails: the provider cannot detach a set from its parent in place. To remove it from such a set, run `terraform taint` on the set and apply: Terraform replaces the set, which deletes its condition set rules. `terraform apply -replace` fails with the same error.",
-			Optional:            true,
+			MarkdownDescription: "The parent condition set id. Allows creating a nested " +
+				"condition set hierarchy. A plan that removes it from a set that has a parent " +
+				"fails: the provider cannot detach a set from its parent in place. To remove " +
+				"it from such a set, run `terraform taint` on the set and apply: Terraform " +
+				"replaces the set, which deletes its condition set rules. `terraform apply " +
+				"-replace` fails with the same error.",
+			Optional: true,
 			PlanModifiers: []planmodifier.String{
 				refuseParentRemoval{},
 			},
