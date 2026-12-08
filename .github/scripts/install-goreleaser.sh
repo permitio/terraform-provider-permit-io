@@ -7,9 +7,17 @@
 # usage: install-goreleaser.sh DIR
 #
 # Run it from the repository root, which holds .tool-versions.
-# Exit codes: 0 installed, 1 the archive does not match GORELEASER_SHA256, and 2 the
-# install could not run.
+# Exit codes: 0 installed, 1 the archive does not match GORELEASER_SHA256, and 2 any
+# other failure, such as a download, directory, unpacking or run that failed.
 set -euo pipefail
+
+failed() {
+  local status=$?
+  echo "::error title=Install GoReleaser::'${BASH_COMMAND}' failed with exit code" \
+    "${status}, so GoReleaser is not installed."
+  exit 2
+}
+trap failed ERR
 
 # The SHA-256 of goreleaser_Linux_x86_64.tar.gz in the release that .tool-versions
 # names. Change both together, by hand: Dependabot updates neither. Take the line from
@@ -41,9 +49,10 @@ mkdir -p "$dir"
 archive="$dir/$ASSET"
 curl -fsSL --retry 3 --retry-connrefused -o "$archive" \
   "https://github.com/goreleaser/goreleaser/releases/download/v${version}/${ASSET}"
-if ! echo "${GORELEASER_SHA256}  ${archive}" | sha256sum --check --strict; then
-  echo "::error title=Install GoReleaser::The ${ASSET} of GoReleaser ${version} does not" \
-    "match GORELEASER_SHA256 in $0. Change the two together."
+actual=$(sha256sum "$archive" | cut -d ' ' -f 1)
+if [[ $actual != "$GORELEASER_SHA256" ]]; then
+  echo "::error title=Install GoReleaser::The ${ASSET} of GoReleaser ${version} has" \
+    "SHA-256 ${actual}, not GORELEASER_SHA256 in $0. Change the two together."
   exit 1
 fi
 tar -xzf "$archive" -C "$dir" goreleaser
