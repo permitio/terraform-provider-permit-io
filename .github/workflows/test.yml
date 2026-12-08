@@ -234,6 +234,15 @@ jobs:
           echo "${PREK_SHA256}  ${archive}" | sha256sum --check --strict
           tar -xzf "$archive" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/$asset" >>"$GITHUB_PATH"
+      # actionlint runs shellcheck on the run: blocks only when shellcheck is on PATH, and skips
+      # it without a word otherwise.
+      - name: Check shellcheck
+        run: |
+          if ! command -v shellcheck; then
+            echo "::error title=shellcheck::shellcheck is not on PATH, so actionlint would skip it."
+            exit 1
+          fi
+          shellcheck --version
       # Exits 1 when a hook fails, and 2 when fewer than EXPECTED_HOOKS hooks pass (a hook
       # skipped, through SKIP or for want of files, or removed from the config). Change
       # EXPECTED_HOOKS when you add or remove a hook.
