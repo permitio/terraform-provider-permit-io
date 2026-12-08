@@ -33,8 +33,7 @@ GOTOOLCHAIN=auto go build -o /tmp/mutationgate ./internal/acctest/mutationgate &
 - `TestProviderSchemaGolden` compares the provider schema, with each attribute's plan modifiers, validators and default, to `internal/provider/testdata/provider-schema.json`. After an intended schema change, run `go test ./internal/provider/ -run TestProviderSchemaGolden -update` and review the diff. On a pull request, CI's Build job runs `schemadiff` on the base branch's file and this one and lists each change as BREAKING or non-breaking in the job summary; it fails only when it cannot compare.
 
 ## Testing with real API
-- Use `PERMITIO_API_KEY` env var (not `PERMIT_API_KEY`)
-- Provider env var is `PERMITIO_API_KEY`
+- The provider and the acceptance tests read the key from `PERMITIO_API_KEY` (not `PERMIT_API_KEY`); the tests fail at once without it.
 - Tests create real resources in the Permit.io environment - clean up after
 - To test locally with terraform CLI, build the binary and use a `terraformrc` with `dev_overrides`
 
@@ -45,8 +44,8 @@ GOTOOLCHAIN=auto go build -o /tmp/mutationgate ./internal/acctest/mutationgate &
 - **Resource-scoped roles**: List permissions as action keys or action-group keys of the role's `resource` (e.g. `"read"`, `"editors"`), not in the `"resource:action"` format. The `resource` field must reference an existing resource key.
 
 ## Code structure
-- `internal/provider/` - All resource implementations
-- Each resource type has: `resource.go` (schema + CRUD), `client.go` (API calls), `model.go` (data models)
-- `internal/provider/common/` - Shared utilities
+- `internal/provider/` - `provider.go` (provider schema, Configure, and the lists of resources and data sources) and one package per Permit object type
+- Each object package has `client.go` (API calls) and its resource (`resource.go`: schema and CRUD) and/or data source (`data_source.go`); most keep their models in `model.go`. `resources/` names its files `resource_resource.go` and `resource_data_source.go`, and `roles/` its data source `role_data_source.go`.
+- `internal/provider/common/` - Shared utilities; `config/` and `httpclient/` - the Permit API connection and the HTTP client (retries, User-Agent) that `provider.go` builds
 - `internal/acctest/` - Test and CI tools: `mockpermit` (the fake Permit API), `checkgotest` (the CI test result checker), `providerschema` (schema snapshots and the diff that labels breaking changes), `schemadiff` (CI's schema change report), `datasourcetest` (checks a data source's schema against its model), and `apicoverage`, `vulnscan` and `mutationgate` (the commands above)
 - SDK: `github.com/permitio/permit-golang` v1.3.0
