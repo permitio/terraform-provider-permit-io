@@ -274,6 +274,96 @@ func TestProviderSettingsErrors(t *testing.T) {
 	}
 }
 
+// TestProviderSettingsWarnAboutPlainHTTP checks that an http API URL of a host other
+// than this machine gives a warning, since the provider would send the API key to
+// it unencrypted, and that an https URL or an http URL of a loopback host gives
+// none.
+func TestProviderSettingsWarnAboutPlainHTTP(t *testing.T) {
+	tests := []struct {
+		name    string
+		setting string
+		url     string
+		warn    bool
+	}{
+		{name: "remote host", setting: "api_url", url: "http://api.permit.io", warn: true},
+		{
+			name: "remote IP address", setting: "PERMITIO_API_URL", url: "http://10.0.0.5:7000/",
+			warn: true,
+		},
+		{
+			name: "upper-case HTTP to a remote host", setting: "PERMITIO_API_URL",
+			url: "HTTP://pdp.example.com", warn: true,
+		},
+		{name: "https", setting: "api_url", url: "https://api.permit.io"},
+		{name: "https in the environment", setting: "PERMITIO_API_URL", url: "https://h:8443"},
+		{name: "localhost", setting: "api_url", url: "http://localhost:7000"},
+		{name: "upper-case localhost", setting: "PERMITIO_API_URL", url: "HTTP://LocalHost/"},
+		{name: "127.0.0.1", setting: "PERMITIO_API_URL", url: "http://127.0.0.1:7000"},
+		{name: "another IPv4 loopback address", setting: "api_url", url: "http://127.8.9.10"},
+		{name: "IPv6 loopback address", setting: "api_url", url: "http://[::1]:7000"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			block := PermitProviderModel{
+				ApiKey: types.StringValue("block-key"), ApiUrl: types.StringNull(),
+				Timeout: types.Int64Null(),
+			}
+			env := map[string]string{}
+			if tt.setting == "api_url" {
+				block.ApiUrl = types.StringValue(tt.url)
+			} else {
+				env["PERMITIO_API_URL"] = tt.url
+			}
+			setProviderEnv(t, env)
+
+			_, diags := resolveSettings(block)
+
+			if diags.HasError() {
+				t.Fatalf("resolveSettings() diagnostics = %v, want no error", diags)
+			}
+			warnings := diags.Warnings()
+			if !tt.warn {
+				if len(warnings) != 0 {
+					t.Errorf("resolveSettings() warnings = %v, want none", warnings)
+				}
+				return
+			}
+			if len(warnings) != 1 {
+				t.Fatalf("resolveSettings() warnings = %v, want exactly one", warnings)
+			}
+			message := warnings[0].Summary() + ": " + warnings[0].Detail()
+			for _, want := range []string{tt.setting + " is " + fmt.Sprintf("%q", tt.url),
+				"unencrypted", "https"} {
+				if !strings.Contains(message, want) {
+					t.Errorf("warning = %q, want it to contain %q", message, want)
+				}
+			}
+		})
+	}
+}
+
+// TestPlainHTTPWarningRedactsAPIKeys checks that the warning about an http API URL
+// does not show an API key put in the URL's host.
+func TestPlainHTTPWarningRedactsAPIKeys(t *testing.T) {
+	const permitKey = "permit_key_FAKEhost0123456789"
+	setProviderEnv(t, map[string]string{"PERMITIO_API_URL": "http://" + permitKey + ".example.com"})
+
+	_, diags := resolveSettings(PermitProviderModel{
+		ApiKey: types.StringValue("block-key"), ApiUrl: types.StringNull(),
+		Timeout: types.Int64Null(),
+	})
+
+	warnings := diags.Warnings()
+	if len(warnings) != 1 {
+		t.Fatalf("resolveSettings() warnings = %v, want exactly one", warnings)
+	}
+	detail := warnings[0].Detail()
+	if !strings.Contains(detail, `"http://[REDACTED].example.com"`) ||
+		strings.Contains(detail, permitKey) {
+		t.Errorf("warning detail = %q, want the URL with the API key redacted", detail)
+	}
+}
+
 // TestAPIURLErrorsRedactAPIKeys puts an API key in PERMITIO_API_URL and in the
 // provider block's api_url, as a user who swaps the API key and URL settings
 // would, and checks that the error about the URL does not show it.

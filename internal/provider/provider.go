@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -85,7 +86,9 @@ func (p *PermitProvider) Schema(ctx context.Context, req provider.SchemaRequest,
 				Optional: true,
 				MarkdownDescription: "The base URL of the Permit.io API: an `http` or `https` " +
 					"URL with a host, an optional port and nothing after them but an optional " +
-					"trailing `/`. Defaults to `" + DefaultApiUrl + "`. Can also be set with " +
+					"trailing `/`. With an `http` URL of a host other than `localhost` or a " +
+					"loopback address, the provider warns that it sends the API key " +
+					"unencrypted. Defaults to `" + DefaultApiUrl + "`. Can also be set with " +
 					"the `" + apiURLEnvVar + "` environment variable; a value set here takes " +
 					"precedence.",
 				Validators: []validator.String{apiURLValidator{}},
@@ -239,6 +242,18 @@ func resolveSettings(config PermitProviderModel) (providerSettings, diag.Diagnos
 	}
 	apiURL, problem := parseAPIURL(rawURL)
 	switch {
+	case problem == "" && isPlainHTTPToRemoteHost(apiURL):
+		settings.apiURL = apiURL
+		summary := "Unencrypted Permit.io API URL"
+		detail := fmt.Sprintf("%s is %q, an http URL of a host other than this machine, so "+
+			"the provider sends the API key to it unencrypted, where anyone on the network "+
+			"path can read it. Use an https URL unless that network is trusted.",
+			urlSetting, common.RedactCredentials(rawURL, settings.apiKey))
+		if urlSetting == apiURLEnvVar {
+			diags.AddWarning(summary, detail)
+		} else {
+			diags.AddAttributeWarning(path.Root("api_url"), summary, detail)
+		}
 	case problem == "":
 		settings.apiURL = apiURL
 	case urlSetting == apiURLEnvVar:
@@ -296,6 +311,22 @@ func parseAPIURL(value string) (apiURL, problem string) {
 	}
 	// url.Parse read the scheme from the start of value and lowered its case.
 	return parsed.Scheme + strings.TrimSuffix(value[len(parsed.Scheme):], "/"), ""
+}
+
+// isPlainHTTPToRemoteHost reports whether apiURL, which parseAPIURL returned, is an
+// http URL of a host other than localhost or a loopback address. A self-hosted API
+// can need such a URL, but the API key goes to it unencrypted.
+func isPlainHTTPToRemoteHost(apiURL string) bool {
+	parsed, err := url.Parse(apiURL)
+	if err != nil || parsed.Scheme != "http" {
+		return false
+	}
+	host := parsed.Hostname()
+	if strings.EqualFold(host, "localhost") {
+		return false
+	}
+	ip := net.ParseIP(host)
+	return ip == nil || !ip.IsLoopback()
 }
 
 // apiURLErrorDetail returns the detail of the error about value, the API URL that

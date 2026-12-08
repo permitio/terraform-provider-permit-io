@@ -374,7 +374,8 @@ func TestConfigureRejectsKeysWithoutEnvironment(t *testing.T) {
 // URL with a trailing "/" or a scheme in any letter case, from the provider block
 // or from PERMITIO_API_URL: the SDK reads the API key scope from the server, and
 // the provider's own requests get the URL with a lower-case scheme and no
-// trailing "/".
+// trailing "/". The server is on a loopback address, so an http URL gives no
+// warning either.
 func TestConfigureNormalizesAPIURL(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -424,8 +425,9 @@ func TestConfigureNormalizesAPIURL(t *testing.T) {
 
 				resp := configureBlock(t, block)
 
-				if resp.Diagnostics.HasError() {
-					t.Fatalf("Configure() diagnostics = %v, want none", resp.Diagnostics)
+				if len(resp.Diagnostics) != 0 {
+					t.Fatalf("Configure() diagnostics = %v, want none: the server is on a "+
+						"loopback address", resp.Diagnostics)
 				}
 				if got := count.Load(); got != 1 {
 					t.Errorf("scope requests = %d, want 1", got)
