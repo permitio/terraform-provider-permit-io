@@ -8,9 +8,13 @@ updates:
       interval: "weekly"
     cooldown:
       default-days: 7
-    # Held until HashiCorp confirms its December 2026 CI incident (HCSEC-2026-64) is
-    # remediated: its release signing keys may have leaked, so a new release can carry
-    # a valid signature and still be malicious.
+    # Held until HashiCorp confirms remediation of its December 2026 CI incident,
+    # HCSEC-2026-64 (https://discuss.hashicorp.com/t/78844); then remove the ignore. Go
+    # modules aren't signed, and go.sum and sum.golang.org pin the content of versions already
+    # published, not who tags the next one: a new tag pushed with leaked CI credentials would
+    # be accepted. The ignore holds security-fix pull requests too, so a Dependabot or
+    # govulncheck alert on a hashicorp module needs a manual bump to a release HashiCorp has
+    # announced.
     ignore:
       - dependency-name: "github.com/hashicorp/*"
     groups:
@@ -33,8 +37,11 @@ updates:
           - "minor"
           - "patch"
     ignore:
-      # Held until HashiCorp confirms remediation of its December 2026 CI incident
-      # (HCSEC-2026-64): setup-terraform stays at v4.0.1, released before it.
+      # Held until HashiCorp confirms remediation of HCSEC-2026-64 (see gomod above); then
+      # remove it. The SHA pin keeps setup-terraform at v4.0.1, released before the incident;
+      # Dependabot would move the pin to the next release, which leaked CI credentials could
+      # have tagged. Security-fix pull requests are held too, so a Dependabot or zizmor alert
+      # on a hashicorp action needs a manual bump to a release HashiCorp has announced.
       - dependency-name: "hashicorp/*"
   # The hook revs in .pre-commit-config.yaml, pinned by commit SHA with the release in a
   # `# frozen:` comment; Dependabot updates both.
