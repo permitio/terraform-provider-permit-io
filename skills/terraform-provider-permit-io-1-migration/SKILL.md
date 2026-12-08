@@ -64,7 +64,10 @@ Work in the root module directory, the one where the user runs `terraform plan`.
 
 2. **Operating system.** On a Mac, run `sw_vers -productVersion`. Below 12, STOP
    ([C3](references/changes.md#c3-macos-12-or-later-and-the-published-platforms)): 1.0
-   needs macOS 12. Offer running Terraform elsewhere, or staying on `0.0.25`.
+   needs macOS 12. Offer upgrading macOS or running Terraform elsewhere. Staying on
+   `0.0.25`, the newest release that runs on macOS 11, is a stopgap only: tell the user
+   that it has known vulnerabilities and gets no security fixes
+   ([Staying on 0.0.x](#staying-on-00x)).
 
 3. **Provider version.** In `.terraform.lock.hcl`, the `version` in
    `provider "registry.terraform.io/permitio/permit-io"` (or `registry.opentofu.org/...`)
@@ -235,15 +238,18 @@ terraform {
   required_providers {
     permitio = {
       source  = "permitio/permit-io"
-      version = "~> 0.0.26"
+      version = "~> 0.0.27"
     }
   }
 }
 ```
 
-`~> 0.0.26` selects 0.0.26 or a later 0.0.x release, never 1.0. On macOS 11, use
-`version = "0.0.25"`. Run `terraform init -upgrade`, then a plan, which should show no
-changes. The guide lists what 0.0.26 fixes and what only 1.0 has.
+`~> 0.0.27` selects 0.0.27, the newest 0.0.x release, or a later 0.0.x release, never
+1.0. Tell the user that 0.0.x gets no security fixes: stay on it only until the upgrade
+can happen. On macOS 11, the newest release that runs is `version = "0.0.25"`, which has
+known vulnerabilities: pin it only until Terraform runs on macOS 12 or later, or on
+another machine. Run `terraform init -upgrade`, then a plan, which should show no
+changes. The guide lists what 0.0.26 and 0.0.27 fix and what only 1.0 has.
 
 ## What the scanner can miss
 
