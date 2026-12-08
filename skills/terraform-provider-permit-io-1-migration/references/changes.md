@@ -75,8 +75,9 @@ command.
 
 - Detect: nothing in the configuration. Ask where Terraform runs; on a Mac,
   `sw_vers -productVersion`. A platform outside the guide's list has no build.
-- Edit: none. On macOS 11 or earlier, upgrade macOS or run Terraform elsewhere, or stay
-  on `0.0.25` ([L1](#l1-staying-on-00x)).
+- Edit: none. On macOS 11 or earlier, upgrade macOS or run Terraform elsewhere. Staying
+  on `0.0.25`, the newest release that runs there, is a stopgap only: tell the user it
+  has known vulnerabilities and gets no security fixes ([L1](#l1-staying-on-00x)).
 - Safety: NEEDS-REVIEW. Stop on macOS 11 or earlier.
 - Scanner: not reported.
 
@@ -659,7 +660,9 @@ command.
 - Detect: nothing to find. This is the alternative to upgrading, when Terraform,
   OpenTofu, a CI pin or macOS is below the floors (C1 to C3) and can't move yet, or the
   user decides not to upgrade now.
-- Edit: `version = "~> 0.0.26"`, which selects 0.0.26 or a later 0.0.x release and never
-  1.0; on macOS 11, `version = "0.0.25"`. Then `terraform init -upgrade`.
+- Edit: `version = "~> 0.0.27"`, which selects 0.0.27, the newest 0.0.x release, or a
+  later 0.0.x release and never 1.0; on macOS 11, `version = "0.0.25"`, the newest
+  release that runs there. Then `terraform init -upgrade`. Tell the user that 0.0.x gets
+  no security fixes, and that 0.0.25 has known vulnerabilities.
 - Safety: NEEDS-REVIEW. It is the user's decision.
 - Scanner: not reported.

@@ -155,13 +155,13 @@ terraform {
 
 ### C3. macOS 12 or later, and the published platforms
 
-**What changed.** The provider is built with Go 1.26, and Go 1.26 programs need macOS 12 (Monterey) or later. 0.0.25 was built with Go 1.24 and also ran on macOS 11. Also in 0.0.26.
+**What changed.** The provider is built with Go 1.26, and Go 1.26 programs need macOS 12 (Monterey) or later. 0.0.25 was built with Go 1.24 and also ran on macOS 11. Also in 0.0.26 and 0.0.27.
 
 The published platforms are the same as in 0.0.x: `darwin_amd64`, `darwin_arm64`, `freebsd_386`, `freebsd_amd64`, `freebsd_arm`, `freebsd_arm64`, `linux_386`, `linux_amd64`, `linux_arm`, `linux_arm64`, `windows_386`, `windows_amd64` and `windows_arm64`. The offline tests run on `linux_amd64`, `darwin_arm64` and `windows_amd64`; the other platforms are cross-compiled and not tested.
 
 **Who is affected.** Anyone who runs Terraform on macOS 11 or earlier.
 
-**What to do.** Upgrade macOS, or run Terraform on another machine, such as a Linux CI runner. To stay on macOS 11, pin version `0.0.25` ([L1](#l1-staying-on-00x)).
+**What to do.** Upgrade macOS, or run Terraform on another machine, such as a Linux CI runner. The newest release that runs on macOS 11 is 0.0.25, which has known vulnerabilities and gets no security fixes ([L1](#l1-staying-on-00x)). Pin it only until you can move Terraform to macOS 12 or later, or to another machine.
 
 **Plan impact:** None.
 
@@ -1043,13 +1043,17 @@ terraform {
   required_providers {
     permitio = {
       source  = "permitio/permit-io"
-      version = "~> 0.0.26"
+      version = "~> 0.0.27"
     }
   }
 }
 ```
 
-`~> 0.0.26` selects 0.0.26 or a later 0.0.x release, never 1.0. 0.0.26 adds these to 0.0.25: fixed dependency vulnerabilities and the Go 1.26 build, which needs macOS 12 ([C3](#c3-macos-12-or-later-and-the-published-platforms)); the corrected role derivation docs and example ([B14](#b14-role-derivation-role-and-to_role)), and a role derivation deleted outside Terraform is created again; and group role assignments past the first page ([B7](#b7-role-assignment-reads-find-every-assignment)). On macOS 11, pin `version = "0.0.25"`.
+`~> 0.0.27` selects 0.0.27, the newest 0.0.x release, or a later 0.0.x release, never 1.0. 0.0.x gets no security fixes: they go into the latest release only, as the [security policy](https://github.com/permitio/terraform-provider-permit-io/security/policy) says. A vulnerability found later in 0.0.x, or in what it is built with, stays unfixed there. Stay on 0.0.x only until you can upgrade.
+
+0.0.26 adds these to 0.0.25: fixed dependency vulnerabilities and the Go 1.26 build, which needs macOS 12 ([C3](#c3-macos-12-or-later-and-the-published-platforms)); the corrected role derivation docs and example ([B14](#b14-role-derivation-role-and-to_role)), and a role derivation deleted outside Terraform is created again; and group role assignments past the first page ([B7](#b7-role-assignment-reads-find-every-assignment)). 0.0.27 changes no provider code: it is built with Go 1.26.10, whose TLS certificate checks refuse certificates from compromised eMudhra intermediate CAs, and it updates `golang.org/x/net`.
+
+On macOS 11, the newest release that runs is 0.0.25 ([C3](#c3-macos-12-or-later-and-the-published-platforms)): `version = "0.0.25"`. 0.0.25 has known vulnerabilities. It is built with Go 1.24, which no longer gets security fixes, and lacks the dependency and TLS fixes of 0.0.26 and 0.0.27. Pin it only until you can run Terraform on macOS 12 or later, or on another machine.
 
 0.0.x doesn't have the rest of this guide, including:
 
