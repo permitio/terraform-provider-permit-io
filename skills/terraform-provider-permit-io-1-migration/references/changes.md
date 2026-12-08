@@ -275,8 +275,9 @@ command.
   assignment whose `role` or `resource` was an ID isn't in the state, although Permit
   has it, so the plan creates it; recommend `terraform import` with its keys instead,
   run only with the user's approval. A resource, role or relation whose own key is a
-  UUID needs a new key, which replaces it ([S1](#s1-changing-key-replaces-the-object)):
-  the user decides.
+  UUID needs a new key, which replaces it and deletes what depends on it in Permit
+  ([S1](#s1-changing-key-replaces-the-object)); the alternative is to stay on 0.0.27
+  ([L1](#l1-staying-on-00x)): the user decides.
 - Safety: NEEDS-REVIEW.
 - Scanner: NEEDS-REVIEW.
 
@@ -666,8 +667,10 @@ command.
 [Guide: L1](https://registry.terraform.io/providers/permitio/permit-io/latest/docs/guides/version-1-upgrade#l1-staying-on-00x)
 
 - Detect: nothing to find. This is the alternative to upgrading, when Terraform,
-  OpenTofu, a CI pin or macOS is below the floors (C1 to C3) and can't move yet, or the
-  user decides not to upgrade now.
+  OpenTofu, a CI pin or macOS is below the floors (C1 to C3) and can't move yet, when a
+  resource, role or relation that is referenced has a key in the form of a UUID
+  ([S15](#s15-arguments-that-name-a-resource-role-or-relation-reject-ids)), or the user
+  decides not to upgrade now.
 - Edit: `version = "~> 0.0.27"`, which selects 0.0.27, the newest 0.0.x release, or a
   later 0.0.x release and never 1.0; on macOS 11, `version = "0.0.25"`, the newest
   release that runs there. Then `terraform init -upgrade`. Tell the user that 0.0.x gets

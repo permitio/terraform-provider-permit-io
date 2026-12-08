@@ -541,7 +541,7 @@ An ID that isn't known until apply, such as the `id` of a resource that the same
 
 **Who is affected.** Configurations that set these arguments to an ID, such as `permitio_resource.document.id`, or to a key that has the form of a UUID.
 
-**What to do.** Reference the key, such as `permitio_resource.document.key`. A resource, role or relation whose own key has the form of a UUID needs a new key, which replaces it and deletes what depends on it in Permit ([S1](#s1-changing-key-replaces-the-object)).
+**What to do.** Reference the key, such as `permitio_resource.document.key`. A resource, role or relation whose own key has the form of a UUID needs a new key, which replaces it and deletes what depends on it in Permit ([S1](#s1-changing-key-replaces-the-object)). 1.0 rejects such a key in these arguments; to keep it, stay on 0.0.27 ([L1](#l1-staying-on-00x)).
 
 A role derivation whose `resource` or `to_role` was an ID is replaced when you change it to the key, which removes the roles it grants until the apply creates it again. To keep it, remove it from the state and import it by its keys ([ST1](#st1-import-works-on-every-resource)) instead:
 
@@ -578,7 +578,7 @@ resource "permitio_relation" "parent" {
 }
 ```
 
-**Plan impact:** Plan error (`Expected a key, got an ID`) until the configuration uses keys. After that, none where the state holds the key; Create of a group resource instance role assignment that the ID made Terraform drop from the state, until you import it; and Replacement of a role derivation whose `resource` or `to_role` was an ID, unless you import it again.
+**Plan impact:** Plan error (`Expected a key, got an ID`) until the configuration uses keys. After that, none where the state holds the key; Create of a group resource instance role assignment that the ID made Terraform drop from the state, until you import it; Replacement of a role derivation whose `resource` or `to_role` was an ID, unless you import it again; and Replacement of each resource, role or relation that you give a new key because its key has the form of a UUID. Permit then deletes what depends on it, such as role assignments, role derivations and condition set rules; [S1](#s1-changing-key-replaces-the-object) says how to create them again. Staying on 0.0.27 ([L1](#l1-staying-on-00x)) avoids that replacement.
 
 ### S16. `permitio_resource_instance.tenant` is required
 
