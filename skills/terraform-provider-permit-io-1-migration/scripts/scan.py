@@ -61,8 +61,10 @@ RULES = {
     "KP3": (INFO,),
 }
 
-TERRAFORM_FLOOR = (1, 5, 7)
-OPENTOFU_FLOOR = (1, 11, 0)
+# The oldest Terraform and OpenTofu that 1.0 supports, as README.md names them; a
+# skill test fails when they differ. Every check and message takes them from here.
+TERRAFORM_FLOOR = "1.5.7"
+OPENTOFU_FLOOR = "1.11"
 TIMEOUT_MAX = 9223372036
 SOURCE_RE = re.compile(
     r"^(?:(?:registry\.terraform\.io|registry\.opentofu\.org)/)?permitio/permit-io$", re.I
@@ -572,6 +574,13 @@ def parse_pin(text: str) -> tuple[int, ...] | None:
     return numbers + (10**6,) * (3 - len(numbers))
 
 
+def floor_version(name: str) -> tuple[int, int, int]:
+    """Reads a floor such as 1.11 as its first release, 1.11.0."""
+    numbers = [int(n) for n in name.split(".")]
+    major, minor, patch = numbers + [0] * (3 - len(numbers))
+    return major, minor, patch
+
+
 # ---------------------------------------------------------------------------
 # The scan.
 
@@ -700,17 +709,16 @@ class Scan:
 
     def _check_pin(self, relative: str, line: int, entry: str, version: str) -> None:
         pinned = parse_pin(version)
-        if entry == "C2":
-            floor, floor_name, cli = OPENTOFU_FLOOR, "1.11", "OpenTofu"
-        else:
-            floor, floor_name, cli = TERRAFORM_FLOOR, "1.5.7", "Terraform"
-        if pinned is not None and pinned < floor:
+        floor, cli = (
+            (OPENTOFU_FLOOR, "OpenTofu") if entry == "C2" else (TERRAFORM_FLOOR, "Terraform")
+        )
+        if pinned is not None and pinned < floor_version(floor):
             self.report(
                 relative,
                 line,
                 entry,
                 REVIEW,
-                f"pins {cli} {version}, below the {floor_name} that 1.0 supports: "
+                f"pins {cli} {version}, below the {floor} that 1.0 supports: "
                 "raise it, or stay on 0.0.x",
             )
 
@@ -833,14 +841,15 @@ class Scan:
             {"path": path, "line": attribute.line, "constraint": value.text}
         )
         clauses = parse_constraint(value.text)
-        if clauses is not None and allows_below(clauses, TERRAFORM_FLOOR):
+        if clauses is not None and allows_below(clauses, floor_version(TERRAFORM_FLOOR)):
             self.report(
                 path,
                 attribute.line,
                 "C1",
                 REVIEW,
-                f'required_version "{value.text}" allows Terraform below 1.5.7: raise it to '
-                '">= 1.5.7" once every place the configuration runs is on 1.5.7 or later',
+                f'required_version "{value.text}" allows Terraform below {TERRAFORM_FLOOR}: '
+                f'raise it to ">= {TERRAFORM_FLOOR}" once every place the configuration runs '
+                f"is on {TERRAFORM_FLOOR} or later",
             )
 
     def _check_constraint(self, path: str, line: int, version: Value | None) -> None:

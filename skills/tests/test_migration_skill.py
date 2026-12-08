@@ -32,6 +32,7 @@ SKILL = REPO / "skills" / "terraform-provider-permit-io-1-migration"
 SCANNER = SKILL / "scripts" / "scan.py"
 CHANGES = SKILL / "references" / "changes.md"
 SKILL_MD = SKILL / "SKILL.md"
+README = REPO / "README.md"
 GUIDE = REPO / "docs" / "guides" / "version-1-upgrade.md"
 FIXTURES = TESTS / "fixtures"
 GUIDE_URL = (
@@ -428,6 +429,33 @@ class ScannerCommandTest(unittest.TestCase):
         document = json.loads(output.getvalue())
         self.assertIn("ValueError: invalid literal", document["warnings"][0]["message"])
 
+    def test_moving_a_floor_moves_its_checks_and_messages(self) -> None:
+        """Versions between the real floors and raised ones, reported only after the raise."""
+        (self.dir / "versions.tf").write_text(
+            "terraform {\n"
+            '  required_version = ">= 1.5.8"\n'
+            "  required_providers {\n"
+            '    permitio = { source = "permitio/permit-io", version = "~> 1.0" }\n'
+            "  }\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        (self.dir / ".tool-versions").write_text(
+            "terraform 1.5.9\nopentofu 1.12.3\n", encoding="utf-8"
+        )
+        with mock.patch.multiple(scan, TERRAFORM_FLOOR="1.6.0", OPENTOFU_FLOOR="1.13"):
+            scanner = scan.Scan(self.dir)
+            scanner.run()
+        messages = {(f.path, f.line, f.id): f.message for f in scanner.findings}
+        self.assertEqual(
+            sorted(messages),
+            [(".tool-versions", 1, "C1"), (".tool-versions", 2, "C2"), ("versions.tf", 2, "C1")],
+        )
+        for (_, _, entry), message in messages.items():
+            self.assertIn("1.6.0" if entry == "C1" else "1.13", message)
+            for old_floor in (scan.TERRAFORM_FLOOR, scan.OPENTOFU_FLOOR):
+                self.assertNotIn(old_floor, message)
+
     def test_tf_json_is_named_for_review_by_hand(self) -> None:
         root = materialize("v1", self.dir)
         (root / "extra.tf.json").write_text(
@@ -565,7 +593,9 @@ class SkillDocumentTest(unittest.TestCase):
         assert preflight is not None
         preflight_text = " ".join(preflight.group(1).split())
         self.assertIn(
-            "**STOP if it is Terraform below 1.5.7 or OpenTofu below 1.11**", preflight_text
+            f"**STOP if it is Terraform below {scan.TERRAFORM_FLOOR} or OpenTofu below "
+            f"{scan.OPENTOFU_FLOOR}**",
+            preflight_text,
         )
         self.assertIn("don't continue on an older one even if asked", preflight_text)
         self.assertIn("tell the user that 1.0 is not tested on that version, and continue",
@@ -573,10 +603,27 @@ class SkillDocumentTest(unittest.TestCase):
 
     def test_names_the_floors_and_its_resources(self) -> None:
         text = SKILL_MD.read_text(encoding="utf-8")
-        for needle in ("1.5.7", "1.11", "scripts/scan.py", "references/changes.md", GUIDE_URL):
+        for needle in (
+            scan.TERRAFORM_FLOOR,
+            scan.OPENTOFU_FLOOR,
+            "scripts/scan.py",
+            "references/changes.md",
+            GUIDE_URL,
+        ):
             self.assertIn(needle, text)
         self.assertTrue(SCANNER.is_file())
         self.assertTrue(CHANGES.is_file())
+
+    def test_the_scanner_floors_are_the_readmes(self) -> None:
+        """README.md declares the tested versions, which CI checks; the scanner must match."""
+        text = " ".join(README.read_text(encoding="utf-8").split())
+        floors = (("Terraform", scan.TERRAFORM_FLOOR), ("OpenTofu", scan.OPENTOFU_FLOOR))
+        for cli, name in floors:
+            with self.subTest(cli=cli):
+                match = re.search(rf"\[{cli}\]\([^)]*\) (\S+) through ", text)
+                self.assertIsNotNone(match, f"README.md declares no {cli} range")
+                assert match is not None
+                self.assertEqual(match.group(1), name, f"the scanner's {cli} floor")
 
     def test_relative_links_resolve(self) -> None:
         def anchors(path: Path) -> set[str]:
