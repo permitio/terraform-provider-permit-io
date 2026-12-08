@@ -383,9 +383,9 @@ func TestProxyConfigRejectsHTTPMethod(t *testing.T) {
 }
 
 // TestProxyConfigRejectsHeadersAuth checks that a plan with Headers authentication
-// fails with a message that says so, before the provider sends anything: the
-// provider cannot send the object of header values the API takes as a Headers
-// secret, so such a proxy config could never be created.
+// fails with a message that says so, before the provider sends anything: the API
+// returns a Headers secret as an object of header values, which the SDK cannot
+// read, so the provider could never read such a proxy config back.
 func TestProxyConfigRejectsHeadersAuth(t *testing.T) {
 	m := mockpermit.New(t, mockpermit.ProxyConfigs)
 

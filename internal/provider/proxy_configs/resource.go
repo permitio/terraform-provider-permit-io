@@ -107,8 +107,8 @@ func (c *proxyConfigResource) Schema(_ context.Context, _ resource.SchemaRequest
 			"auth_mechanism": schema.StringAttribute{
 				MarkdownDescription: "Enum: \"Bearer\" \"Basic\"\nProxy config auth mechanism will define the authentication mechanism that will be used to authenticate the request.\n\nBearer injects `auth_secret.bearer` into the Authorization header as a Bearer token,\n\nBasic injects `auth_secret.basic` into the Authorization header as a Basic user:password.\n\n" +
 					"Headers, which injects plain headers into the request, is not supported yet: " +
-					"the provider cannot send a Headers secret to the Permit API, so a plan that " +
-					"sets it fails.",
+					"the Permit API returns a Headers secret as an object, which the Go SDK the " +
+					"provider uses cannot read, so a plan that sets it fails.",
 				Required: true,
 				Validators: []validator.String{
 					authMechanismValidator{},

@@ -25,9 +25,10 @@ func (v authMechanismValidator) ValidateString(ctx context.Context, request vali
 
 	value := request.ConfigValue.ValueString()
 
-	// The API takes a Headers secret as an object of header values, but the SDK
-	// sends the secret as a string, so a Headers proxy config could never be
-	// created or updated.
+	// The API takes a Headers secret as an object of header values or its JSON
+	// text, which the provider could send, but returns it as an object, and the
+	// SDK reads the secret as a string. So the provider could never read a
+	// Headers proxy config back, not even the one a create returns.
 	if models.AuthMechanism(value) == models.HEADERS {
 		response.Diagnostics.AddAttributeError(
 			request.Path,
