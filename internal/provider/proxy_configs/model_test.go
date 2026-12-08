@@ -12,7 +12,7 @@ import (
 func TestFromProxyConfigReadDefaultsTheAuthMechanism(t *testing.T) {
 	var model proxyConfigModel
 
-	model.fromProxyConfigRead(&models.ProxyConfigRead{Key: "billing", Secret: "token"})
+	model.fromProxyConfigRead(&models.ProxyConfigRead{Key: "billing", Secret: "token"}, nil)
 
 	if got := model.AuthMechanism.ValueString(); got != "Bearer" {
 		t.Errorf("auth_mechanism = %q, want %q", got, "Bearer")

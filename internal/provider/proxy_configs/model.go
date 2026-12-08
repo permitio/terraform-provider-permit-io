@@ -24,16 +24,22 @@ type authSecretModel struct {
 }
 
 type proxyConfigModel struct {
-	Id             types.String       `tfsdk:"id"`
-	OrganizationId types.String       `tfsdk:"organization_id"`
-	ProjectId      types.String       `tfsdk:"project_id"`
-	EnvironmentId  types.String       `tfsdk:"environment_id"`
-	Key            types.String       `tfsdk:"key"`
-	Name           types.String       `tfsdk:"name"`
-	AuthMechanism  types.String       `tfsdk:"auth_mechanism"`
-	AuthSecret     authSecretModel    `tfsdk:"auth_secret"`
-	MappingRules   []mappingRuleModel `tfsdk:"mapping_rules"`
+	Id             types.String `tfsdk:"id"`
+	OrganizationId types.String `tfsdk:"organization_id"`
+	ProjectId      types.String `tfsdk:"project_id"`
+	EnvironmentId  types.String `tfsdk:"environment_id"`
+	Key            types.String `tfsdk:"key"`
+	Name           types.String `tfsdk:"name"`
+	AuthMechanism  types.String `tfsdk:"auth_mechanism"`
+	// AuthSecret is nil in the state of a proxy config imported with an API key
+	// that reads the secret masked.
+	AuthSecret   *authSecretModel   `tfsdk:"auth_secret"`
+	MappingRules []mappingRuleModel `tfsdk:"mapping_rules"`
 }
+
+// maskedSecret is what the API returns in place of a proxy config's secret to an
+// API key that may not update the proxy config.
+const maskedSecret = "********"
 
 func (model *proxyConfigModel) toProxyConfigCreate(ctx context.Context) (models.ProxyConfigCreate, error) {
 	authMech := models.AuthMechanism(model.AuthMechanism.ValueString())
@@ -88,11 +94,14 @@ func (model *proxyConfigModel) toProxyConfigCreate(ctx context.Context) (models.
 		MappingRules:  mappingRules,
 	}
 
-	switch models.AuthMechanism(model.AuthMechanism.ValueString()) {
-	case models.BASIC:
-		proxyConfigCreate.Secret = model.AuthSecret.Basic.ValueString()
-	case models.BEARER:
-		proxyConfigCreate.Secret = model.AuthSecret.Bearer.ValueString()
+	// A plan always has auth_secret, which is required.
+	if model.AuthSecret != nil {
+		switch models.AuthMechanism(model.AuthMechanism.ValueString()) {
+		case models.BASIC:
+			proxyConfigCreate.Secret = model.AuthSecret.Basic.ValueString()
+		case models.BEARER:
+			proxyConfigCreate.Secret = model.AuthSecret.Bearer.ValueString()
+		}
 	}
 
 	return proxyConfigCreate, nil
@@ -202,7 +211,12 @@ func orderMappingRules(rules, want []mappingRuleModel) []mappingRuleModel {
 	return ordered
 }
 
-func (model *proxyConfigModel) fromProxyConfigRead(sdkModel *models.ProxyConfigRead) {
+// fromProxyConfigRead sets the model to the proxy config the API returned. When
+// the API returns the secret masked, the model keeps known, the auth_secret that
+// Terraform has, which is nil when Terraform has none.
+func (model *proxyConfigModel) fromProxyConfigRead(
+	sdkModel *models.ProxyConfigRead, known *authSecretModel,
+) {
 	model.Id = types.StringValue(sdkModel.Id)
 	model.OrganizationId = types.StringValue(sdkModel.OrganizationId)
 	model.ProjectId = types.StringValue(sdkModel.ProjectId)
@@ -216,11 +230,15 @@ func (model *proxyConfigModel) fromProxyConfigRead(sdkModel *models.ProxyConfigR
 	}
 	model.AuthMechanism = types.StringValue(string(authMechanism))
 
-	switch authMechanism {
-	case models.BASIC:
-		model.AuthSecret.Basic = types.StringValue(sdkModel.Secret)
-	case models.BEARER:
-		model.AuthSecret.Bearer = types.StringValue(sdkModel.Secret)
+	model.AuthSecret = known
+	if sdkModel.Secret != maskedSecret {
+		model.AuthSecret = &authSecretModel{}
+		switch authMechanism {
+		case models.BASIC:
+			model.AuthSecret.Basic = types.StringValue(sdkModel.Secret)
+		case models.BEARER:
+			model.AuthSecret.Bearer = types.StringValue(sdkModel.Secret)
+		}
 	}
 
 	resultRules := make([]mappingRuleModel, len(sdkModel.MappingRules))

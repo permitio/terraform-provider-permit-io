@@ -50,13 +50,14 @@ func (c *proxyConfigClient) create(ctx context.Context, model proxyConfigModel) 
 	}
 
 	resultModel := proxyConfigModel{}
-	resultModel.fromProxyConfigRead(proxyConfig)
+	resultModel.fromProxyConfigRead(proxyConfig, model.AuthSecret)
 
 	return resultModel, nil
 }
 
 // read returns the proxy config with its mapping rules in the order of the rules
-// in model, which the API may hold in another order.
+// in model, which the API may hold in another order, and with the auth_secret of
+// model when the API returns the secret masked.
 func (c *proxyConfigClient) read(ctx context.Context, model proxyConfigModel) (proxyConfigModel, error) {
 	proxyConfig, err := c.client.Api.ProxyConfigs.Get(ctx, ident(model))
 
@@ -65,7 +66,7 @@ func (c *proxyConfigClient) read(ctx context.Context, model proxyConfigModel) (p
 	}
 
 	resultModel := proxyConfigModel{}
-	resultModel.fromProxyConfigRead(proxyConfig)
+	resultModel.fromProxyConfigRead(proxyConfig, model.AuthSecret)
 	resultModel.MappingRules = orderMappingRules(resultModel.MappingRules, model.MappingRules)
 
 	return resultModel, nil
@@ -83,14 +84,15 @@ func (c *proxyConfigClient) storedMappingRules(
 	}
 
 	stored := proxyConfigModel{}
-	stored.fromProxyConfigRead(proxyConfig)
+	stored.fromProxyConfigRead(proxyConfig, nil)
 
 	return stored.MappingRules, nil
 }
 
 // update sends the planned proxy config to the API, with should_delete for each
 // mapping rule in stored, the rules Permit holds, before the planned rules, and
-// returns the result with its mapping rules in the planned order.
+// returns the result with its mapping rules in the planned order, and with the
+// planned auth_secret when the API returns the secret masked.
 func (c *proxyConfigClient) update(
 	ctx context.Context, plan proxyConfigModel, stored []mappingRuleModel,
 ) (proxyConfigModel, error) {
@@ -138,7 +140,7 @@ func (c *proxyConfigClient) update(
 		return proxyConfigModel{}, fmt.Errorf("decoding the updated proxy config: %w", err)
 	}
 	resultModel := proxyConfigModel{}
-	resultModel.fromProxyConfigRead(&proxyConfig)
+	resultModel.fromProxyConfigRead(&proxyConfig, plan.AuthSecret)
 	resultModel.MappingRules = orderMappingRules(resultModel.MappingRules, plan.MappingRules)
 
 	return resultModel, nil

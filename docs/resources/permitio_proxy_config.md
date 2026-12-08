@@ -73,7 +73,7 @@ Bearer injects `auth_secret.bearer` into the Authorization header as a Bearer to
 Basic injects `auth_secret.basic` into the Authorization header as a Basic user:password.
 
 Headers, which injects plain headers into the request, is not supported yet: the provider cannot send a Headers secret to the Permit API, so a plan that sets it fails.
-- `auth_secret` (Attributes, Sensitive) Proxy config secret is set to enable the Permit Proxy to make proxied requests to the backend service. Set the attribute that `auth_mechanism` names: `bearer` or `basic`. `headers` is for Headers authentication, which is not supported yet. Its values are sensitive: Terraform hides them in plan output, and an output that references one must be marked `sensitive = true`. Terraform still stores them in plain text in the state. Take them from a variable marked `sensitive = true` rather than writing them in the configuration. (see [below for nested schema](#nestedatt--auth_secret))
+- `auth_secret` (Attributes, Sensitive) Proxy config secret is set to enable the Permit Proxy to make proxied requests to the backend service. Set the attribute that `auth_mechanism` names: `bearer` or `basic`. `headers` is for Headers authentication, which is not supported yet. Its values are sensitive: Terraform hides them in plan output, and an output that references one must be marked `sensitive = true`. Terraform still stores them in plain text in the state. Take them from a variable marked `sensitive = true` rather than writing them in the configuration. The Permit API returns the secret only to an API key that may update the proxy config, and `********` to any other. With such a key, the provider keeps the secret the state has, so Terraform doesn't detect a secret changed outside Terraform, and an import leaves `auth_secret` out of the state until the next apply sets it. (see [below for nested schema](#nestedatt--auth_secret))
 - `key` (String) The key of the proxy config. Changing it replaces the proxy config.
 - `mapping_rules` (Attributes List) Proxy config mapping rules will include the rules that will be used to map the request to the backend service by a URL and a http method. The Permit API identifies a rule by its `url` and `http_method`, so no two rules may have the same pair. When a rule leaves the list, or its `url` or `http_method` changes, the provider removes the old rule from Permit. Each create and update leaves Permit with exactly the rules in the list, in the list's order: an update also removes the rules added outside Terraform. Terraform does not detect rules reordered outside Terraform: the state keeps the list's order, and the next update of the proxy config restores it in Permit. (see [below for nested schema](#nestedatt--mapping_rules))
 - `name` (String) The name of the proxy config, for example: 'Stripe API'
@@ -116,9 +116,11 @@ Optional:
 Import is supported using the following syntax:
 
 ```shell
-# Import a proxy config by its key. The import reads the secret back from the
-# Permit API, and the mapping rules in the order Permit holds them. If the
-# configuration lists them in another order, the next apply sends them in the
-# configuration's order.
+# Import a proxy config by its key. The import reads the mapping rules in the
+# order Permit holds them. If the configuration lists them in another order, the
+# next apply sends them in the configuration's order. The import reads the secret
+# only with an API key that may update the proxy config: the API masks it for any
+# other key, so the import leaves auth_secret out of the state, and the next apply
+# sends the secret in the configuration.
 terraform import permitio_proxy_config.example billing
 ```

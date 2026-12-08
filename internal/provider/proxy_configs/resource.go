@@ -124,7 +124,11 @@ func (c *proxyConfigResource) Schema(_ context.Context, _ resource.SchemaRequest
 					"hides them in plan output, and an output that references one must be marked " +
 					"`sensitive = true`. Terraform still stores them in plain text in the state. " +
 					"Take them from a variable marked `sensitive = true` rather than writing them " +
-					"in the configuration.",
+					"in the configuration. The Permit API returns the secret only to an API key " +
+					"that may update the proxy config, and `********` to any other. With such a " +
+					"key, the provider keeps the secret the state has, so Terraform doesn't " +
+					"detect a secret changed outside Terraform, and an import leaves " +
+					"`auth_secret` out of the state until the next apply sets it.",
 				Attributes: map[string]schema.Attribute{
 					"bearer": schema.StringAttribute{
 						Optional: true,
@@ -300,14 +304,17 @@ func (c *proxyConfigResource) Create(ctx context.Context, request resource.Creat
 }
 
 func (c *proxyConfigResource) Read(ctx context.Context, request resource.ReadRequest, response *resource.ReadResponse) {
-	// Read takes only what it looks the proxy config up by and the order of the
-	// mapping rules: the state of an imported proxy config has no auth_secret yet.
+	// Read takes only what it looks the proxy config up by, the order of the
+	// mapping rules and the secret, which it keeps when the API masks it. The
+	// state of an imported proxy config has only the key.
 	var model proxyConfigModel
 
 	response.Diagnostics.Append(request.State.GetAttribute(ctx, path.Root("id"), &model.Id)...)
 	response.Diagnostics.Append(request.State.GetAttribute(ctx, path.Root("key"), &model.Key)...)
 	response.Diagnostics.Append(request.State.GetAttribute(ctx, path.Root("mapping_rules"),
 		&model.MappingRules)...)
+	response.Diagnostics.Append(request.State.GetAttribute(ctx, path.Root("auth_secret"),
+		&model.AuthSecret)...)
 
 	if response.Diagnostics.HasError() {
 		return
@@ -325,6 +332,16 @@ func (c *proxyConfigResource) Read(ctx context.Context, request resource.ReadReq
 			common.APIErrorDetail("read", "proxy config", model.Key.ValueString(), err),
 		)
 		return
+	}
+
+	if read.AuthSecret == nil {
+		response.Diagnostics.AddWarning(
+			"The proxy config's secret could not be read",
+			fmt.Sprintf("The Permit API returned the secret of proxy config %q masked, "+
+				"because the API key may not update the proxy config, so the state has no "+
+				"auth_secret. Set auth_secret in the configuration: the next apply sends it "+
+				"to Permit.", read.Key.ValueString()),
+		)
 	}
 
 	// Set state
@@ -390,8 +407,9 @@ func (c *proxyConfigResource) Delete(ctx context.Context, request resource.Delet
 	}
 }
 
-// ImportState imports a proxy config by its key. Read fills in the secret, which
-// the API returns, and the mapping rules in the order the API holds them.
+// ImportState imports a proxy config by its key. Read fills in the mapping rules
+// in the order the API holds them, and the secret, which the API returns only to
+// an API key that may update the proxy config.
 func (c *proxyConfigResource) ImportState(
 	ctx context.Context, request resource.ImportStateRequest, response *resource.ImportStateResponse,
 ) {

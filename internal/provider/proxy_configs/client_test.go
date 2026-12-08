@@ -25,7 +25,7 @@ func TestHTTPRoutesMatchTheClient(t *testing.T) {
 		Key:           types.StringValue("x"),
 		Name:          types.StringValue("x"),
 		AuthMechanism: types.StringValue("Bearer"),
-		AuthSecret:    authSecretModel{Bearer: types.StringValue("x")},
+		AuthSecret:    &authSecretModel{Bearer: types.StringValue("x")},
 	}
 
 	mockpermit.CheckHTTPRoutes(t, mockpermit.ProxyConfigs,
@@ -77,7 +77,7 @@ func TestUpdateErrorRedactsCredentials(t *testing.T) {
 		Key:           types.StringValue("billing"),
 		Name:          types.StringValue("Billing"),
 		AuthMechanism: types.StringValue("Bearer"),
-		AuthSecret:    authSecretModel{Bearer: types.StringValue("bearer-s3cr3t-value")},
+		AuthSecret:    &authSecretModel{Bearer: types.StringValue("bearer-s3cr3t-value")},
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPatch {
@@ -121,7 +121,7 @@ func TestUpdateUnexpectedSuccessHidesTheBody(t *testing.T) {
 		Key:           types.StringValue("billing"),
 		Name:          types.StringValue("Billing"),
 		AuthMechanism: types.StringValue("Bearer"),
-		AuthSecret:    authSecretModel{Bearer: types.StringValue("bearer-s3cr3t-value")},
+		AuthSecret:    &authSecretModel{Bearer: types.StringValue("bearer-s3cr3t-value")},
 	}
 	tests := map[int]string{
 		http.StatusCreated:   "API request answered with unexpected status 201 Created",
