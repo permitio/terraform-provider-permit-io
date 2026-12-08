@@ -21,10 +21,10 @@ import (
 // Consumer fixtures: configurations written as a user would write them, checked
 // with the validate command of the Terraform or OpenTofu the offline tests use.
 // valid/*.tf is one configuration that must validate and must use every resource
-// type and data source the provider serves. Each invalid/<case>/ directory holds a
-// main.tf that must fail validation and an expect.txt, whose lines are the forms
-// its errors may take: every error it reports, as "main.tf:<line>: <summary>:
-// <detail>", must contain one of them.
+// type and data source the provider serves, and must draw no warning. Each
+// invalid/<case>/ directory holds a main.tf that must fail validation and an
+// expect.txt, whose lines are the forms its errors may take: every error it
+// reports, as "main.tf:<line>: <summary>: <detail>", must contain one of them.
 const (
 	consumerValidDir   = "testdata/consumer/valid"
 	consumerInvalidDir = "testdata/consumer/invalid"
@@ -54,6 +54,16 @@ func TestConsumerFixtures(t *testing.T) {
 		if errs := out.reportedErrors(); len(errs) > 0 {
 			t.Errorf("%s must validate, but reports:\n\t%s", consumerValidDir,
 				strings.Join(errs, "\n\t"))
+		}
+		var warnings []string
+		for _, warning := range out.reported("warning") {
+			if !strings.Contains(warning, devOverridesWarning) {
+				warnings = append(warnings, warning)
+			}
+		}
+		if len(warnings) > 0 {
+			t.Errorf("%s must validate without warnings, but reports:\n\t%s",
+				consumerValidDir, strings.Join(warnings, "\n\t"))
 		}
 	})
 	for _, name := range cases {
