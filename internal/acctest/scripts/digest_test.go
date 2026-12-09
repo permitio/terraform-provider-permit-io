@@ -27,7 +27,9 @@ JSON
   *) echo "unexpected gh $*" >&2; exit 9 ;;
 esac
 `, prJSON, runJSON)
-	if err := os.WriteFile(filepath.Join(dir, "gh"), []byte(body), 0o700); err != nil {
+	// A fake gh, so it must be executable.
+	err := os.WriteFile(filepath.Join(dir, "gh"), []byte(body), 0o700) //nolint:gosec // G306
+	if err != nil {
 		t.Fatal(err)
 	}
 	return dir

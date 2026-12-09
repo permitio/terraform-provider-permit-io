@@ -126,7 +126,8 @@ func fakeScanner(t *testing.T, dir, name, body string) string {
 	t.Helper()
 	path := filepath.Join(dir, name)
 	script := "#!/bin/sh\n" + body
-	if err := os.WriteFile(path, []byte(script), 0o700); err != nil {
+	// A fake scanner, so it must be executable.
+	if err := os.WriteFile(path, []byte(script), 0o700); err != nil { //nolint:gosec // G306
 		t.Fatal(err)
 	}
 	return path

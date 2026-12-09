@@ -129,7 +129,7 @@ func run(args []string, stdout, stderr io.Writer, scan scanFunc) int {
 	r.print(stdout)
 	r.annotate(stderr)
 	if opts.slackPath != "" {
-		if err := os.WriteFile(opts.slackPath, []byte(r.slack()), 0o644); err != nil {
+		if err := os.WriteFile(opts.slackPath, []byte(r.slack()), 0o600); err != nil {
 			_, _ = fmt.Fprintf(stderr, "vulnscan: slack message: %v\nvulnscan: DID NOT COMPLETE\n", err)
 			writeAnnotation(stderr, "vulnscan: did not complete: slack message: "+err.Error())
 			return exitDidNotRun

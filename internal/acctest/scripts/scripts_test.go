@@ -486,7 +486,8 @@ func gpgHome(t *testing.T) (string, string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(home) })
-	if err := os.Chmod(home, 0o700); err != nil {
+	// gpg needs to search its home, so the owner gets x as well as rw.
+	if err := os.Chmod(home, 0o700); err != nil { //nolint:gosec // G302
 		t.Fatal(err)
 	}
 	gpg := func(args ...string) []byte {
