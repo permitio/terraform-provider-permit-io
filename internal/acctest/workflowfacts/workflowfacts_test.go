@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"go.yaml.in/yaml/v3"
 )
 
 // root is the repository root, relative to this package.
@@ -81,6 +83,43 @@ func TestEveryScriptAWorkflowRunsExists(t *testing.T) {
 		for _, match := range scriptRef.FindAllStringSubmatch(content, -1) {
 			if !present[match[1]] {
 				t.Errorf("%s runs .github/scripts/%s, which does not exist", path, match[1])
+			}
+		}
+	}
+}
+
+// workflowJobs is the part of a workflow file that TestEveryJobChecksOutBeforeItRunsAScript
+// reads: each job's steps.
+type workflowJobs struct {
+	Jobs map[string]struct {
+		Steps []struct {
+			Uses string `yaml:"uses"`
+			Run  string `yaml:"run"`
+		} `yaml:"steps"`
+	} `yaml:"jobs"`
+}
+
+// A job starts on an empty runner, so a step that runs a script under .github/scripts
+// fails with "No such file or directory" unless an earlier step checked out the repository.
+func TestEveryJobChecksOutBeforeItRunsAScript(t *testing.T) {
+	for path, content := range readFiles(t, filepath.Join(root, ".github", "workflows"), ".yml") {
+		var workflow workflowJobs
+		if err := yaml.Unmarshal([]byte(content), &workflow); err != nil {
+			t.Fatalf("%s: %v", path, err)
+		}
+		if len(workflow.Jobs) == 0 {
+			t.Errorf("%s: no jobs read", path)
+		}
+		for name, job := range workflow.Jobs {
+			checkedOut := false
+			for i, step := range job.Steps {
+				if strings.HasPrefix(step.Uses, "actions/checkout@") {
+					checkedOut = true
+				}
+				if !checkedOut && scriptRef.MatchString(step.Run) {
+					t.Errorf("%s: job %s runs a script in step %d before any checkout",
+						path, name, i+1)
+				}
 			}
 		}
 	}
