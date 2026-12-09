@@ -236,18 +236,27 @@ class Block:
         return [child for child in self.blocks if child.type == block_type]
 
 
+# A module's resource and data blocks, each with its path, by (block type, resource type,
+# name).
+ObjectIndex = dict[tuple[str, str, str], tuple[str, Block]]
+
+
 @dataclass
 class Value:
-    """An argument's value as value_of reads it."""
+    """An argument's value as value_of reads it.
+
+    An object has its members, as (key, line, value); a tuple has its items.
+    """
 
     kind: str
     line: int
     text: str
-    items: list = field(default_factory=list)
+    items: list[Value] = field(default_factory=list)
+    members: list[tuple[str, int, Value]] = field(default_factory=list)
 
     def item(self, key: str) -> Value | None:
         """The value of an object's key, or None for a missing key or a non-object."""
-        for name, _, value in self.items if self.kind == "object" else ():
+        for name, _, value in self.members:
             if name == key:
                 return value
         return None
@@ -379,7 +388,9 @@ def _scan_template(text: str, index: int, line_at: Callable[[int], int]) -> int:
     raise ParseError(line_at(start), "a ${ or %{ template sequence is not closed")
 
 
-def _scan_heredoc(text: str, match: re.Match, line_at: Callable[[int], int]) -> tuple[int, int]:
+def _scan_heredoc(
+    text: str, match: re.Match[str], line_at: Callable[[int], int]
+) -> tuple[int, int]:
     marker = match.group(1)
     position = match.end()
     while position < len(text):
@@ -487,7 +498,7 @@ def value_of(tokens: list[Token]) -> Value:
     text = _join(tokens)
     if len(tokens) == 1:
         kind = _literal_kind(first)
-        if kind:
+        if kind is not None:
             return Value(kind, first.line, first.text)
     if first.text == "-" and [token.kind for token in tokens[1:]] == ["number"]:
         return Value("number", first.line, "-" + tokens[1].text)
@@ -495,7 +506,7 @@ def value_of(tokens: list[Token]) -> Value:
     is_for = bool(inner) and inner[0].kind == "ident" and inner[0].text == "for"
     if first.text in ("{", "[") and _closing(tokens) == len(tokens) - 1 and not is_for:
         if first.text == "{":
-            return Value("object", first.line, text, _object_items(tokens[1:-1]))
+            return Value("object", first.line, text, members=_object_items(tokens[1:-1]))
         items = [value_of(part) for part in _split(tokens[1:-1], (",",))]
         return Value("tuple", first.line, text, items)
     return Value("expression", first.line, text)
@@ -588,7 +599,7 @@ def parse_constraint(text: str) -> list[tuple[str, tuple[int, ...]]] | None:
         The clauses as (operator, version numbers), or None when a clause is not a
         version constraint.
     """
-    clauses = []
+    clauses: list[tuple[str, tuple[int, ...]]] = []
     for piece in text.split(","):
         match = CONSTRAINT_RE.match(piece)
         if not match:
@@ -720,7 +731,7 @@ def _yaml_item(
 
 
 def _yaml_pair(
-    number: int, match: re.Match, indent: int, stack: list[tuple[int, str]]
+    number: int, match: re.Match[str], indent: int, stack: list[tuple[int, str]]
 ) -> tuple[list[tuple[int, tuple[str, ...], str, str]], bool]:
     """Reads the key: value line that match matched, at line number and indent.
 
@@ -745,7 +756,7 @@ def _yaml_pair(
 def _strip_yaml_comment(line: str) -> str:
     quote = None
     for index, char in enumerate(line):
-        if quote:
+        if quote is not None:
             if char == quote:
                 quote = None
         elif char in "'\"" and (index == 0 or line[index - 1] in " \t[{,"):
@@ -807,7 +818,7 @@ def _ci_settings(
 
 def _dockerfile_settings(text: str) -> list[tuple[int, str | None, str, str]]:
     """Reads a Dockerfile's ARG and ENV values as (line, "env", name, value)."""
-    settings = []
+    settings: list[tuple[int, str | None, str, str]] = []
     for number, raw in enumerate(text.splitlines(), start=1):
         match = DOCKER_SETTING_RE.match(raw)
         if match is None:
@@ -860,7 +871,7 @@ def resolve(
     value: str,
     line: int,
     variables: dict[tuple[str, str], list[tuple[int, str]]],
-    seen: frozenset = frozenset(),
+    seen: frozenset[tuple[str, str]] = frozenset(),
 ) -> tuple[list[tuple[int, str]], list[tuple[int, str]]]:
     """Follows a CI value through the variables its file sets.
 
@@ -886,7 +897,8 @@ def resolve(
         return [], [(line, value)]
     if reference in seen or reference not in variables:
         return [], [(line, value)]
-    literals, unresolved = [], []
+    literals: list[tuple[int, str]] = []
+    unresolved: list[tuple[int, str]] = []
     for found_line, found in variables[reference]:
         more, missing = resolve(found, found_line, variables, seen | {reference})
         literals += more
@@ -905,14 +917,14 @@ class Scan:
         """Prepares a scan of root, a directory or a .tf file."""
         self.root = root
         self.findings: list[Finding] = []
-        self.warnings: list[dict] = []
+        self.warnings: list[dict[str, str | int]] = []
         self.complete = True
         self.files = 0
         self.uses_provider = False
         self.modules: dict[str, list[tuple[str, Block]]] = {}
-        self.locked: list[dict] = []
-        self.backends: list[dict] = []
-        self.required_versions: list[dict] = []
+        self.locked: list[dict[str, str | int]] = []
+        self.backends: list[dict[str, str | int]] = []
+        self.required_versions: list[dict[str, str | int]] = []
 
     def report(self, path: str, line: int, entry: str, safety: str, message: str) -> None:
         """Records a finding of the guide entry at path and line."""
@@ -1331,7 +1343,7 @@ class Scan:
                 f"{TIMEOUT_MAX} seconds; 0 or less used to mean no limit",
             )
 
-    def _check_object(self, path: str, block: Block, index: dict, keys: set) -> None:
+    def _check_object(self, path: str, block: Block, index: ObjectIndex, keys: set[str]) -> None:
         attributes = block.attributes
         if "updated_at" in attributes:
             self.report(
@@ -1391,7 +1403,7 @@ class Scan:
     def _check_empty_attributes(self, path: str, block: Block) -> None:
         attribute = block.attributes.get("attributes")
         value = value_of(attribute.tokens) if attribute is not None else None
-        if value is not None and value.kind == "object" and not value.items:
+        if value is not None and value.kind == "object" and not value.members:
             self.report(
                 path,
                 value.line,
@@ -1401,9 +1413,7 @@ class Scan:
                 "in-place update that changes nothing in Permit",
             )
 
-    def _check_references(
-        self, path: str, block: Block, index: dict[tuple[str, str, str], tuple[str, Block]]
-    ) -> None:
+    def _check_references(self, path: str, block: Block, index: ObjectIndex) -> None:
         kind = block.labels[0]
         if kind == "permitio_resource_instance":
             self._check_instance_tenant(path, block)
@@ -1469,7 +1479,7 @@ class Scan:
         else:
             attribute = block.attributes.get("attributes")
             value = value_of(attribute.tokens) if attribute else Value("object", 0, "")
-            definitions = [item for _, _, item in value.items] if value.kind == "object" else []
+            definitions = [item for _, _, item in value.members]
             types = [definition.item("type") for definition in definitions]
         for value in types:
             if value is not None and value.kind == "string" and value.text in UNSUPPORTED_TYPES:
@@ -1521,7 +1531,7 @@ class Scan:
             "without one)",
         )
 
-    def _check_names_by_key(self, path: str, attribute: Attribute, keys: set) -> None:
+    def _check_names_by_key(self, path: str, attribute: Attribute, keys: set[str]) -> None:
         argument = attribute.name
         value = value_of(attribute.tokens)
         if ID_REFERENCE_RE.search(value.text):
@@ -1547,7 +1557,7 @@ class Scan:
                 "user about using the key",
             )
 
-    def _check_proxy_config(self, path: str, block: Block, index: dict) -> None:
+    def _check_proxy_config(self, path: str, block: Block, index: ObjectIndex) -> None:
         mechanism = block.attributes.get("auth_mechanism")
         if mechanism is not None:
             value = value_of(mechanism.tokens)
@@ -1569,7 +1579,7 @@ class Scan:
             url, method = rule.item("url"), rule.item("http_method")
             if url is None:
                 continue
-            line = next(line for key, line, _ in rule.items if key == "url")
+            line = next(line for key, line, _ in rule.members if key == "url")
             if url.kind == "string" and method is not None and method.kind == "string":
                 pair = (url.text, method.text)
                 if pair in seen:
@@ -1587,7 +1597,7 @@ class Scan:
             self._check_url_placeholders(path, line, url, rule.item("resource"), index)
 
     def _check_url_placeholders(
-        self, path: str, line: int, url: Value, resource: Value | None, index: dict
+        self, path: str, line: int, url: Value, resource: Value | None, index: ObjectIndex
     ) -> None:
         if url.kind not in ("string", "template"):
             return
@@ -1625,7 +1635,7 @@ class Scan:
                     "or match the url with a regular expression without braces",
                 )
 
-    def _resource_block(self, value: Value | None, index: dict) -> tuple[str, Block] | None:
+    def _resource_block(self, value: Value | None, index: ObjectIndex) -> tuple[str, Block] | None:
         if value is None:
             return None
         match = re.fullmatch(r"permitio_resource\.([\w-]+)\.(?:key|id)", value.text)
@@ -1640,7 +1650,7 @@ class Scan:
             return next((e for e in resources if _literal(e[1], "key") == value.text), None)
         return None
 
-    def _resource_key(self, value: Value | None, index: dict) -> str | None:
+    def _resource_key(self, value: Value | None, index: ObjectIndex) -> str | None:
         if value is None:
             return None
         if value.kind == "string":
@@ -1653,7 +1663,7 @@ class Scan:
         )
         return _literal(entry[1], "key") if entry else None
 
-    def _role_resource(self, value: Value | None, index: dict) -> str | None:
+    def _role_resource(self, value: Value | None, index: ObjectIndex) -> str | None:
         if value is None:
             return None
         match = re.fullmatch(r"permitio_role\.([\w-]+)\.key", value.text)
@@ -1678,13 +1688,14 @@ class Scan:
             )
         return resources.pop() if len(resources) == 1 else None
 
-    def _check_role_derivation(self, path: str, block: Block, index: dict) -> None:
+    def _check_role_derivation(self, path: str, block: Block, index: ObjectIndex) -> None:
         values = {name: value_of(a.tokens) for name, a in block.attributes.items()}
         resource = self._resource_key(values.get("resource"), index)
         on_resource = self._resource_key(values.get("on_resource"), index)
         role = self._role_resource(values.get("role"), index)
         to_role = self._role_resource(values.get("to_role"), index)
-        if resource and on_resource and resource != on_resource and role and to_role:
+        # None and "" both mean a resource the scan could not tell.
+        if all((resource, on_resource, role, to_role)) and resource != on_resource:
             if (role, to_role) == (on_resource, resource):
                 return
             reversed_roles = (role, to_role) == (resource, on_resource)
@@ -1751,11 +1762,15 @@ class Scan:
 
     # -- Output ------------------------------------------------------------
 
-    def as_json(self) -> dict:
-        """The scan as one JSON document: the findings, the warnings and a summary."""
+    def counts(self) -> dict[str, int]:
+        """The number of findings of each safety."""
         counts = dict.fromkeys((SAFE, REVIEW, INFO), 0)
         for finding in self.findings:
             counts[finding.safety] += 1
+        return counts
+
+    def as_json(self) -> dict[str, object]:
+        """The scan as one JSON document: the findings, the warnings and a summary."""
         return {
             "root": str(self.root),
             "complete": self.complete,
@@ -1763,7 +1778,7 @@ class Scan:
             "warnings": self.warnings,
             "summary": {
                 "files_scanned": self.files,
-                "counts": counts,
+                "counts": self.counts(),
                 "ids": sorted({finding.id for finding in self.findings}, key=_id_order),
                 "locked_versions": self.locked,
                 "backends": self.backends,
@@ -1795,17 +1810,15 @@ def _is_object(block: Block) -> bool:
     return block.type in ("resource", "data") and len(block.labels) >= OBJECT_LABELS
 
 
-def _index_objects(
-    entries: list[tuple[str, Block]],
-) -> tuple[dict[tuple[str, str, str], tuple[str, Block]], set[str]]:
+def _index_objects(entries: list[tuple[str, Block]]) -> tuple[ObjectIndex, set[str]]:
     """Indexes a module's resource and data blocks.
 
     Returns:
         Each block with its path, by (block type, resource type, name), and the
         literal keys of the permitio_ blocks.
     """
-    index = {}
-    keys = set()
+    index: ObjectIndex = {}
+    keys: set[str] = set()
     for path, block in entries:
         if _is_object(block):
             index[(block.type, block.labels[0], block.labels[1])] = (path, block)
@@ -1883,7 +1896,9 @@ def _is_ci_file(relative: str) -> bool:
 
 def _id_order(entry: str) -> tuple[str, int]:
     match = re.match(r"([A-Z]+)(\d*)", entry)
-    return (match.group(1), int(match.group(2) or 0)) if match else (entry, 0)
+    if match is None:
+        return entry, 0
+    return str(match.group(1)), int(match.group(2) or 0)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1917,7 +1932,7 @@ def main(argv: list[str] | None = None) -> int:
             sys.stderr.write(
                 f"warning: {warning['path']}:{warning['line']}: {warning['message']}\n"
             )
-        counts = scan.as_json()["summary"]["counts"]
+        counts = scan.counts()
         sys.stderr.write(
             f"scanned {scan.files} .tf files: {counts[SAFE]} SAFE, {counts[REVIEW]} NEEDS-REVIEW, "
             f"{counts[INFO]} INFO{'' if scan.complete else '; the scan is incomplete'}\n"

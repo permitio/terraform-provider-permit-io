@@ -25,7 +25,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from typing import TYPE_CHECKING, ClassVar, TypeVar
+from typing import TYPE_CHECKING, Any, ClassVar, TypeVar
 from unittest import mock
 
 if TYPE_CHECKING:
@@ -104,7 +104,7 @@ def materialize(name: str, destination: Path) -> Path:
 
 
 def expected_findings(root: Path) -> set[tuple[str, int, str, str]]:
-    expected = set()
+    expected: set[tuple[str, int, str, str]] = set()
     for path in sorted(p for p in root.rglob("*") if p.is_file()):
         relative = path.relative_to(root).as_posix()
         if relative.startswith(".terraform/"):
@@ -118,7 +118,7 @@ def expected_findings(root: Path) -> set[tuple[str, int, str, str]]:
     return expected
 
 
-def run_scanner(*arguments: str) -> subprocess.CompletedProcess:
+def run_scanner(*arguments: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(  # noqa: S603 - this interpreter, the scanner, the test's arguments
         [sys.executable, str(SCANNER), *arguments],
         capture_output=True,
@@ -128,12 +128,12 @@ def run_scanner(*arguments: str) -> subprocess.CompletedProcess:
     )
 
 
-def scan_json(root: Path) -> tuple[int, dict]:
+def scan_json(root: Path) -> tuple[int, dict[str, Any]]:
     result = run_scanner(str(root), "--json")
     return result.returncode, json.loads(result.stdout)
 
 
-def found(document: dict) -> set[tuple[str, int, str, str]]:
+def found(document: dict[str, Any]) -> set[tuple[str, int, str, str]]:
     return {(f["path"], f["line"], f["id"], f["safety"]) for f in document["findings"]}
 
 
@@ -150,7 +150,7 @@ def guide_entries() -> dict[str, str]:
     An entry is a "### ID. Title" heading, or a "## ID: Title" bucket heading
     with no entries of its own (D, the deprecations).
     """
-    entries = {}
+    entries: dict[str, str] = {}
     bucket = None
     for line in GUIDE.read_text(encoding="utf-8").splitlines():
         entry = ENTRY_HEADING_RE.match(line)
@@ -169,7 +169,7 @@ def guide_entries() -> dict[str, str]:
 
 def guide_plan_impacts() -> dict[str, str]:
     """Maps each ID in the guide's summary table to its plan impact."""
-    impacts = {}
+    impacts: dict[str, str] = {}
     for line in GUIDE.read_text(encoding="utf-8").splitlines():
         if not line.startswith("| ["):
             continue
@@ -186,7 +186,7 @@ def is_plain_none(impact: str | None) -> bool:
 
 def changes_sections() -> dict[str, str]:
     """Maps each "### ID. Title" section of references/changes.md to its text."""
-    sections = {}
+    sections: dict[str, str] = {}
     current = None
     for line in CHANGES.read_text(encoding="utf-8").splitlines():
         heading = ENTRY_HEADING_RE.match(line)
@@ -195,14 +195,14 @@ def changes_sections() -> dict[str, str]:
             sections[current] = ""
         elif line.startswith(("## ", "# ")):
             current = None
-        elif current:
+        elif current is not None:
             sections[current] += line + "\n"
     return sections
 
 
 def field_line(section: str, name: str) -> str | None:
     match = re.search(rf"^- {name}:(.*(?:\n  .*)*)", section, re.MULTILINE)
-    return match.group(1) if match else None
+    return str(match.group(1)) if match else None
 
 
 class FixtureScanTest(unittest.TestCase):

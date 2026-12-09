@@ -121,3 +121,13 @@ repos:
     hooks:
       - id: ruff-check
       - id: ruff-format
+
+  # Type-checks the Python in skills/ against the floor in pyproject.toml's requires-python,
+  # with the rules in its [tool.ty.rules]. The hook runs ty through `uv check`, which fetches
+  # ty and, when none is found, a Python; --isolated keeps it from writing a uv.lock or a
+  # .venv into the repo.
+  - repo: https://github.com/astral-sh/ty-pre-commit
+    rev: fd00f93b7c358efd655079ccb094c0dc2afef32b  # frozen: v1.0.0
+    hooks:
+      - id: ty
+        args: [--isolated]

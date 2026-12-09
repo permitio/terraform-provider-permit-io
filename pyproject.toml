@@ -40,3 +40,9 @@ ban-relative-imports = "all"
     # unittest discovers the tests by path; skills/tests is not a package.
     "INP001",
 ]
+
+[tool.ty.rules]
+all = "error"
+# typing.override is new in Python 3.12, and the tests run on 3.9 with the standard library
+# only, so their setUp and tearDown methods cannot be marked.
+missing-override-decorator = "ignore"
