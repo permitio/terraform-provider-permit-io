@@ -148,7 +148,14 @@ jobs:
         shell: bash
         run: |
           go build -o "$RUNNER_TEMP/vulnscan" ./internal/acctest/vulnscan
-          "$RUNNER_TEMP/vulnscan" -mode source -accept .github/vulnscan-accept.txt ./...
+          # The report quotes the Go vulnerability database, so it prints inside stop-commands.
+          token=$(openssl rand -hex 16)
+          status=0
+          echo "::stop-commands::${token}"
+          "$RUNNER_TEMP/vulnscan" -mode source -accept .github/vulnscan-accept.txt ./... ||
+            status=$?
+          echo "::${token}::"
+          exit "$status"
 
   # Unit tests and offline provider tests, against the mock Permit API, on the
   # Terraform floor and latest line, OpenTofu 1.11, 1.12 and 1.13, and on Linux, macOS
@@ -555,9 +562,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TF_ACC_TERRAFORM_PATH: ${{ runner.temp }}/terraform/terraform
         run: |
-          prek run --all-files --show-diff-on-failure --color=never |
-            tee "$RUNNER_TEMP/prek.txt"
+          # The hooks print the files they check, so their output prints inside stop-commands.
+          token=$(openssl rand -hex 16)
+          status=0
+          echo "::stop-commands::${token}"
+          prek run --all-files --show-diff-on-failure --color=never \
+            >"$RUNNER_TEMP/prek.txt" 2>&1 || status=$?
+          cat "$RUNNER_TEMP/prek.txt"
+          echo "::${token}::"
           passed=$(grep -c 'Passed$' "$RUNNER_TEMP/prek.txt" || true)
+          if [[ $status -ne 0 ]]; then
+            exit "$status"
+          fi
           if [[ $passed -ne $EXPECTED_HOOKS ]]; then
             echo "::error title=prek::${passed} of ${EXPECTED_HOOKS} hooks passed; see the log."
             exit 2
@@ -589,9 +605,13 @@ jobs:
         shell: bash
         run: |
           go build -o "$RUNNER_TEMP/apicoverage" ./internal/acctest/apicoverage
+          # The report quotes the vendored spec, so it prints inside stop-commands.
+          token=$(openssl rand -hex 16)
           status=0
+          echo "::stop-commands::${token}"
           "$RUNNER_TEMP/apicoverage" >"$RUNNER_TEMP/coverage.md" || status=$?
           tee -a "$GITHUB_STEP_SUMMARY" <"$RUNNER_TEMP/coverage.md"
+          echo "::${token}::"
           exit "$status"
 
   # Regenerates the docs and formats the examples in a checkout directory that is
@@ -888,9 +908,15 @@ jobs:
           TF_ACC: "1"
           PERMITIO_API_KEY: ${{ secrets.PERMITIO_API_KEY_1_0 }}
           PERMITIO_TIMEOUT: 20
-        run: >-
+        run: |
+          # The test output carries Permit API responses, so it prints inside stop-commands.
+          token=$(openssl rand -hex 16)
+          status=0
+          echo "::stop-commands::${token}"
           go test -count=1 -json -cover -coverpkg=./... ./internal/provider/ |
-          "$RUNNER_TEMP/checkgotest"
+            "$RUNNER_TEMP/checkgotest" || status=$?
+          echo "::${token}::"
+          exit "$status"
 
       - name: Run tests with Terraform 1.1
         id: tests-1-1
@@ -899,9 +925,15 @@ jobs:
           TF_ACC: "1"
           PERMITIO_API_KEY: ${{ secrets.PERMITIO_API_KEY_1_1 }}
           PERMITIO_TIMEOUT: 20
-        run: >-
+        run: |
+          # The test output carries Permit API responses, so it prints inside stop-commands.
+          token=$(openssl rand -hex 16)
+          status=0
+          echo "::stop-commands::${token}"
           go test -count=1 -json -cover -coverpkg=./... ./internal/provider/ |
-          "$RUNNER_TEMP/checkgotest"
+            "$RUNNER_TEMP/checkgotest" || status=$?
+          echo "::${token}::"
+          exit "$status"
 
       - name: Run tests with Terraform 1.2
         id: tests-1-2
@@ -910,9 +942,15 @@ jobs:
           TF_ACC: "1"
           PERMITIO_API_KEY: ${{ secrets.PERMITIO_API_KEY_1_2 }}
           PERMITIO_TIMEOUT: 20
-        run: >-
+        run: |
+          # The test output carries Permit API responses, so it prints inside stop-commands.
+          token=$(openssl rand -hex 16)
+          status=0
+          echo "::stop-commands::${token}"
           go test -count=1 -json -cover -coverpkg=./... ./internal/provider/ |
-          "$RUNNER_TEMP/checkgotest"
+            "$RUNNER_TEMP/checkgotest" || status=$?
+          echo "::${token}::"
+          exit "$status"
 
       - name: Run tests with Terraform 1.3
         id: tests-1-3
@@ -921,9 +959,15 @@ jobs:
           TF_ACC: "1"
           PERMITIO_API_KEY: ${{ secrets.PERMITIO_API_KEY_1_3 }}
           PERMITIO_TIMEOUT: 20
-        run: >-
+        run: |
+          # The test output carries Permit API responses, so it prints inside stop-commands.
+          token=$(openssl rand -hex 16)
+          status=0
+          echo "::stop-commands::${token}"
           go test -count=1 -json -cover -coverpkg=./... ./internal/provider/ |
-          "$RUNNER_TEMP/checkgotest"
+            "$RUNNER_TEMP/checkgotest" || status=$?
+          echo "::${token}::"
+          exit "$status"
 
       - name: Run tests with Terraform 1.4
         id: tests-1-4
@@ -932,9 +976,15 @@ jobs:
           TF_ACC: "1"
           PERMITIO_API_KEY: ${{ secrets.PERMITIO_API_KEY_1_4 }}
           PERMITIO_TIMEOUT: 20
-        run: >-
+        run: |
+          # The test output carries Permit API responses, so it prints inside stop-commands.
+          token=$(openssl rand -hex 16)
+          status=0
+          echo "::stop-commands::${token}"
           go test -count=1 -json -cover -coverpkg=./... ./internal/provider/ |
-          "$RUNNER_TEMP/checkgotest"
+            "$RUNNER_TEMP/checkgotest" || status=$?
+          echo "::${token}::"
+          exit "$status"
 
       # A leg whose label no test step matches would pass without a test. Exits 2 when
       # no step whose id starts with tests- ran, and 1 when more than one did.
