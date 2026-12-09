@@ -327,19 +327,7 @@ jobs:
       - name: Check that CI needs every job
         env:
           WORKFLOW: .github/workflows/test.yml
-        run: |
-          jobs=$(yq '.jobs | keys | .[] | select(. != "ci")' "$WORKFLOW" | sort)
-          needs=$(yq '.jobs.ci.needs[]' "$WORKFLOW" | sort)
-          if [[ -z $jobs ]]; then
-            echo "::error title=CI needs::No jobs read from $WORKFLOW."
-            exit 2
-          fi
-          if [[ $jobs != "$needs" ]]; then
-            echo "::error title=CI needs::CI's needs must list every other job in $WORKFLOW."
-            diff <(echo "$jobs") <(echo "$needs") || true
-            exit 1
-          fi
-          echo "CI needs every other job: ${jobs//$'\n'/, }."
+        run: .github/scripts/ci-check-ci-needs.sh
       # release.yml calls this workflow from its tests job, and GitHub refuses the whole
       # release run when a job here asks for a permission that job does not grant, even
       # a job the release skips. Exits 1 when a grant is missing, and 2 when no
@@ -348,60 +336,14 @@ jobs:
         env:
           WORKFLOW: .github/workflows/test.yml
           RELEASE: .github/workflows/release.yml
-        run: |
-          if ! asked=$(yq '(.permissions, .jobs[].permissions) | select(. != null) |
-            to_entries | .[] | .key + " " + .value' "$WORKFLOW" | sort -u) ||
-            [[ -z $asked ]]; then
-            echo "::error title=Release permissions::No permissions read from $WORKFLOW."
-            exit 2
-          fi
-          if [[ $(yq '.jobs.tests.uses' "$RELEASE") != "./$WORKFLOW" ]]; then
-            echo "::error title=Release permissions::The tests job in $RELEASE does not" \
-              "call $WORKFLOW."
-            exit 2
-          fi
-          missing=""
-          while read -r scope level; do
-            granted=$(yq ".jobs.tests.permissions[\"$scope\"]" "$RELEASE")
-            case $level:$granted in
-              none:* | read:read | read:write | write:write) ;;
-              *) missing+="$scope: $level, " ;;
-            esac
-          done <<<"$asked"
-          if [[ -n $missing ]]; then
-            echo "::error title=Release permissions::The tests job in $RELEASE must grant" \
-              "${missing%, }."
-            exit 1
-          fi
-          echo "The release grants every permission test.yml asks for: ${asked//$'\n'/, }."
+        run: .github/scripts/ci-check-release-grants.sh
       # The offline job's Terraform legs run two versions: the floor, which is the
       # lower, and TERRAFORM_VERSION, whose linux_amd64 leg has TERRAFORM_SHA256.
       # Exits 1 when they do not, and 2 when no Terraform leg is read.
       - name: Check that the offline job tests the pinned Terraform
         env:
           WORKFLOW: .github/workflows/test.yml
-        run: |
-          legs='.jobs.offline.strategy.matrix.include[] | select(.cli == "terraform")'
-          linux='select(.version == strenv(TERRAFORM_VERSION) and .platform == "linux_amd64")'
-          versions=$(yq "$legs | .version" "$WORKFLOW" | sort -uV)
-          if [[ -z $versions ]]; then
-            echo "::error title=Terraform legs::No Terraform legs read from $WORKFLOW."
-            exit 2
-          fi
-          count=$(wc -l <<<"$versions")
-          highest=$(tail -n 1 <<<"$versions")
-          pinned=$(yq "$legs | $linux | .sha256" "$WORKFLOW")
-          if [[ $count -ne 2 || $highest != "$TERRAFORM_VERSION" ]]; then
-            echo "::error title=Terraform legs::The Terraform legs run ${versions//$'\n'/, };" \
-              "expected the floor and ${TERRAFORM_VERSION}."
-            exit 1
-          fi
-          if [[ $pinned != "$TERRAFORM_SHA256" ]]; then
-            echo "::error title=Terraform legs::The linux_amd64 leg of ${TERRAFORM_VERSION}" \
-              "has checksum '${pinned}', expected TERRAFORM_SHA256."
-            exit 1
-          fi
-          echo "The Terraform legs run ${versions//$'\n'/ and }."
+        run: .github/scripts/ci-check-terraform-legs.sh
       # The provider supports the versions the offline job tests: Terraform from its
       # lowest leg to the line of its highest (1.5.7 through 1.17), and OpenTofu from
       # the line of its lowest leg to that of its highest (1.11 through 1.13). Each file
@@ -414,93 +356,7 @@ jobs:
             README.md templates/index.md.tmpl templates/guides/version-1-upgrade.md.tmpl
             skills/terraform-provider-permit-io-1-migration/SKILL.md
             skills/terraform-provider-permit-io-1-migration/references/changes.md
-        run: |
-          versions() {
-            yq ".jobs.offline.strategy.matrix.include[] | select(.cli == \"$1\") | .version" \
-              "$WORKFLOW" | sort -uV
-          }
-          lines() {
-            sed -E 's/\.[0-9]+$//' | sort -uV
-          }
-          # joined prints its arguments as "a, b and c".
-          joined() {
-            local out=$1
-            shift
-            while (($# > 1)); do
-              out+=", $1"
-              shift
-            done
-            if (($# == 1)); then
-              out+=" and $1"
-            fi
-            echo "$out"
-          }
-          terraform=$(versions terraform)
-          tofu=$(versions tofu)
-          if [[ -z $terraform || -z $tofu ]]; then
-            echo "::error title=Declared versions::No Terraform or OpenTofu legs read from" \
-              "$WORKFLOW."
-            exit 2
-          fi
-          # Terraform's floor is the release of its lowest leg; the other versions are lines.
-          tf_floor=$(head -n 1 <<<"$terraform")
-          tf_ceiling=$(tail -n 1 <<<"$terraform" | lines)
-          tofu_floor=$(head -n 1 <<<"$tofu" | lines)
-          tofu_ceiling=$(tail -n 1 <<<"$tofu" | lines)
-          # shellcheck disable=SC2046 # one argument for each version
-          tf_tested=$(joined "$tf_floor" $(sed 1d <<<"$terraform" | lines))
-          # shellcheck disable=SC2046 # one argument for each version
-          tofu_tested=$(joined $(lines <<<"$tofu"))
-          ranges=("$tf_floor through $tf_ceiling" "$tofu_floor through $tofu_ceiling")
-          # The phrases that declare versions. A range, floor, ceiling or list of tested
-          # versions must be one the legs give, and an open range is never one.
-          version='[0-9]+\.[0-9]+(\.[0-9]+)?'
-          product='((Terraform|OpenTofu) )?'
-          open=' or later| or newer| and later| and newer| or above| or higher|\+'
-          patterns=(
-            "$product$version through $version"
-            "(Terraform|OpenTofu) $version($open)"
-            "$product(below|older than|above|newer than) $product$version"
-            "run on $product$version((, $version)* and $version)?"
-            "required_version = \">= $version\""
-          )
-          allowed=$(printf '%s\n' \
-            "${ranges[0]}" "Terraform ${ranges[0]}" "${ranges[1]}" "OpenTofu ${ranges[1]}" \
-            "below $tf_floor" "Terraform below $tf_floor" \
-            "below $tofu_floor" "OpenTofu below $tofu_floor" \
-            "above $tf_ceiling" "Terraform above $tf_ceiling" \
-            "above $tofu_ceiling" "OpenTofu above $tofu_ceiling" \
-            "run on $tf_tested" "run on Terraform $tf_tested" \
-            "run on $tofu_tested" "run on OpenTofu $tofu_tested" \
-            "required_version = \">= $tf_floor\"")
-          wrong=""
-          for file in $DECLARING; do
-            # One line, with each Markdown link replaced by its text.
-            text=$(tr -s ' \n' ' ' <"$file" | sed -E 's/\[([^]]*)\]\([^)]*\)/\1/g')
-            for range in "${ranges[@]}"; do
-              if [[ $text != *"$range"* ]]; then
-                wrong+="$file lacks \"$range\", "
-              fi
-            done
-            for pattern in "${patterns[@]}"; do
-              while IFS= read -r phrase; do
-                # "older than" counts as "below", and "Terraform below" as "below Terraform".
-                canonical=$(sed -E 's/older than/below/; s/newer than/above/;
-                  s/^(below|above) (Terraform|OpenTofu) /\2 \1 /' <<<"$phrase")
-                if [[ -n $phrase ]] && ! grep -qxF -- "$canonical" <<<"$allowed"; then
-                  wrong+="$file declares \"$phrase\", "
-                fi
-              done < <(grep -oE -- "$pattern" <<<"$text" || true)
-            done
-          done
-          if [[ -n $wrong ]]; then
-            echo "::error title=Declared versions::Declare only the tested versions," \
-              "Terraform ${ranges[0]} (tests on $tf_tested) and OpenTofu ${ranges[1]}" \
-              "(tests on $tofu_tested): ${wrong%, }."
-            exit 1
-          fi
-          echo "Every file declares Terraform ${ranges[0]} and OpenTofu ${ranges[1]}, and no" \
-            "other range, floor, ceiling or tested list."
+        run: .github/scripts/ci-check-declared-versions.sh
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
         id: go
         with:
@@ -973,29 +829,7 @@ jobs:
         env:
           LABEL: ${{ matrix.terraform }}
           STEPS: ${{ toJSON(steps) }}
-        run: |
-          if ! succeeded=$(jq -r '[to_entries[] | select(.key | startswith("tests-")) |
-            select(.value.outcome == "success") | .key] | join(" ")' <<<"$STEPS"); then
-            echo "::error title=Acceptance tests::Could not read the step outcomes."
-            exit 2
-          fi
-          read -ra ran <<<"$succeeded"
-          case ${#ran[@]} in
-            1)
-              echo "Terraform ${LABEL} ran its tests in step ${ran[0]}."
-              ;;
-            0)
-              echo "::error title=Acceptance tests::No test step ran for Terraform" \
-                "${LABEL}. Give the leg a step with an id that starts with tests- and an" \
-                "if that matches its label."
-              exit 2
-              ;;
-            *)
-              echo "::error title=Acceptance tests::Test steps ${ran[*]} all ran for" \
-                "Terraform ${LABEL}; give each label one step."
-              exit 1
-              ;;
-          esac
+        run: .github/scripts/ci-check-test-step.sh
 
   # The migration skill's tests (skill.yml), on every event like the other jobs, so
   # CI gates them and a release runs them through its call of this workflow.
@@ -1025,22 +859,4 @@ jobs:
           NEEDS: ${{ toJSON(needs) }}
           EVENT: ${{ github.event_name }}
           EXPECTED_JOBS: 10
-        run: |
-          if ! results=$(jq -r 'to_entries[] | "\(.key) \(.value.result)"' <<<"$NEEDS"); then
-            echo "::error title=CI::Could not read the job results."
-            exit 2
-          fi
-          printf '%s\n' "$results"
-          count=$(grep -c . <<<"$results" || true)
-          if [[ $count -ne $EXPECTED_JOBS ]]; then
-            echo "::error title=CI::${count} job results, expected ${EXPECTED_JOBS}."
-            exit 2
-          fi
-          failed=$(grep -v ' success$' <<<"$results" || true)
-          if [[ $EVENT == push || $EVENT == workflow_dispatch ]]; then
-            failed=$(grep -vx 'dependency-review skipped' <<<"$failed" || true)
-          fi
-          if [[ -n $failed ]]; then
-            echo "::error title=CI::Jobs that did not succeed: ${failed//$'\n'/, }"
-            exit 1
-          fi
+        run: .github/scripts/ci-check-needed-jobs.sh
