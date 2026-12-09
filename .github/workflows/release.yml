@@ -224,15 +224,23 @@ jobs:
       attestations: write  # stores the attestations for gh attestation verify
       artifact-metadata: write  # records the attestations' artifacts
     steps:
+      # The tagged commit, for the release scripts and terraform-registry-manifest.json.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
           name: release-build
           path: dist
+      # GoReleaser publishes the manifest from the repository root under the release's
+      # name and lists it in the checksums, but does not write it to dist.
       - name: Check the files against the checked checksums
         env:
           TAG: ${{ github.ref_name }}
           CHECKED_SUMS: ${{ needs.artifacts.outputs.sha256sums }}
         run: |
+          cp terraform-registry-manifest.json \
+            "dist/terraform-provider-permit-io_${TAG#v}_manifest.json"
           sums="terraform-provider-permit-io_${TAG#v}_SHA256SUMS"
           printf '%s\n' "$CHECKED_SUMS" >"$RUNNER_TEMP/checked_SHA256SUMS"
           cmp "$RUNNER_TEMP/checked_SHA256SUMS" "dist/$sums"
