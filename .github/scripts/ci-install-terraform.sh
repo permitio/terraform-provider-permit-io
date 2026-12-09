@@ -5,7 +5,7 @@
 # place that names HashiCorp's releases host; every workflow that installs
 # Terraform calls it.
 #
-# usage: install-terraform.sh VERSION PLATFORM SHA256 DIR
+# usage: ci-install-terraform.sh VERSION PLATFORM SHA256 DIR
 #   VERSION   an exact release, such as 1.17.2
 #   PLATFORM  the release's platform, such as linux_amd64, darwin_arm64 or windows_amd64
 #   SHA256    the SHA-256 of the release's zip for PLATFORM

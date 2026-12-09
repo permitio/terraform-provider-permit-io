@@ -60,7 +60,7 @@ jobs:
               "TERRAFORM_SHA256 from $WORKFLOW."
             exit 2
           fi
-          bash .github/scripts/install-terraform.sh "$version" linux_amd64 "$sha256" \
+          bash .github/scripts/ci-install-terraform.sh "$version" linux_amd64 "$sha256" \
             "$RUNNER_TEMP/terraform"
           "$RUNNER_TEMP/terraform/terraform" version
       # The gremlins version is the one .tool-versions names. Gremlins does not sign its

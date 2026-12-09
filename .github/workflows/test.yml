@@ -64,7 +64,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Install gitleaks
-        run: .github/scripts/install-gitleaks.sh "$RUNNER_TEMP/gitleaks"
+        run: .github/scripts/ci-install-gitleaks.sh "$RUNNER_TEMP/gitleaks"
       - name: Scan the commits for secrets
         env:
           EVENT_NAME: ${{ github.event_name }}
@@ -72,7 +72,7 @@ jobs:
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PUSH_BEFORE: ${{ github.event.before }}
           HEAD_SHA: ${{ github.sha }}
-        run: .github/scripts/gitleaks-range.sh
+        run: .github/scripts/ci-gitleaks-range.sh
 
   build:
     name: Build
@@ -232,7 +232,7 @@ jobs:
         with:
           go-version-file: 'go.mod'
       - run: go mod download
-      # Terraform is installed by install-terraform.sh, which checks the zip against
+      # Terraform is installed by ci-install-terraform.sh, which checks the zip against
       # the leg's checksum. OpenTofu's zip is checked here, with the same rule: the
       # sha256sum on macOS takes no --check or --strict, so the macOS leg uses shasum.
       - name: Install ${{ matrix.cli }} ${{ matrix.version }}
@@ -244,7 +244,7 @@ jobs:
         run: |
           case $CLI in
             terraform)
-              bash .github/scripts/install-terraform.sh "$CLI_VERSION" "$PLATFORM" \
+              bash .github/scripts/ci-install-terraform.sh "$CLI_VERSION" "$PLATFORM" \
                 "$CLI_SHA256" "$RUNNER_TEMP/cli"
               ;;
             tofu)
@@ -529,7 +529,7 @@ jobs:
       # tests never fall back to a terraform on the runner's PATH or download one.
       - name: Install Terraform
         run: |
-          bash .github/scripts/install-terraform.sh "$TERRAFORM_VERSION" linux_amd64 \
+          bash .github/scripts/ci-install-terraform.sh "$TERRAFORM_VERSION" linux_amd64 \
             "$TERRAFORM_SHA256" "$RUNNER_TEMP/terraform"
           "$RUNNER_TEMP/terraform/terraform" version
       # actionlint runs shellcheck on the run: blocks only when shellcheck is on PATH,
@@ -635,7 +635,7 @@ jobs:
       # the floor), on PATH for terraform fmt and tfplugindocs.
       - name: Install Terraform
         run: |
-          bash .github/scripts/install-terraform.sh "$TERRAFORM_VERSION" linux_amd64 \
+          bash .github/scripts/ci-install-terraform.sh "$TERRAFORM_VERSION" linux_amd64 \
             "$TERRAFORM_SHA256" "$RUNNER_TEMP/terraform"
           echo "$RUNNER_TEMP/terraform" >>"$GITHUB_PATH"
       # The committed pages are deleted first, so a page that go generate does not
@@ -865,7 +865,7 @@ jobs:
           TF_VERSION: ${{ matrix.version }}
           TF_SHA256: ${{ matrix.sha256 }}
         run: |
-          bash .github/scripts/install-terraform.sh "$TF_VERSION" linux_amd64 "$TF_SHA256" \
+          bash .github/scripts/ci-install-terraform.sh "$TF_VERSION" linux_amd64 "$TF_SHA256" \
             "$RUNNER_TEMP/terraform"
           echo "$RUNNER_TEMP/terraform" >>"$GITHUB_PATH"
           echo "TF_ACC_TERRAFORM_PATH=$RUNNER_TEMP/terraform/terraform" >>"$GITHUB_ENV"

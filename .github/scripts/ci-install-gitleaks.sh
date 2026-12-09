@@ -4,7 +4,7 @@
 # match GITLEAKS_SHA256 below before it is unpacked, so a release asset replaced
 # after it was pinned never runs.
 #
-# usage: install-gitleaks.sh DIR
+# usage: ci-install-gitleaks.sh DIR
 #
 # Run it from the repository root, which holds .tool-versions.
 # Exit codes: 0 installed, 1 the archive does not match GITLEAKS_SHA256, and 2 any
