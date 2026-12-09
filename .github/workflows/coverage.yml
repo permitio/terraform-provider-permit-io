@@ -76,7 +76,7 @@ jobs:
             text="${GITHUB_REPOSITORY} weekly API spec drift check: ${result}. ${RUN_URL}"
             jq -n --arg text "$text" '{text: $text}' |
               curl -fsS --retry 3 -X POST -H 'Content-Type: application/json' \
-                --data @- "$SLACK_WEBHOOK_URL" ||
+                --config <(printf 'url = "%s"\n' "$SLACK_WEBHOOK_URL") --data @- ||
               echo "::warning title=Slack::Could not post the result to Slack."
           fi
           case ${STATUS:-2} in
