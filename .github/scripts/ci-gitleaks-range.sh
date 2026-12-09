@@ -56,8 +56,21 @@ if [[ $commits -eq 0 ]]; then
 fi
 
 echo "Scanning ${commits} commits in ${base}..${head}."
+config=()
 if [[ -f .gitleaks.toml ]]; then
-  gitleaks git --redact --no-banner --config .gitleaks.toml --log-opts="$base..$head" .
-else
-  gitleaks git --redact --no-banner --log-opts="$base..$head" .
+  config=(--config .gitleaks.toml)
 fi
+report=${RUNNER_TEMP:-${TMPDIR:-/tmp}}/gitleaks-range.json
+status=0
+gitleaks git --redact --no-banner "${config[@]}" --report-format json --report-path "$report" \
+  --log-opts="$base..$head" . || status=$?
+# Each finding's rule, place and commit. File names come from the commits, so they print
+# inside stop-commands.
+if [[ $status -ne 0 && -s $report ]]; then
+  findings=${report%.json}.txt
+  if jq -r '.[] | "\(.RuleID) in \(.File):\(.StartLine), commit \(.Commit)"' "$report" \
+    >"$findings"; then
+    "$(dirname "$0")/report-print-guarded.sh" "$findings" || true
+  fi
+fi
+exit "$status"
