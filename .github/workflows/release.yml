@@ -77,7 +77,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: write  # for test.yml's dependency review, which a release run skips
-    uses: ./.github/workflows/test.yml
+    uses: ./.github/workflows/test.yml # zizmor: ignore[self-repository] actionlint v1.7.12 rejects the $/ form
     secrets:
       PERMITIO_API_KEY_1_0: ${{ secrets.PERMITIO_API_KEY_1_0 }}
       PERMITIO_API_KEY_1_1: ${{ secrets.PERMITIO_API_KEY_1_1 }}
