@@ -3,9 +3,13 @@
 # .github/workflows/test.yml runs them on every file for each pull request. A local run gets
 # CI's result only with CI's shellcheck version on PATH and GH_TOKEN set: see the actionlint
 # and zizmor hooks. Each rev is a release's commit SHA and its `# frozen:` comment names the
-# tag; Dependabot updates both. To move them by hand: `prek update --freeze --cooldown-days 7`.
+# tag; Dependabot updates both. To move them by hand: `prek update`, which the `update:` block
+# below holds to releases at least 7 days old and to frozen SHAs.
 # The local hooks need Go on PATH (go.mod's toolchain).
 minimum_prek_version: "0.5.4"
+update:
+  cooldown_days: 7
+  freeze: true
 
 repos:
   # The golangci-lint version is set only here: CI lints through these hooks. The manifest
