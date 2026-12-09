@@ -1,0 +1,10 @@
+# Settings for the Python in skills/: the 1.0 migration skill's scanner, which uses the
+# standard library only, and its tests. Nothing here is built or published: with no
+# [build-system], uv never builds or installs the project.
+[project]
+name = "terraform-provider-permit-io-skills"
+version = "1.0.0"
+description = "The 1.0 migration skill's scanner and tests"
+# The oldest Python that SKILL.md promises the scanner runs on: ty checks the code against it.
+requires-python = ">=3.9"
+dependencies = []
