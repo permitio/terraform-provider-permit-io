@@ -1,0 +1,9 @@
+# Settings for typos, the spell checker in .pre-commit-config.yaml.
+
+[files]
+extend-exclude = [
+  # The Permit API's OpenAPI spec as apicoverage -update-lock vendors it: its paths, fields
+  # and values are the API's, and coverage/spec.lock.json pins its sha256, which a fix that
+  # the hook's --write-changes made would break.
+  "coverage/openapi.json",
+]
