@@ -2,9 +2,9 @@
 # releases of the provider: fetches it from the URL coverage/spec.lock.json pins,
 # reports how it drifted from the vendored coverage/openapi.json, leaving
 # descriptions, summaries, titles and examples aside, and runs the coverage check
-# against it. The report goes to the job summary and, when the SLACK_WEBHOOK_URL
-# secret is set, the result to Slack. The run fails when the spec drifted, the
-# check finds untriaged operations or decode failures, or the check did not run.
+# against it. The result goes to the job summary and to Slack, through the
+# SLACK_WEBHOOK_URL secret. The run fails when the check did not run or Slack did not
+# accept the message; drift and untriaged operations are reported, not failed on.
 # Drift is fixed by a pull request that updates the vendored spec and its lock and
 # triages the changes; CLAUDE.md says how.
 name: Weekly API spec drift check
@@ -19,6 +19,10 @@ permissions: {}
 concurrency:
   group: ${{ github.workflow }}
   cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash --noprofile --norc -euo pipefail {0}
 
 jobs:
   drift:
@@ -37,49 +41,41 @@ jobs:
           cache: false
       - run: go build -o "$RUNNER_TEMP/apicoverage" ./internal/acctest/apicoverage
       # Records apicoverage's exit code, 0 (no drift, check passed), 1 (drift or
-      # findings) or 2 (did not run), and passes, so the report step sees it. A
-      # failed fetch leaves no status, which the report counts as not having run.
+      # findings) or 2 (did not run), and passes, so the report step sees it. A failed
+      # fetch leaves no status, which the report counts as not having run. The report
+      # holds text from the live spec, so it is printed inside stop-commands.
       - name: Check the live spec
         id: check
-        shell: bash
         run: |
           url=$(jq -r .url coverage/spec.lock.json)
           curl -fsSL --retry 3 --retry-connrefused -o "$RUNNER_TEMP/live.json" "$url"
           status=0
           "$RUNNER_TEMP/apicoverage" -live "$RUNNER_TEMP/live.json" \
             >"$RUNNER_TEMP/report.md" || status=$?
-          cat "$RUNNER_TEMP/report.md"
+          .github/scripts/report-print-guarded.sh "$RUNNER_TEMP/report.md"
           echo "status=$status" >>"$GITHUB_OUTPUT"
+      # Writes the job summary and the Slack message. It exits 0 whatever the check
+      # found: the steps after it decide the run's result.
       - name: Report
-        if: always()
-        shell: bash
+        id: report
+        if: ${{ !cancelled() }}
         env:
           STATUS: ${{ steps.check.outputs.status }}
-          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          REPOSITORY: ${{ github.repository }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: |
-          case ${STATUS:-2} in
-            0) result="no drift, and the coverage check passed" ;;
-            1) result="the live spec drifted or the coverage check found problems" ;;
-            *) result="the check did not run" ;;
-          esac
-          summary="Permit API spec against the vendored one: ${result}."
-          echo "$summary"
-          {
-            echo "### Weekly API spec drift check"
-            echo "$summary"
-            if [[ -f $RUNNER_TEMP/report.md ]]; then
-              cat "$RUNNER_TEMP/report.md"
-            fi
-          } >>"$GITHUB_STEP_SUMMARY"
-          if [[ -n $SLACK_WEBHOOK_URL ]]; then
-            text="${GITHUB_REPOSITORY} weekly API spec drift check: ${result}. ${RUN_URL}"
-            jq -n --arg text "$text" '{text: $text}' |
-              curl -fsS --retry 3 -X POST -H 'Content-Type: application/json' \
-                --config <(printf 'url = "%s"\n' "$SLACK_WEBHOOK_URL") --data @- ||
-              echo "::warning title=Slack::Could not post the result to Slack."
-          fi
-          case ${STATUS:-2} in
-            0 | 1) exit "$STATUS" ;;
-            *) exit 2 ;;
-          esac
+          SCAN_DIR: ${{ runner.temp }}
+        run: .github/scripts/report-api-drift.sh
+      - name: Post the result to Slack
+        id: post
+        if: ${{ !cancelled() }}
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          SECRET_NAME: SLACK_WEBHOOK_URL
+        run: .github/scripts/report-post-slack.sh "$RUNNER_TEMP/slack.txt"
+      # Fails the run when the check did not run. A check that found drift passes here:
+      # the Slack message carries that signal.
+      - name: Fail when the check did not run
+        if: ${{ !cancelled() }}
+        env:
+          STATUS: ${{ steps.report.outputs.status }}
+        run: exit "${STATUS:-2}"
