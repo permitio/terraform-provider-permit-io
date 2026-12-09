@@ -68,12 +68,8 @@ jobs:
               "TERRAFORM_SHA256 from $WORKFLOW."
             exit 2
           fi
-          release="https://releases.hashicorp.com/terraform/${version}"
-          zip="$RUNNER_TEMP/terraform.zip"
-          curl -fsSL --retry 3 --retry-connrefused -o "$zip" \
-            "${release}/terraform_${version}_linux_amd64.zip"
-          echo "${sha256}  ${zip}" | sha256sum --check --strict
-          unzip -q "$zip" -d "$RUNNER_TEMP/terraform"
+          bash .github/scripts/install-terraform.sh "$version" linux_amd64 "$sha256" \
+            "$RUNNER_TEMP/terraform"
           "$RUNNER_TEMP/terraform/terraform" version
       - name: Install gremlins
         run: |

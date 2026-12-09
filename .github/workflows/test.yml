@@ -232,11 +232,10 @@ jobs:
         with:
           go-version-file: 'go.mod'
       - run: go mod download
-      # Runs in RUNNER_TEMP with relative paths, which bash reads the same way on
-      # every runner. The sha256sum on macOS takes no --check or --strict, so the
-      # macOS leg uses shasum.
+      # Terraform is installed by install-terraform.sh, which checks the zip against
+      # the leg's checksum. OpenTofu's zip is checked here, with the same rule: the
+      # sha256sum on macOS takes no --check or --strict, so the macOS leg uses shasum.
       - name: Install ${{ matrix.cli }} ${{ matrix.version }}
-        working-directory: ${{ runner.temp }}
         env:
           CLI: ${{ matrix.cli }}
           CLI_VERSION: ${{ matrix.version }}
@@ -245,24 +244,25 @@ jobs:
         run: |
           case $CLI in
             terraform)
-              release="https://releases.hashicorp.com/terraform/${CLI_VERSION}"
+              bash .github/scripts/install-terraform.sh "$CLI_VERSION" "$PLATFORM" \
+                "$CLI_SHA256" "$RUNNER_TEMP/cli"
               ;;
             tofu)
               release="https://github.com/opentofu/opentofu/releases/download/v${CLI_VERSION}"
+              curl -fsSL --retry 3 --retry-connrefused -o "$RUNNER_TEMP/cli.zip" \
+                "${release}/${CLI}_${CLI_VERSION}_${PLATFORM}.zip"
+              if [[ $RUNNER_OS == macOS ]]; then
+                echo "${CLI_SHA256}  $RUNNER_TEMP/cli.zip" | shasum -a 256 --check --strict
+              else
+                echo "${CLI_SHA256}  $RUNNER_TEMP/cli.zip" | sha256sum --check --strict
+              fi
+              unzip -q "$RUNNER_TEMP/cli.zip" -d "$RUNNER_TEMP/cli"
               ;;
             *)
               echo "::error title=Install::Unknown CLI ${CLI}."
               exit 2
               ;;
           esac
-          curl -fsSL --retry 3 --retry-connrefused -o cli.zip \
-            "${release}/${CLI}_${CLI_VERSION}_${PLATFORM}.zip"
-          if [[ $RUNNER_OS == macOS ]]; then
-            echo "${CLI_SHA256}  cli.zip" | shasum -a 256 --check --strict
-          else
-            echo "${CLI_SHA256}  cli.zip" | sha256sum --check --strict
-          fi
-          unzip -q cli.zip -d cli
       # checkgotest exits 1 when a test fails or skips, and 2 when no test runs or a
       # required test never runs: the tenant test against the mock, the upgrade test
       # from v0.0.27, the consumer fixtures test, or the test that validates every
@@ -524,12 +524,8 @@ jobs:
       # tests never fall back to a terraform on the runner's PATH or download one.
       - name: Install Terraform
         run: |
-          release="https://releases.hashicorp.com/terraform/${TERRAFORM_VERSION}"
-          zip="$RUNNER_TEMP/terraform.zip"
-          curl -fsSL --retry 3 --retry-connrefused -o "$zip" \
-            "${release}/terraform_${TERRAFORM_VERSION}_linux_amd64.zip"
-          echo "${TERRAFORM_SHA256}  ${zip}" | sha256sum --check --strict
-          unzip -q "$zip" -d "$RUNNER_TEMP/terraform"
+          bash .github/scripts/install-terraform.sh "$TERRAFORM_VERSION" linux_amd64 \
+            "$TERRAFORM_SHA256" "$RUNNER_TEMP/terraform"
           "$RUNNER_TEMP/terraform/terraform" version
       # actionlint runs shellcheck on the run: blocks only when shellcheck is on PATH,
       # and skips it without a word otherwise.
@@ -634,12 +630,8 @@ jobs:
       # the floor), on PATH for terraform fmt and tfplugindocs.
       - name: Install Terraform
         run: |
-          release="https://releases.hashicorp.com/terraform/${TERRAFORM_VERSION}"
-          zip="$RUNNER_TEMP/terraform.zip"
-          curl -fsSL --retry 3 --retry-connrefused -o "$zip" \
-            "${release}/terraform_${TERRAFORM_VERSION}_linux_amd64.zip"
-          echo "${TERRAFORM_SHA256}  ${zip}" | sha256sum --check --strict
-          unzip -q "$zip" -d "$RUNNER_TEMP/terraform"
+          bash .github/scripts/install-terraform.sh "$TERRAFORM_VERSION" linux_amd64 \
+            "$TERRAFORM_SHA256" "$RUNNER_TEMP/terraform"
           echo "$RUNNER_TEMP/terraform" >>"$GITHUB_PATH"
       # The committed pages are deleted first, so a page that go generate does not
       # write shows up as deleted and the count below is of pages it wrote.
@@ -868,12 +860,8 @@ jobs:
           TF_VERSION: ${{ matrix.version }}
           TF_SHA256: ${{ matrix.sha256 }}
         run: |
-          name="terraform_${TF_VERSION}_linux_amd64.zip"
-          zip="$RUNNER_TEMP/$name"
-          curl -fsSL --retry 3 --retry-connrefused -o "$zip" \
-            "https://releases.hashicorp.com/terraform/${TF_VERSION}/${name}"
-          echo "${TF_SHA256}  ${zip}" | sha256sum --check --strict
-          unzip -q "$zip" -d "$RUNNER_TEMP/terraform"
+          bash .github/scripts/install-terraform.sh "$TF_VERSION" linux_amd64 "$TF_SHA256" \
+            "$RUNNER_TEMP/terraform"
           echo "$RUNNER_TEMP/terraform" >>"$GITHUB_PATH"
           echo "TF_ACC_TERRAFORM_PATH=$RUNNER_TEMP/terraform/terraform" >>"$GITHUB_ENV"
           "$RUNNER_TEMP/terraform/terraform" version
