@@ -3,20 +3,13 @@
 .DS_Store
 example.tf
 terraform.tfplan
-terraform.tfstate
 .terraform.lock.hcl
-.terraform.tfstate.lock.info
 bin/
 dist/
 modules-dev/
 /pkg/
-website/.vagrant
-website/.bundle
-website/build
-website/node_modules
 .vagrant/
 *.backup
-./*.tfstate
 .terraform/
 *.log
 *.bak
@@ -25,16 +18,21 @@ website/node_modules
 .idea
 *.iml
 *.test
-*.iml
 
-website/vendor
-
-# Test exclusions
-!command/test-fixtures/**/*.tfstate
-!command/test-fixtures/**/.terraform/
-
-# Keep windows files with windows line endings
-*.winfile eol=crlf
+# Credentials and Terraform state, which holds every attribute in clear text. The tracked
+# internal/acctest/mockpermit/credentials.go holds fakes only, hence the .go exception.
+.env*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.tfstate*
+*.tfvars
+.terraformrc
+terraform.rc
+credentials*
+!credentials*.go
 
 # Local claude configuration
 .claude/settings.local.json
