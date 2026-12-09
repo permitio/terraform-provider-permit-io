@@ -1003,7 +1003,7 @@ jobs:
     name: Migration skill
     permissions:
       contents: read
-    uses: ./.github/workflows/skill.yml
+    uses: ./.github/workflows/skill.yml  # zizmor: ignore[self-repository] actionlint v1.7.12 rejects the $/ form
 
   # The one check to require. It runs whatever happened to the jobs it needs, since
   # a skipped required check counts as passing, and fails unless each of them
