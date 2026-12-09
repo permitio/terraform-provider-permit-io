@@ -305,11 +305,10 @@ jobs:
   # tidy, the unit and offline tests, govulncheck, actionlint, zizmor and shellcheck;
   # their revs set the versions, and the golangci-lint version is set only there.
   # zizmor gets the job's read-only token for its online audits: a GitHub API outage
-  # or rate limit fails the job, and a re-run settles it. Dependabot doesn't update
-  # PREK_VERSION and PREK_SHA256, so bump them by hand when you run
-  # `prek update --freeze --cooldown-days 7`: PREK_VERSION to the newest prek release
-  # at least 7 days old, PREK_SHA256 to its linux x86_64 archive checksum from that
-  # release's .sha256 asset.
+  # or rate limit fails the job, and a re-run settles it. The prek version is the one
+  # .tool-versions names. Dependabot updates neither it nor PREK_SHA256, so bump both by
+  # hand to the newest prek release at least 7 days old, with PREK_SHA256 set to that
+  # release's linux x86_64 archive checksum from its .sha256 asset.
   prek:
     name: prek
     runs-on: ubuntu-24.04
@@ -319,8 +318,6 @@ jobs:
     concurrency:
       group: ${{ github.workflow }}-${{ github.ref }}-prek
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-    env:
-      PREK_VERSION: 0.6.0
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -512,10 +509,18 @@ jobs:
         env:
           PREK_SHA256: 90306caeeb22da633a36fc4c4d9a1f7eda1fe52fc3f980c6697533ed608ec5b5
         run: |
+          version=$(awk '$1 == "prek" { print $2 }' .tool-versions)
+          if [[ ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error title=prek::.tool-versions names no prek release such as" \
+              "'prek 0.6.0'; found '${version}'."
+            exit 2
+          fi
+          # The cache key below reads PREK_VERSION, so it is set for the later steps.
+          echo "PREK_VERSION=${version}" >>"$GITHUB_ENV"
           asset=prek-x86_64-unknown-linux-gnu
           archive="$RUNNER_TEMP/$asset.tar.gz"
           curl -fsSL --retry 3 --retry-connrefused -o "$archive" \
-            "https://github.com/j178/prek/releases/download/v${PREK_VERSION}/${asset}.tar.gz"
+            "https://github.com/j178/prek/releases/download/v${version}/${asset}.tar.gz"
           echo "${PREK_SHA256}  ${archive}" | sha256sum --check --strict
           tar -xzf "$archive" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/$asset" >>"$GITHUB_PATH"
