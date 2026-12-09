@@ -76,9 +76,8 @@ repos:
 
   # Audits the workflows and .github/dependabot.yml. The online audits (impostor commits,
   # known-vulnerable actions, ref confusion) run only with GH_TOKEN set, as in CI: without it
-  # a local run skips them and can pass what CI fails. A finding is fixed, or ignored in
-  # .github/zizmor.yml or inline on its own line with the reason beside it:
-  # `# zizmor: ignore[<rule>] <reason>`.
+  # a local run skips them and can pass what CI fails. A finding is fixed, or ignored inline
+  # on its own line with the reason beside it: `# zizmor: ignore[<rule>] <reason>`.
   - repo: https://github.com/zizmorcore/zizmor-pre-commit
     rev: c7d31dc612dffdd4d3b2f2b88b9660d3ab057ee8  # frozen: v1.33.1
     hooks:
@@ -87,8 +86,6 @@ repos:
           - --no-progress
           - --persona=regular
           - --format=plain
-          - --config
-          - .github/zizmor.yml
           - .
         pass_filenames: false
 
