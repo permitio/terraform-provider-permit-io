@@ -4,6 +4,11 @@
 # vulnerabilities, its files are checked, and only then, once a reviewer approves
 # the release environment's deployment, is it built again, signed and published.
 # The second build must match the checked one file for file.
+#
+# Beside publishing, attest records build provenance and an SBOM for the checked
+# files, and verify checks the published files against them. Neither can stop a
+# release: attest runs with publish, and verify and notify run after it. notify posts
+# the outcome to Slack.
 name: Release
 
 on:
@@ -18,6 +23,10 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
 
+defaults:
+  run:
+    shell: bash --noprofile --norc -euo pipefail {0}
+
 env:
   # The number of platforms .goreleaser.yml builds for, and so of binaries to scan.
   PLATFORMS: 13
@@ -31,7 +40,6 @@ jobs:
       contents: read
     steps:
       - name: Check that the tag is a version
-        shell: bash
         env:
           TAG: ${{ github.ref_name }}
         run: |
@@ -49,7 +57,6 @@ jobs:
       # an unmerged branch, before anything is built. It does not stop a tag pushed on
       # purpose: the workflow runs from the tagged commit, which can change this check.
       - name: Check that the tagged commit is on main
-        shell: bash
         env:
           TAG: ${{ github.ref_name }}
         run: |
@@ -108,13 +115,15 @@ jobs:
           path: |
             dist/*.zip
             dist/*_SHA256SUMS
+            dist/*_manifest.json
             dist/metadata.json
           if-no-files-found: error
 
   # Scans every platform's binary. vulnscan exits 1 on a vulnerability that is not
   # accepted and 2 when the scan did not complete; either fails the release. The
-  # report holds what it writes to stderr too: why it could not run, such as a bad
-  # line in the accept file.
+  # report is printed inside stop-commands, since it holds text from the vulnerability
+  # database; the annotations vulnscan writes to stderr, which carry why a scan could
+  # not run and each finding, are printed as they are.
   scan:
     name: Scan the binaries
     needs: build
@@ -135,7 +144,6 @@ jobs:
           name: release-build
           path: dist
       - name: Scan the binaries
-        shell: bash
         run: |
           for zip in dist/*.zip; do
             dir="bin/$(basename "$zip" .zip)"
@@ -144,20 +152,22 @@ jobs:
           done
           go build -o "$RUNNER_TEMP/vulnscan" ./internal/acctest/vulnscan
           report="$RUNNER_TEMP/vulnscan-report.txt"
+          annotations="$RUNNER_TEMP/vulnscan-annotations.txt"
           status=0
           "$RUNNER_TEMP/vulnscan" -mode binary -binaries "$PLATFORMS" \
             -accept .github/vulnscan-accept.txt bin/*/terraform-provider-permit-io_v* \
-            >"$report" 2>&1 || status=$?
-          cat "$report"
+            >"$report" 2>"$annotations" || status=$?
+          .github/scripts/report-print-guarded.sh "$report"
+          cat "$annotations"
           {
             echo "### Vulnerability scan of the release binaries"
             echo '```'
-            cat "$report"
+            cat "$report" "$annotations"
             echo '```'
           } >>"$GITHUB_STEP_SUMMARY"
           exit "$status"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
-        if: always()
+        if: ${{ !cancelled() }}
         with:
           name: vulnscan-report
           path: ${{ runner.temp }}/vulnscan-report.txt
@@ -192,7 +202,6 @@ jobs:
       # output, not an artifact, so no download action runs next to the signing key.
       - name: Pass on the checked checksums
         id: sums
-        shell: bash
         env:
           TAG: ${{ github.ref_name }}
         run: |
@@ -203,6 +212,64 @@ jobs:
             cat "$sums"
             echo "$delimiter"
           } >>"$GITHUB_OUTPUT"
+
+  # Attests the checked files and an SBOM of the binaries. It runs beside publish and
+  # holds no signing secret, so a failure here does not stop the release: verify
+  # runs only once attest passed, and notify reports either outcome. It checks the
+  # files against the checked checksums first, as publish does.
+  attest:
+    name: Attest the release files
+    needs: artifacts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write  # signs each attestation as this workflow
+      attestations: write  # stores the attestations for gh attestation verify
+      artifact-metadata: write  # records the attestations' artifacts
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: release-build
+          path: dist
+      - name: Check the files against the checked checksums
+        env:
+          TAG: ${{ github.ref_name }}
+          CHECKED_SUMS: ${{ needs.artifacts.outputs.sha256sums }}
+        run: |
+          sums="terraform-provider-permit-io_${TAG#v}_SHA256SUMS"
+          printf '%s\n' "$CHECKED_SUMS" >"$RUNNER_TEMP/checked_SHA256SUMS"
+          cmp "$RUNNER_TEMP/checked_SHA256SUMS" "dist/$sums"
+          (cd dist && sha256sum --check --strict --quiet "$sums")
+      - name: Attest the release files
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6  # v4.2.2
+        with:
+          subject-path: |
+            dist/*.zip
+            dist/*_manifest.json
+      - name: Unpack the binaries for the SBOM
+        run: |
+          for zip in dist/*.zip; do
+            dir="bin/$(basename "$zip" .zip)"
+            mkdir -p "$dir"
+            unzip -q "$zip" 'terraform-provider-permit-io_v*' -d "$dir"
+          done
+      - name: Build the SBOM
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56  # v0.24.4
+        with:
+          path: bin
+          format: spdx-json
+          output-file: sbom.spdx.json
+          syft-version: v1.57.2
+          upload-artifact: false
+          upload-release-assets: false
+      - name: Attest the SBOM
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6  # v4.2.2
+        with:
+          subject-path: |
+            dist/*.zip
+            dist/*_manifest.json
+          sbom-path: sbom.spdx.json
 
   # Builds the release again, signs it and uploads it as a draft. The draft is
   # published only when its files pass the same check, with the signature, and
@@ -243,9 +310,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           GPG_FINGERPRINT: ${{ steps.import_gpg.outputs.fingerprint }}
-        run: goreleaser release --clean
+        run: .github/scripts/report-run-guarded.sh goreleaser release --clean
       - name: Check the draft's files
-        shell: bash
         env:
           TAG: ${{ github.ref_name }}
           CHECKED_SUMS: ${{ needs.artifacts.outputs.sha256sums }}
@@ -268,3 +334,66 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false
+
+  # Downloads the published files and checks them against the checked checksums, then
+  # checks each zip's and the manifest's attestation. It runs only when attest passed.
+  verify:
+    name: Verify the published release
+    needs: [artifacts, publish, attest]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      attestations: read  # for gh attestation verify
+    steps:
+      - name: Download the published files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir published \
+            --pattern '*.zip' --pattern '*_SHA256SUMS' --pattern '*_manifest.json'
+      - name: Check the published checksums
+        env:
+          TAG: ${{ github.ref_name }}
+          CHECKED_SUMS: ${{ needs.artifacts.outputs.sha256sums }}
+        run: |
+          sums="terraform-provider-permit-io_${TAG#v}_SHA256SUMS"
+          printf '%s\n' "$CHECKED_SUMS" >"$RUNNER_TEMP/checked_SHA256SUMS"
+          cmp "$RUNNER_TEMP/checked_SHA256SUMS" "published/$sums"
+          (cd published && sha256sum --check --strict --quiet "$sums")
+      - name: Verify the attestations
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for file in published/*.zip published/*_manifest.json; do
+            gh attestation verify "$file" --repo "$GITHUB_REPOSITORY"
+          done
+
+  # Posts the outcome to Slack once every job has finished: that the release was
+  # published, or the jobs that failed. It runs after publish, so a failure here
+  # does not affect the release.
+  notify:
+    name: Notify
+    needs: [tag, tests, build, scan, artifacts, attest, publish, verify]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Write the message
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+          TAG: ${{ github.ref_name }}
+          REPOSITORY: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RELEASE_URL: ${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ github.ref_name }}
+        run: .github/scripts/report-release-notice.sh "$RUNNER_TEMP/slack.txt"
+      - name: Post the message to Slack
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          SECRET_NAME: SLACK_WEBHOOK_URL
+        run: .github/scripts/report-post-slack.sh "$RUNNER_TEMP/slack.txt"
