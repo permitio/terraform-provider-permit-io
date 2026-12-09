@@ -25,7 +25,8 @@ response=$(jq -Rs '{text: .}' "$1" |
   curl -fsS --retry 3 -X POST -H 'Content-Type: application/json' \
     --config <(printf 'url = "%s"\n' "$SLACK_WEBHOOK_URL") --data @-) || response=
 if [[ $response != ok ]]; then
-  echo "::error title=Slack::Slack did not accept the message; it answered '${response:-no response}'."
+  echo "::error title=Slack::Slack did not accept the message;" \
+    "it answered '${response:-no response}'."
   exit 1
 fi
 echo "Posted the message to Slack."

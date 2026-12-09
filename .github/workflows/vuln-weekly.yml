@@ -1,14 +1,15 @@
-# Scans for known vulnerabilities every week, since new ones are published after a
+# Scans for known vulnerabilities twice a week, since new ones are published after a
 # release: the source on the default branch, and the binaries of every platform in
-# the latest published release, which is what users install. The result goes to the
-# job summary and to Slack, through the SECURITY_SLACK_WEBHOOK_URL secret. The run
-# fails when a scan did not complete, or the post to Slack failed. A vulnerability
+# the latest published release, which is what users install. It also checks that the
+# latest release's signature verifies. The result goes to the job summary and to Slack,
+# through the SECURITY_SLACK_WEBHOOK_URL secret. The run fails when a scan did not
+# complete, the signature does not verify, or the post to Slack failed. A vulnerability
 # that is not accepted in .github/vulnscan-accept.txt is reported, not failed on.
-name: Weekly vulnerability scan
+name: Vulnerability scan
 
 on:
   schedule:
-    - cron: '17 6 * * 1'
+    - cron: '17 6 * * 1,4'
   workflow_dispatch:
 
 permissions: {}
@@ -73,13 +74,30 @@ jobs:
           } >>"$GITHUB_OUTPUT"
           release="$RUNNER_TEMP/release"
           gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir "$release" \
-            --pattern '*.zip' --pattern '*_SHA256SUMS' --pattern '*_manifest.json'
+            --pattern '*.zip' --pattern '*_SHA256SUMS' --pattern '*_SHA256SUMS.sig' \
+            --pattern '*_manifest.json'
           (cd "$release" && sha256sum --check --strict ./*_SHA256SUMS)
           for zip in "$release"/*.zip; do
             dir="bin/$(basename "$zip" .zip)"
             mkdir -p "$dir"
             unzip -q "$zip" 'terraform-provider-permit-io_v*' -d "$dir"
           done
+      # Checks that the latest release's checksums are signed by the release key, the
+      # key the Terraform Registry lists for the namespace, and not by another. The
+      # fingerprint is the one SECURITY.md gives. A signature that does not verify is
+      # an incident: the report says so and the run fails.
+      - name: Verify the latest release's signature
+        id: signature
+        env:
+          RELEASE_KEY_FINGERPRINT: 0EB5DFC6BE9CF8F6194D60C1F20232E8EB0BCD67
+        run: |
+          curl -fsSL 'https://registry.terraform.io/v2/gpg-keys?filter%5Bnamespace%5D=permitio' |
+            jq -r '.data[].attributes["ascii-armor"]' | gpg --batch --import
+          status=0
+          .github/scripts/report-verify-release-signature.sh \
+            "$RUNNER_TEMP"/release/*_SHA256SUMS "$RUNNER_TEMP"/release/*_SHA256SUMS.sig ||
+            status=$?
+          echo "status=$status" >>"$GITHUB_OUTPUT"
       - name: Scan the latest release
         id: release
         run: |
@@ -99,6 +117,7 @@ jobs:
         env:
           SOURCE_STATUS: ${{ steps.source.outputs.status }}
           RELEASE_STATUS: ${{ steps.release.outputs.status }}
+          SIGNATURE_STATUS: ${{ steps.signature.outputs.status }}
           TAG: ${{ steps.download.outputs.tag }}
           REPOSITORY: ${{ github.repository }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
