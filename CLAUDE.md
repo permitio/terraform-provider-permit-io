@@ -11,6 +11,7 @@ python3 -W error -m unittest discover -s skills/tests -v  # Migration skill test
 PERMITIO_API_KEY=<key> GOTOOLCHAIN=auto TF_ACC=1 go test ./internal/provider/ -run <TestName> -v -timeout 300s  # Acceptance tests
 prek install && prek run --all-files  # Hooks, as the CI prek job runs them (prek >= 0.5.4)
 prek run --all-files ruff-check ruff-format ty  # The skill's Python only, with the settings in pyproject.toml
+GOOS=linux golangci-lint run ./...  # On macOS or Windows: CI lints on Linux, and the files built only there (ciscripts, releasecheck, limit_linux.go) are skipped elsewhere
 GOTOOLCHAIN=auto go build -o /tmp/vulnscan ./internal/acctest/vulnscan && GOTOOLCHAIN=auto /tmp/vulnscan -mode source -accept .github/vulnscan-accept.txt ./...  # Vulnerability scan, as CI runs it
 GOTOOLCHAIN=auto go generate ./...                 # Docs and example formatting (needs terraform on PATH); CI fails on any change
 GOTOOLCHAIN=auto go build -o /tmp/apicoverage ./internal/acctest/apicoverage && /tmp/apicoverage  # API coverage check against the vendored spec, as CI runs it (exit 0 pass, 1 findings, 2 did not run); to update the spec, curl -fsSo coverage/openapi.json https://api.permit.io/v2/openapi.json, run /tmp/apicoverage -update-lock (it rewrites the file without descriptions, summaries, titles and examples, and pins it) and triage the new operations in coverage/operations.yaml

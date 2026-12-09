@@ -10,7 +10,7 @@ import (
 // does). An allocation past it fails, and the Go runtime exits with "out of
 // memory". The kernel enforces it, so there is nothing to poll.
 func limitMemory(mib int64) (func(pid int) (int64, error), error) {
-	limit := uint64(mib) << 20
+	limit := uint64(mib) << 20 //nolint:gosec // G115 parseGateArgs holds mib to 1..maxMemoryMiB
 	rlimit := syscall.Rlimit{Cur: limit, Max: limit}
 	if err := syscall.Setrlimit(syscall.RLIMIT_AS, &rlimit); err != nil {
 		return nil, fmt.Errorf("setrlimit RLIMIT_AS: %w", err)
