@@ -222,6 +222,18 @@ func TestVulnerabilityReportHeadlineAndStatus(t *testing.T) {
 			wantStatus: "status=2", wantHead: ":warning:",
 			wantLine: "Release signature: NOT verified.",
 		},
+		"a signature check that could not read the keys": {
+			statuses: map[string]string{
+				"SOURCE_STATUS": "0", "RELEASE_STATUS": "0", "SIGNATURE_STATUS": "2"},
+			wantStatus: "status=2", wantHead: ":warning:",
+			wantLine: "Release signature: not checked,",
+		},
+		"a signature check that did not run": {
+			statuses: map[string]string{
+				"SOURCE_STATUS": "0", "RELEASE_STATUS": "0", "SIGNATURE_STATUS": ""},
+			wantStatus: "status=2", wantHead: ":warning:",
+			wantLine: "Release signature: not checked,",
+		},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {

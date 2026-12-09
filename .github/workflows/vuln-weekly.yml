@@ -81,18 +81,24 @@ jobs:
       # Checks that the latest release's checksums are signed by the release key, the
       # key the Terraform Registry lists for the namespace, and not by another. The
       # fingerprint is the one SECURITY.md gives. A signature that does not verify is
-      # an incident: the report says so and the run fails.
+      # an incident: the report says so and the run fails. Keys that cannot be read
+      # give status 2, which the report calls not checked; the run fails then too.
       - name: Verify the latest release's signature
         id: signature
         env:
           RELEASE_KEY_FINGERPRINT: 0EB5DFC6BE9CF8F6194D60C1F20232E8EB0BCD67
         run: |
-          curl -fsSL 'https://registry.terraform.io/v2/gpg-keys?filter%5Bnamespace%5D=permitio' |
-            jq -r '.data[].attributes["ascii-armor"]' | gpg --batch --import
           status=0
-          .github/scripts/report-verify-release-signature.sh \
-            "$RUNNER_TEMP"/release/*_SHA256SUMS "$RUNNER_TEMP"/release/*_SHA256SUMS.sig ||
-            status=$?
+          if ! curl -fsSL 'https://registry.terraform.io/v2/gpg-keys?filter%5Bnamespace%5D=permitio' |
+            jq -r '.data[].attributes["ascii-armor"]' | gpg --batch --import; then
+            echo "::error title=Release signature::Could not import the release keys" \
+              "from the Terraform Registry."
+            status=2
+          else
+            .github/scripts/report-verify-release-signature.sh \
+              "$RUNNER_TEMP"/release/*_SHA256SUMS "$RUNNER_TEMP"/release/*_SHA256SUMS.sig ||
+              status=$?
+          fi
           echo "status=$status" >>"$GITHUB_OUTPUT"
       - name: Scan the latest release
         id: release
