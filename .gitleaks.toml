@@ -1,0 +1,33 @@
+# gitleaks configuration: the default rules plus Permit API keys, which GitHub secret
+# scanning does not detect. The gitleaks hook in .pre-commit-config.yaml reads it.
+#
+# Each allowlist entry covers one known fake value: it names the rule that fires on it, and
+# `condition = "AND"` makes both its path and its value match, so a different value in the
+# same file is still reported.
+title = "terraform-provider-permit-io gitleaks config"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "permit-api-key"
+description = "Permit API key"
+regex = '''permit_key_[A-Za-z0-9]{20,}'''
+keywords = ["permit_key_"]
+
+# The redaction test's 16-character API key, the shortest the redactor replaces as text.
+[[allowlists]]
+description = "redaction test key"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^internal/provider/common/redact_test\.go$''']
+regexes = ['''^0123456789abcdef$''']
+
+# The migration skill's fixture names a user by a UUID key, as identity providers issue
+# them: a user key, not a credential.
+[[allowlists]]
+description = "migration fixture user key"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^skills/tests/fixtures/v1/main\.tf\.fixture$''']
+regexes = ['''^5b0c7e0e-2f4a-4d8b-9c1e-1a2b3c4d5e6f$''']

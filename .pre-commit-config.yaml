@@ -88,6 +88,14 @@ repos:
           - .
         pass_filenames: false
 
+  # Secrets in the staged changes, with the default rules and the Permit API key rule in
+  # .gitleaks.toml. It scans only what is staged, so `prek run --all-files` (the prek job in
+  # CI) checks nothing with it: it guards commits made on a machine with `prek install`.
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: 83d9cd684c87d95d656c1458ef04895a7f1cbd8e  # frozen: v8.30.1
+    hooks:
+      - id: gitleaks
+
   # The shell scripts; actionlint checks the workflows' `run:` blocks.
   - repo: https://github.com/shellcheck-py/shellcheck-py
     rev: a6564f5d57444e123433a5c9af733e3975c77229  # frozen: v0.11.0.1-1
