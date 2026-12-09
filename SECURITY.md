@@ -10,6 +10,13 @@ public issue or pull request for a vulnerability.
 Include the provider version, the resource or data source involved, what an attacker could do,
 and the steps to reproduce it.
 
+## Disclosure
+
+The maintainers acknowledge the report and follow up in it, and may ask you there for more
+detail. When a reported vulnerability is confirmed, its fix ships in a new release of the
+provider, and a GitHub security advisory for it is published with that release. Please keep the
+vulnerability private until then.
+
 ## Scope
 
 Reports about this repository's code, the release artifacts it publishes and its GitHub Actions
