@@ -158,11 +158,21 @@ Then commit the changes to `go.mod` and `go.sum`.
 
 ## Developing the Provider
 
+[CONTRIBUTING.md](CONTRIBUTING.md) says how to set up a clone, run the tests and the hooks as CI
+runs them, and cut a release.
+
 If you wish to work on the provider, you'll first need [Go](http://www.golang.org) installed on your machine (see [Requirements](#requirements) above).
 
 To compile the provider, run `go install`. This will build the provider and put the provider binary in the `$GOPATH/bin` directory.
 
 To generate or update documentation, run `go generate`.
+
+The unit tests and the offline tests need no API key: the offline tests run Terraform against a
+fake Permit API. To run them:
+
+```shell
+GOTOOLCHAIN=auto go test -count=1 -skip '^TestAcc[A-Z]' ./...
+```
 
 To run the full test suite, acceptance tests included, set `PERMITIO_API_KEY` to the API key
 of a Permit.io environment kept for testing and run `make testacc`; the acceptance tests fail
