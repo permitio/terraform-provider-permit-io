@@ -6,6 +6,8 @@
 # Go modules wait 14 days for a major update. Dependabot supports a separate wait
 # for majors (semver-major-days) only for Go modules, not for GitHub Actions or
 # pre-commit, where majors wait the default 7 days.
+# Security updates don't wait: the cooldown applies to version updates only. Each
+# ecosystem groups its security updates, majors included, into one pull request.
 version: 2
 updates:
   # Dependabot doesn't update the modules of go.mod's tool directive. Bump
@@ -25,6 +27,10 @@ updates:
         update-types:
           - "minor"
           - "patch"
+      go-modules-security:
+        applies-to: security-updates
+        patterns:
+          - "*"
     ignore:
       # Held until HashiCorp confirms remediation of its December 2026 CI incident,
       # HCSEC-2026-64 (https://discuss.hashicorp.com/t/78844); then remove this entry. Go
@@ -62,6 +68,10 @@ updates:
         update-types:
           - "minor"
           - "patch"
+      pre-commit-hooks-security:
+        applies-to: security-updates
+        patterns:
+          - "*"
   # The actions are pinned by commit SHA with the release in a comment; Dependabot
   # updates both.
   - package-ecosystem: "github-actions"
@@ -77,3 +87,7 @@ updates:
         update-types:
           - "minor"
           - "patch"
+      github-actions-security:
+        applies-to: security-updates
+        patterns:
+          - "*"
