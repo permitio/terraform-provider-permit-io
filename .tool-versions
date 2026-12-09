@@ -6,3 +6,9 @@
 # GoReleaser release at least 7 days old, the cooldown in dependabot.yml, after
 # checking the release's signature as the script describes.
 goreleaser 2.20.3
+
+# The gitleaks that the secret scan job in test.yml installs through
+# .github/scripts/install-gitleaks.sh. An exact release, as GoReleaser's line above.
+# The script pins the checksum of this release's linux x64 archive and fails on any
+# other: change the two together. Dependabot updates neither.
+gitleaks 8.30.1
