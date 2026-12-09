@@ -479,3 +479,185 @@ func TestBadInputExits2WithoutScanning(t *testing.T) {
 		})
 	}
 }
+
+// runSplit is runWith with stdout and stderr kept apart, since annotations go to
+// stderr and the report to stdout.
+func runSplit(t *testing.T, scanner *fakeScanner, args ...string) (int, string, string) {
+	t.Helper()
+	var stdout, stderr bytes.Buffer
+	code := run(args, &stdout, &stderr, scanner.scan)
+	t.Logf("exit %d, stdout:\n%s\nstderr:\n%s", code, stdout.String(), stderr.String())
+	return code, stdout.String(), stderr.String()
+}
+
+// annotations returns the lines of stderr that are ::error annotations.
+func annotations(stderr string) []string {
+	var found []string
+	for line := range strings.SplitSeq(stderr, "\n") {
+		if strings.HasPrefix(line, "::error ") {
+			found = append(found, line)
+		}
+	}
+	return found
+}
+
+func TestUnacceptedVulnerabilityIsAnnotatedOnStderr(t *testing.T) {
+	scanner := &fakeScanner{results: map[string]result{
+		"./...": {stdout: fixture(t, "source-uncalled.json")},
+	}}
+	code, stdout, stderr := runSplit(t, scanner, "-mode", "source", "./...")
+	if code != exitFindings {
+		t.Fatalf("exit %d, want %d", code, exitFindings)
+	}
+	found := annotations(stderr)
+	if len(found) != 1 {
+		t.Fatalf("%d annotations, want 1 for the one unaccepted vulnerability:\n%s", len(found), stderr)
+	}
+	assertContains(t, found[0], "GO-2026-5932", "golang.org/x/crypto v0.57.0", "no fixed version")
+	if strings.Contains(stdout, "::error") {
+		t.Errorf("the report on stdout holds an annotation; annotations belong on stderr")
+	}
+}
+
+func TestAcceptedVulnerabilityIsNotAnnotated(t *testing.T) {
+	scanner := &fakeScanner{results: map[string]result{
+		"./...": {stdout: fixture(t, "source-uncalled.json")},
+	}}
+	accept := acceptFile(t, "GO-2026-5932 source openpgp is not imported by any package")
+	code, _, stderr := runSplit(t, scanner, "-mode", "source", "-accept", accept, "./...")
+	if code != exitClean {
+		t.Fatalf("exit %d, want %d", code, exitClean)
+	}
+	if found := annotations(stderr); len(found) != 0 {
+		t.Errorf("annotations %q for a passing scan, want none", found)
+	}
+}
+
+// Vulnerability text comes from the vulnerability database. A line break in it must
+// not start a workflow command, and a % must not change what the annotation says.
+func TestAnnotationEscapesVulnerabilityText(t *testing.T) {
+	hostile := rewrite(t, fixture(t, "source-uncalled.json"), func(message map[string]any) bool {
+		if osv, ok := message["osv"].(map[string]any); ok {
+			osv["summary"] = "first line\n::warning title=planted::injected 100%"
+		}
+		return true
+	})
+	scanner := &fakeScanner{results: map[string]result{"./...": {stdout: hostile}}}
+	_, _, stderr := runSplit(t, scanner, "-mode", "source", "./...")
+	for line := range strings.SplitSeq(stderr, "\n") {
+		if strings.HasPrefix(line, "::warning") {
+			t.Fatalf("stderr has a line that starts a workflow command: %q", line)
+		}
+	}
+	assertContains(t, stderr, "first line%0A::warning title=planted::injected 100%25")
+}
+
+func TestStaleAcceptEntryIsAnnotated(t *testing.T) {
+	scanner := &fakeScanner{results: map[string]result{
+		"./...": {stdout: fixture(t, "source-clean.json")},
+	}}
+	accept := acceptFile(t, "GO-2026-5932 source openpgp is not imported by any package")
+	_, _, stderr := runSplit(t, scanner, "-mode", "source", "-accept", accept, "./...")
+	found := annotations(stderr)
+	if len(found) != 1 {
+		t.Fatalf("%d annotations, want 1 for the stale entry:\n%s", len(found), stderr)
+	}
+	assertContains(t, found[0], "GO-2026-5932", "remove the entry")
+}
+
+func TestScanThatDidNotCompleteIsAnnotated(t *testing.T) {
+	scanner := &fakeScanner{results: map[string]result{
+		"./...": {stderr: "loading packages: boom", code: 1},
+	}}
+	code, _, stderr := runSplit(t, scanner, "-mode", "source", "./...")
+	if code != exitDidNotRun {
+		t.Fatalf("exit %d, want %d", code, exitDidNotRun)
+	}
+	found := annotations(stderr)
+	if len(found) != 1 {
+		t.Fatalf("%d annotations, want 1:\n%s", len(found), stderr)
+	}
+	assertContains(t, found[0], "scan did not complete", "loading packages: boom")
+}
+
+func TestBadInputIsAnnotated(t *testing.T) {
+	_, _, stderr := runSplit(t, &fakeScanner{}, "-mode", "module", "./...")
+	found := annotations(stderr)
+	if len(found) != 1 {
+		t.Fatalf("%d annotations, want 1:\n%s", len(found), stderr)
+	}
+	assertContains(t, found[0], "did not complete", "-mode")
+}
+
+func TestSlackMessageForEachVerdict(t *testing.T) {
+	bins := binaries(t, 1)
+	tests := map[string]struct {
+		args    []string
+		results map[string]result
+		want    string
+		exit    int
+	}{
+		"passed": {
+			args:    []string{"-mode", "source", "./..."},
+			results: map[string]result{"./...": {stdout: fixture(t, "source-clean.json")}},
+			want:    "Source: passed, 0 accepted.",
+			exit:    exitClean,
+		},
+		"findings": {
+			args:    []string{"-mode", "binary", "-binaries", "1", bins[0]},
+			results: map[string]result{bins[0]: {stdout: fixture(t, "binary-called.json")}},
+			want:    "Release binaries: 2 to fix, 0 accepted, 0 stale accept entries.\n  GO-2024-2611 ",
+			exit:    exitFindings,
+		},
+		"did not complete": {
+			args:    []string{"-mode", "source", "./..."},
+			results: map[string]result{"./...": {stderr: "loading packages: boom", code: 1}},
+			want:    "Source: did not complete.\n  ./...: govulncheck exit 1: loading packages: boom",
+			exit:    exitDidNotRun,
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			slack := filepath.Join(t.TempDir(), "slack.txt")
+			args := append([]string{"-slack", slack}, tt.args...)
+			code, _, _ := runSplit(t, &fakeScanner{results: tt.results}, args...)
+			if code != tt.exit {
+				t.Fatalf("exit %d, want %d", code, tt.exit)
+			}
+			data, err := os.ReadFile(slack)
+			if err != nil {
+				t.Fatalf("read slack message: %v", err)
+			}
+			assertContains(t, string(data), tt.want)
+		})
+	}
+}
+
+func TestSlackMessageLinksAndCapsFindings(t *testing.T) {
+	r := &report{
+		opts: options{mode: modeSource, targets: []string{"./..."}},
+		code: exitFindings,
+	}
+	for i := range 16 {
+		r.unaccepted = append(r.unaccepted, &vuln{
+			id: "GO-2026-" + strings.Repeat("0", 3) + string(rune('A'+i)), module: "m", version: "v1",
+		})
+	}
+	slack := r.slack()
+	assertContains(t, slack, "https://pkg.go.dev/vuln/GO-2026-000A|GO-2026-000A", "and 1 more")
+	if strings.Contains(slack, "GO-2026-000P") {
+		t.Errorf("the message lists the sixteenth finding; it lists %d at most", slackMaxFindings)
+	}
+}
+
+func TestSlackMessageNotWritableExits2(t *testing.T) {
+	scanner := &fakeScanner{results: map[string]result{
+		"./...": {stdout: fixture(t, "source-clean.json")},
+	}}
+	slack := filepath.Join(t.TempDir(), "missing-dir", "slack.txt")
+	code, _, stderr := runSplit(t, scanner, "-mode", "source", "-slack", slack, "./...")
+	if code != exitDidNotRun {
+		t.Fatalf("exit %d, want %d", code, exitDidNotRun)
+	}
+	assertContains(t, stderr, "slack message", "DID NOT COMPLETE")
+}

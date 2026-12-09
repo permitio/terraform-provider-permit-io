@@ -23,6 +23,13 @@
 //	   -min-modules, a binary is missing or their number is not -binaries, or the
 //	   command line or accept file is wrong
 //
+// Each vulnerability that fails the scan, each stale accept entry and each reason a
+// scan did not complete is also written to stderr as a GitHub Actions ::error
+// annotation, with the data escaped so no text from the vulnerability database can
+// end the command. The report goes to stdout and may hold that text unescaped, so a
+// workflow that prints it should wrap it in stop-commands. -slack FILE writes the
+// message for the weekly Slack post: this scan's verdict and, at most 15 findings.
+//
 // govulncheck is the version in go.mod's tool directive (go tool govulncheck), so
 // run vulnscan in the module. Build it before use; go run reports every non-zero
 // exit as 1:
@@ -69,6 +76,9 @@ const (
 // its binaries 32.
 var defaultMinModules = map[string]int{modeSource: 50, modeBinary: 25}
 
+// slackMaxFindings is the most findings the Slack message lists; the rest are counted.
+const slackMaxFindings = 15
+
 var vulnIDPattern = regexp.MustCompile(`^GO-[0-9]{4}-[0-9]{4,}$`)
 
 // scanFunc runs govulncheck with args and returns its stdout, its stderr and its
@@ -97,6 +107,7 @@ type options struct {
 	mode       string
 	minModules int
 	binaries   int
+	slackPath  string
 	accepted   map[string]acceptEntry
 	targets    []string
 }
@@ -108,13 +119,30 @@ func run(args []string, stdout, stderr io.Writer, scan scanFunc) int {
 	opts, err := parseArgs(args, stderr)
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "vulnscan: %v\nvulnscan: DID NOT COMPLETE\n", err)
+		writeAnnotation(stderr, "vulnscan: did not complete: "+err.Error())
 		return exitDidNotRun
 	}
 	r := &report{opts: opts, vulns: map[string]*vuln{}}
 	for _, target := range opts.targets {
 		r.scan(target, scan)
 	}
-	return r.print(stdout)
+	r.print(stdout)
+	r.annotate(stderr)
+	if opts.slackPath != "" {
+		if err := os.WriteFile(opts.slackPath, []byte(r.slack()), 0o644); err != nil {
+			_, _ = fmt.Fprintf(stderr, "vulnscan: slack message: %v\nvulnscan: DID NOT COMPLETE\n", err)
+			writeAnnotation(stderr, "vulnscan: did not complete: slack message: "+err.Error())
+			return exitDidNotRun
+		}
+	}
+	return r.code
+}
+
+// writeAnnotation writes one ::error annotation. The message is escaped so that a
+// line break or % in it cannot end the command or start another one.
+func writeAnnotation(w io.Writer, message string) {
+	escaped := strings.NewReplacer("%", "%25", "\r", "%0D", "\n", "%0A").Replace(message)
+	_, _ = fmt.Fprintf(w, "::error title=vulnscan::%s\n", escaped)
 }
 
 func parseArgs(args []string, stderr io.Writer) (options, error) {
@@ -126,6 +154,7 @@ func parseArgs(args []string, stderr io.Writer) (options, error) {
 		"the fewest modules each scan must find (default %d for source, %d for binary)",
 		defaultMinModules[modeSource], defaultMinModules[modeBinary]))
 	binaries := flags.Int("binaries", 0, "the number of binaries given, in binary mode")
+	slackPath := flags.String("slack", "", "write this scan's Slack message to FILE")
 	if err := flags.Parse(args); err != nil {
 		return options{}, err
 	}
@@ -133,6 +162,7 @@ func parseArgs(args []string, stderr io.Writer) (options, error) {
 		mode:       *mode,
 		minModules: *minModules,
 		binaries:   *binaries,
+		slackPath:  *slackPath,
 		accepted:   map[string]acceptEntry{},
 		targets:    flags.Args(),
 	}
@@ -328,10 +358,25 @@ type report struct {
 	scanned    int
 	incomplete bool
 	exit3      bool
+
+	// problems are the reasons a scan did not complete, one each.
+	problems []string
+	// unaccepted are the vulnerabilities that fail the scan, in ID order.
+	unaccepted []*vuln
+	// stale are the accept entries whose vulnerability the scan no longer reports.
+	stale    []string
+	accepted int
+	code     int
 }
 
 func (r *report) logf(format string, args ...any) {
 	r.lines = append(r.lines, fmt.Sprintf(format, args...))
+}
+
+// fail records a reason the scan did not complete.
+func (r *report) fail(reason string) {
+	r.incomplete = true
+	r.problems = append(r.problems, reason)
 }
 
 // scan runs govulncheck on one target and adds its findings to the report.
@@ -340,25 +385,28 @@ func (r *report) scan(target string, scan scanFunc) {
 	stdout, stderr, code, err := scan(args)
 	switch {
 	case err != nil:
-		r.incomplete = true
-		r.logf("%s: could not run govulncheck: %v", target, err)
+		reason := fmt.Sprintf("%s: could not run govulncheck: %v", target, err)
+		r.logf("%s", reason)
+		r.fail(reason)
 		return
 	case code == govulncheckFound:
 		r.exit3 = true
 		r.logf("%s: govulncheck exit 3: vulnerabilities found", target)
 	case code != 0:
-		r.incomplete = true
-		r.logf("%s: govulncheck exit %d: %s", target, code, strings.TrimSpace(string(stderr)))
+		reason := fmt.Sprintf("%s: govulncheck exit %d: %s",
+			target, code, strings.TrimSpace(string(stderr)))
+		r.logf("%s", reason)
+		r.fail(reason)
 		return
 	}
 
 	config, goVersion, modules, err := r.parse(target, stdout)
 	if err != nil {
 		// Output that cannot be read after exit 3 still reports vulnerabilities.
-		if code != govulncheckFound {
-			r.incomplete = true
-		}
 		r.logf("%s: %v", target, err)
+		if code != govulncheckFound {
+			r.fail(fmt.Sprintf("%s: %v", target, err))
+		}
 		return
 	}
 	r.scanned++
@@ -469,33 +517,33 @@ func (r *report) add(target string, f finding, summary string) {
 	}
 }
 
-// print writes the report and returns the exit code.
-func (r *report) print(w io.Writer) int {
+// print writes the report to w and sets the verdict: the exit code, the
+// vulnerabilities that fail the scan, and the stale accept entries.
+func (r *report) print(w io.Writer) {
 	var out strings.Builder
 	for _, line := range r.lines {
 		out.WriteString(line + "\n")
 	}
 
-	toFix, accepted := 0, 0
 	for _, id := range slices.Sorted(maps.Keys(r.vulns)) {
-		if r.printVuln(&out, r.vulns[id]) {
-			accepted++
+		v := r.vulns[id]
+		if r.printVuln(&out, v) {
+			r.accepted++
 		} else {
-			toFix++
+			r.unaccepted = append(r.unaccepted, v)
 		}
 	}
 
 	// An entry is stale only when every scan completed: a scan that did not may have
 	// missed the vulnerability it accepts.
-	var stale []string
 	allScanned := r.scanned == len(r.opts.targets)
 	for id := range r.opts.accepted {
 		if _, reported := r.vulns[id]; allScanned && !reported {
-			stale = append(stale, id)
+			r.stale = append(r.stale, id)
 		}
 	}
-	slices.Sort(stale)
-	for _, id := range stale {
+	slices.Sort(r.stale)
+	for _, id := range r.stale {
 		_, _ = fmt.Fprintf(&out, "\n%s  FAIL, stale accept entry: %s mode no longer reports it; "+
 			"remove it from the accept file\n", id, r.opts.mode)
 	}
@@ -504,12 +552,12 @@ func (r *report) print(w io.Writer) int {
 			"not every scan completed\n")
 	}
 
-	code := exitClean
+	r.code = exitClean
 	switch {
 	case r.incomplete:
-		code = exitDidNotRun
-	case toFix > 0 || len(stale) > 0 || r.exit3:
-		code = exitFindings
+		r.code = exitDidNotRun
+	case len(r.unaccepted) > 0 || len(r.stale) > 0 || r.exit3:
+		r.code = exitFindings
 	}
 	verdict := map[int]string{
 		exitClean:     "PASS",
@@ -518,9 +566,72 @@ func (r *report) print(w io.Writer) int {
 	}
 	_, _ = fmt.Fprintf(&out, "\nvulnscan: %s: %d to fix, %d accepted, %d stale accept entries, "+
 		"%d of %d scans complete\n",
-		verdict[code], toFix, accepted, len(stale), r.scanned, len(r.opts.targets))
+		verdict[r.code], len(r.unaccepted), r.accepted, len(r.stale), r.scanned,
+		len(r.opts.targets))
 	_, _ = io.WriteString(w, out.String())
-	return code
+}
+
+// annotate writes one ::error annotation for each vulnerability that fails the
+// scan, each stale accept entry, each reason a scan did not complete, and a finding
+// govulncheck reported without a vulnerability list.
+func (r *report) annotate(w io.Writer) {
+	for _, v := range r.unaccepted {
+		writeAnnotation(w, fmt.Sprintf("%s %s %s, %s: %s. %s",
+			v.id, v.module, v.version, v.level, fixedText(v), v.summary))
+	}
+	for _, id := range r.stale {
+		writeAnnotation(w, fmt.Sprintf("%s: the accept file lists it, but %s mode no longer "+
+			"reports it; remove the entry", id, r.opts.mode))
+	}
+	for _, problem := range r.problems {
+		writeAnnotation(w, "scan did not complete: "+problem)
+	}
+	if r.exit3 && len(r.unaccepted) == 0 && len(r.stale) == 0 && len(r.problems) == 0 {
+		writeAnnotation(w, "govulncheck reported vulnerabilities; see the report")
+	}
+}
+
+// fixedText says which version fixes a vulnerability, if any is known.
+func fixedText(v *vuln) string {
+	if v.fixed == "" {
+		return "no fixed version"
+	}
+	return "fixed in " + v.fixed
+}
+
+// slack returns the Slack message for this scan: its verdict, then up to
+// slackMaxFindings findings, each with its advisory link, and the reasons a scan
+// did not complete.
+func (r *report) slack() string {
+	label := "Source"
+	if r.opts.mode == modeBinary {
+		label = "Release binaries"
+	}
+	var b strings.Builder
+	switch r.code {
+	case exitClean:
+		_, _ = fmt.Fprintf(&b, "%s: passed, %d accepted.", label, r.accepted)
+	case exitFindings:
+		_, _ = fmt.Fprintf(&b, "%s: %d to fix, %d accepted, %d stale accept entries.",
+			label, len(r.unaccepted), r.accepted, len(r.stale))
+	case exitDidNotRun:
+		_, _ = fmt.Fprintf(&b, "%s: did not complete.", label)
+	}
+	for i, v := range r.unaccepted {
+		if i == slackMaxFindings {
+			_, _ = fmt.Fprintf(&b, "\n  and %d more; see the run.", len(r.unaccepted)-i)
+			break
+		}
+		_, _ = fmt.Fprintf(&b, "\n  %s %s %s, %s: %s <https://pkg.go.dev/vuln/%s|%s>",
+			v.id, v.module, v.version, fixedText(v), v.summary, v.id, v.id)
+	}
+	for _, id := range r.stale {
+		_, _ = fmt.Fprintf(&b, "\n  stale accept entry: %s", id)
+	}
+	for _, problem := range r.problems {
+		_, _ = fmt.Fprintf(&b, "\n  %s", problem)
+	}
+	return b.String()
 }
 
 // printVuln writes one vulnerability and reports whether it is accepted.
@@ -534,12 +645,8 @@ func (r *report) printVuln(out io.Writer, v *vuln) bool {
 	case listed:
 		verdict = "FAIL, called; the accept entry does not apply: called code cannot be accepted"
 	}
-	fixed := "no fixed version"
-	if v.fixed != "" {
-		fixed = "fixed in " + v.fixed
-	}
 	_, _ = fmt.Fprintf(out, "\n%s  %s\n    %s %s, %s\n    %s\n",
-		v.id, verdict, v.module, v.version, fixed, v.summary)
+		v.id, verdict, v.module, v.version, fixedText(v), v.summary)
 	if len(v.symbols) > 0 {
 		_, _ = fmt.Fprintf(out, "    calls: %s\n", strings.Join(v.symbols, ", "))
 	}
