@@ -302,7 +302,8 @@ jobs:
               -require "$REQUIRED_EXAMPLES_TEST"
 
   # Runs every hook in .pre-commit-config.yaml on every file: golangci-lint, go mod
-  # tidy, the unit and offline tests, govulncheck, actionlint, zizmor and shellcheck;
+  # tidy, the unit and offline tests, govulncheck, actionlint, zizmor, gitleaks (which
+  # scans only staged changes, so nothing here), shellcheck, shfmt, ruff, ty and typos;
   # their revs set the versions, and the golangci-lint version is set only there.
   # zizmor gets the job's read-only token for its online audits: a GitHub API outage
   # or rate limit fails the job, and a re-run settles it. The prek version is the one
@@ -409,7 +410,7 @@ jobs:
       # config). Change EXPECTED_HOOKS when you add or remove a hook.
       - name: Run hooks
         env:
-          EXPECTED_HOOKS: 9
+          EXPECTED_HOOKS: 15
           GH_TOKEN: ${{ github.token }}
           TF_ACC_TERRAFORM_PATH: ${{ runner.temp }}/terraform/terraform
         run: |
