@@ -39,8 +39,9 @@ type rusageInfo struct {
 // footprintKiB returns a process's physical footprint in KiB.
 func footprintKiB(pid int) (int64, error) {
 	var info rusageInfo
+	// proc_pid_rusage writes into info, so the call needs its address.
 	_, _, errno := syscall.Syscall6(syscall.SYS_PROC_INFO, procInfoCallPIDRusage, uintptr(pid),
-		rusageFlavorV0, 0, uintptr(unsafe.Pointer(&info)), 0)
+		rusageFlavorV0, 0, uintptr(unsafe.Pointer(&info)), 0) //nolint:gosec // G103
 	if errno != 0 {
 		return 0, fmt.Errorf("proc_pid_rusage %d: %w", pid, errno)
 	}

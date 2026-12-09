@@ -125,7 +125,7 @@ func (p *PermitProvider) Schema(ctx context.Context, req provider.SchemaRequest,
 // The environment variables that set the API key, API URL and timeout when the
 // provider block leaves them out.
 const (
-	apiKeyEnvVar  = "PERMITIO_API_KEY"
+	apiKeyEnvVar  = "PERMITIO_API_KEY" //nolint:gosec // G101: a variable's name, not a key.
 	apiURLEnvVar  = "PERMITIO_API_URL"
 	timeoutEnvVar = "PERMITIO_TIMEOUT"
 )
@@ -394,7 +394,7 @@ func newClientConfig(
 }
 
 // apiKeyScopePath is where the Permit API reports an API key's scope.
-const apiKeyScopePath = "/v2/api-key/scope"
+const apiKeyScopePath = "/v2/api-key/scope" //nolint:gosec // G101: a URL path, not a key.
 
 // resolveAPIKeyScope asks the Permit API which organization, project and
 // environment the API key belongs to. The SDK needs the answer for every call, and

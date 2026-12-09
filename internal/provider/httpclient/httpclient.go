@@ -218,7 +218,7 @@ func (t *Transport) delay(attempt int, resp *http.Response, now time.Time) time.
 		}
 	}
 	wait = min(wait, t.MaxDelay)
-	return wait + rand.N(wait/4+1)
+	return wait + rand.N(wait/4+1) //nolint:gosec // G404: jitter needs no secure randomness.
 }
 
 // parseRetryAfter reads both forms of the Retry-After header: delay seconds and an

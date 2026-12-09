@@ -78,6 +78,7 @@ func TestProxyConfigMappingRuleChanges(t *testing.T) {
 	}
 
 	var testSteps []resource.TestStep
+	var previous []testRule
 	for i, step := range steps {
 		var rules strings.Builder
 		for _, rule := range step.planned {
@@ -89,8 +90,9 @@ func TestProxyConfigMappingRuleChanges(t *testing.T) {
 		}
 		if i > 0 {
 			checks = append(checks,
-				checkUpdate(m, step.name, i, steps[i-1].planned, step.planned))
+				checkUpdate(m, step.name, i, previous, step.planned))
 		}
+		previous = step.planned
 		testSteps = append(testSteps, resource.TestStep{
 			Config: proxyConfigWithRules(rules.String()),
 			Check:  resource.ComposeAggregateTestCheckFunc(checks...),

@@ -270,7 +270,7 @@ func updateLock(dir string, stdout, stderr io.Writer, now func() time.Time) int 
 	if err != nil {
 		return fail(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, specFile), canonical, 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, specFile), canonical, 0o600); err != nil {
 		return fail(err)
 	}
 	lock.SHA256 = sha256Hex(canonical)
@@ -279,7 +279,7 @@ func updateLock(dir string, stdout, stderr io.Writer, now func() time.Time) int 
 	if err != nil {
 		return fail(err)
 	}
-	if err := os.WriteFile(lockPath, append(encoded, '\n'), 0o644); err != nil {
+	if err := os.WriteFile(lockPath, append(encoded, '\n'), 0o600); err != nil {
 		return fail(err)
 	}
 	_, _ = fmt.Fprintf(stdout, "pinned %s: sha256 %s, fetched_at %s\n",

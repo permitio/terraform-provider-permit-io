@@ -751,11 +751,11 @@ func upgradeMirrorConfig(t *testing.T) string {
 	mirror := t.TempDir()
 	packageDir := filepath.Join(mirror, upgradeRegistryHost, upgradeNamespace,
 		upgradeProviderType)
-	if err := os.MkdirAll(packageDir, 0o755); err != nil {
+	if err := os.MkdirAll(packageDir, 0o750); err != nil {
 		t.Fatalf("creating the provider mirror: %v", err)
 	}
 	if err := os.WriteFile(filepath.Join(packageDir, archive.name), archive.data,
-		0o644); err != nil {
+		0o600); err != nil {
 		t.Fatalf("writing v%s to the provider mirror: %v", upgradeFromVersion, err)
 	}
 	config := filepath.Join(t.TempDir(), "terraformrc")
@@ -769,7 +769,7 @@ func upgradeMirrorConfig(t *testing.T) string {
   }
 }
 `, filepath.ToSlash(mirror), upgradeProviderSource, upgradeProviderSource)
-	if err := os.WriteFile(config, []byte(content), 0o644); err != nil {
+	if err := os.WriteFile(config, []byte(content), 0o600); err != nil {
 		t.Fatalf("writing the Terraform CLI configuration: %v", err)
 	}
 	return config

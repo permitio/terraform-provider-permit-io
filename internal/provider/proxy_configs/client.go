@@ -100,7 +100,8 @@ func (c *proxyConfigClient) update(
 	if err != nil {
 		return proxyConfigModel{}, err
 	}
-	body, err := json.Marshal(patch)
+	// The API rejects an update without the secret, so the body must carry it.
+	body, err := json.Marshal(patch) //nolint:gosec // G117: the secret is sent on purpose.
 	if err != nil {
 		return proxyConfigModel{}, fmt.Errorf("encoding the proxy config update: %w", err)
 	}

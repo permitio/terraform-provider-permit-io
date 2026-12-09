@@ -227,7 +227,10 @@ func TestProviderSettingsErrors(t *testing.T) {
 		},
 		{
 			name: "PERMITIO_API_URL with user information", block: keyOnly,
-			env:  map[string]string{"PERMITIO_API_URL": "https://user:pass@api.permit.io"},
+			// A fake password, in the user information the provider must refuse.
+			env: map[string]string{ //nolint:gosec // G101
+				"PERMITIO_API_URL": "https://user:pass@api.permit.io",
+			},
 			want: urlWith("user information"),
 		},
 		{

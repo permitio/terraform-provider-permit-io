@@ -244,7 +244,7 @@ func devOverridesConfig(t *testing.T, dir string) string {
 }
 `, dir, dir)
 	path := filepath.Join(t.TempDir(), "dev.tfrc")
-	if err := os.WriteFile(path, []byte(config), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte(config), 0o600); err != nil {
 		t.Fatalf("writing the CLI configuration: %v", err)
 	}
 	return path

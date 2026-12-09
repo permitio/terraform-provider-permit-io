@@ -54,10 +54,10 @@ func TestProviderSchemaGolden(t *testing.T) {
 	}
 
 	if *updateSchemaGolden {
-		if err := os.MkdirAll(filepath.Dir(schemaGoldenPath), 0o755); err != nil {
+		if err := os.MkdirAll(filepath.Dir(schemaGoldenPath), 0o750); err != nil {
 			t.Fatalf("creating the golden file's directory: %v", err)
 		}
-		if err := os.WriteFile(schemaGoldenPath, got, 0o644); err != nil {
+		if err := os.WriteFile(schemaGoldenPath, got, 0o600); err != nil {
 			t.Fatalf("writing %s: %v", schemaGoldenPath, err)
 		}
 		t.Logf("wrote %s", schemaGoldenPath)

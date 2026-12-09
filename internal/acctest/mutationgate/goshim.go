@@ -127,5 +127,6 @@ func shimError(opts goShimOptions, stderr io.Writer, detail string) {
 func writeGoShim(dir, self, realGo, logPath string) error {
 	script := fmt.Sprintf("#!/bin/sh\nexec '%s' %s -real-go='%s' -log='%s' -- \"$@\"\n",
 		self, commandGo, realGo, logPath)
-	return os.WriteFile(filepath.Join(dir, commandGo), []byte(script), 0o700)
+	// The shim is run as go, so it must be executable.
+	return os.WriteFile(filepath.Join(dir, commandGo), []byte(script), 0o700) //nolint:gosec // G306
 }
