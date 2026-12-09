@@ -47,7 +47,7 @@ jobs:
           MIN_TESTS: 35
         run: |
           status=0
-          python -m unittest discover -s skills/tests -v 2>&1 |
+          python -W error -m unittest discover -s skills/tests -v 2>&1 |
             tee "$RUNNER_TEMP/unittest.log" || status=$?
           ran=$(sed -n 's/^Ran \([0-9]*\) tests\{0,1\} in .*/\1/p' "$RUNNER_TEMP/unittest.log")
           if [[ -z $ran || $ran -eq 0 ]]; then
