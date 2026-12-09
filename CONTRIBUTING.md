@@ -44,11 +44,13 @@ letter. CI fails when any other test skips, so an offline test must not call `t.
 The migration skill's tests, as `.github/workflows/skill.yml` runs them:
 
 ```shell
-python3 -m unittest discover -s skills/tests -v
+python3 -W error -m unittest discover -s skills/tests -v
 ```
 
-Every hook on every file, as CI's prek job runs them: the linters and formatters, the secret
-scan, the vulnerability scan, and the unit and offline tests.
+Every hook on every file, as CI's prek job runs them: the linters, formatters and spell check,
+the vulnerability scan, and the unit and offline tests. The gitleaks hook scans only staged
+changes, so it checks your commits once `prek install` has run; CI's secrets job scans every
+commit of a pull request.
 
 ```shell
 prek run --all-files
