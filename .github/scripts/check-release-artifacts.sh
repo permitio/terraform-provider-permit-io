@@ -4,9 +4,9 @@
 # checksums file listing exactly those zips and the registry manifest, matching
 # the zips, and listing terraform-registry-manifest.json as the manifest, which
 # GoReleaser uploads under that name when it publishes. With -s, the checksums file
-# must have a good signature. Each zip must hold one provider binary for its
-# platform whose Go build info names this module, built from a clean tree at the
-# release version, with the symbol table that govulncheck reads.
+# must have a good signature. Each zip must hold exactly the files in DOCS and one
+# provider binary for its platform, whose Go build info names this module, built from
+# a clean tree at the release version, with the symbol table that govulncheck reads.
 #
 # usage: check-release-artifacts.sh [-s] [-t TAG] DIST_DIR
 #   -s      require the checksums signature and verify it with gpg
@@ -28,6 +28,9 @@ readonly PLATFORMS=(
   linux_386 linux_amd64 linux_arm linux_arm64
   windows_386 windows_amd64 windows_arm64
 )
+# The files besides the binary in each zip. .goreleaser.yml's archives.files lists
+# them; change both together.
+readonly DOCS=(LICENSE README.md CHANGELOG.md)
 
 usage() {
   echo "usage: $0 [-s] [-t TAG] DIST_DIR" >&2
@@ -126,6 +129,14 @@ for platform in "${PLATFORMS[@]}"; do
   [[ -f $zip ]] || continue
   binary=${PROJECT}_v${version}
   [[ $platform != windows_* ]] || binary+=.exe
+  listing=$(unzip -Z1 "$zip" | sort)
+  want=$(printf '%s\n' "$binary" "${DOCS[@]}" | sort)
+  if [[ $listing != "$want" ]]; then
+    extra=$(comm -23 <(echo "$listing") <(echo "$want") | paste -sd, -)
+    missing=$(comm -13 <(echo "$listing") <(echo "$want") | paste -sd, -)
+    fail "$(basename "$zip") does not hold exactly its files: extra ${extra:-none}," \
+      "missing ${missing:-none}."
+  fi
   binaries=$(unzip -Z1 "$zip" | grep -c "^${PROJECT}_v" || true)
   if [[ $binaries != 1 ]] || ! unzip -q "$zip" "$binary" -d "$work/$platform"; then
     fail "$(basename "$zip") does not hold exactly one binary, $binary."

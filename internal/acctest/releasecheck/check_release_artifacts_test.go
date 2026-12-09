@@ -177,6 +177,29 @@ func TestCheckReleaseArtifacts(t *testing.T) {
 			},
 		},
 		{
+			name: "extra file in a zip",
+			change: func(r *release) {
+				r.zips["linux_arm64"] = append(r.zips["linux_arm64"],
+					zipFile{name: "notes.txt", data: []byte("stray")})
+			},
+			wantCode: 1,
+			want: []string{
+				errorPrefix + r.zipName("linux_arm64") +
+					" does not hold exactly its files: extra notes.txt, missing none.",
+			},
+		},
+		{
+			name: "zip without LICENSE",
+			change: func(r *release) {
+				r.zips["freebsd_386"] = without(r.zips["freebsd_386"], "LICENSE")
+			},
+			wantCode: 1,
+			want: []string{
+				errorPrefix + r.zipName("freebsd_386") +
+					" does not hold exactly its files: extra none, missing LICENSE.",
+			},
+		},
+		{
 			name:     "binary of another module",
 			change:   func(r *release) { r.setBinary("linux_amd64", bins.other) },
 			wantCode: 1,
@@ -478,9 +501,31 @@ func binaryName(platform, version string) string {
 	return name
 }
 
-// setBinary makes binary the only file in the platform's zip.
+// docFiles are the files GoReleaser puts beside the binary in each zip: the script's
+// DOCS.
+func docFiles() []zipFile {
+	return []zipFile{
+		{name: "CHANGELOG.md", data: []byte("changelog")},
+		{name: "LICENSE", data: []byte("license")},
+		{name: "README.md", data: []byte("readme")},
+	}
+}
+
+// setBinary makes the binary and the documentation files the platform's zip.
 func (r *release) setBinary(platform string, binary []byte) {
-	r.zips[platform] = []zipFile{{name: binaryName(platform, r.version), data: binary}}
+	files := []zipFile{{name: binaryName(platform, r.version), data: binary}}
+	r.zips[platform] = append(files, docFiles()...)
+}
+
+// without returns files minus the one named name.
+func without(files []zipFile, name string) []zipFile {
+	var kept []zipFile
+	for _, file := range files {
+		if file.name != name {
+			kept = append(kept, file)
+		}
+	}
+	return kept
 }
 
 // write writes the zips, the checksums file and metadata.json to dist.

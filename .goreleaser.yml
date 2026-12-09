@@ -41,6 +41,7 @@ archives:
   # The files carry the commit's time, as the binaries do, so two builds of a commit
   # make the same zips: the release workflow checks the published build against the
   # one it scanned.
+  # check-release-artifacts.sh lists these files in its DOCS; change both together.
   files:
     - src: 'LICENSE*'
       info:
