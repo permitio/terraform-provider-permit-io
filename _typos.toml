@@ -7,3 +7,7 @@ extend-exclude = [
   # the hook's --write-changes made would break.
   "coverage/openapi.json",
 ]
+
+[default.extend-words]
+# gpg's fingerprint record in --with-colons output, which the release signature check reads.
+fpr = "fpr"
