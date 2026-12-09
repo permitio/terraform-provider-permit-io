@@ -48,11 +48,12 @@ name="terraform_${version}_${platform}.zip"
 mkdir -p "$dir"
 zip="$dir/$name"
 curl -fsSL --retry 3 --retry-connrefused -o "$zip" "${RELEASES}/${version}/${name}"
-# macOS has no sha256sum by default, and shasum is present on every runner.
+# macOS has no sha256sum by default, and shasum is present on every runner. Both read
+# stdin: given a path with a backslash, as on Windows, sha256sum prefixes its hash with one.
 if command -v sha256sum >/dev/null; then
-  actual=$(sha256sum "$zip" | cut -d ' ' -f 1)
+  actual=$(sha256sum <"$zip" | cut -d ' ' -f 1)
 else
-  actual=$(shasum -a 256 "$zip" | cut -d ' ' -f 1)
+  actual=$(shasum -a 256 <"$zip" | cut -d ' ' -f 1)
 fi
 if [[ $actual != "$sha256" ]]; then
   echo "::error title=Install Terraform::${name} has SHA-256 ${actual}, not ${sha256}."

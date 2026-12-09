@@ -42,7 +42,7 @@ mkdir -p "$dir"
 archive="$dir/$asset"
 curl -fsSL --retry 3 --retry-connrefused -o "$archive" \
   "https://github.com/gitleaks/gitleaks/releases/download/v${version}/${asset}"
-actual=$(sha256sum "$archive" | cut -d ' ' -f 1)
+actual=$(sha256sum <"$archive" | cut -d ' ' -f 1)
 if [[ $actual != "$GITLEAKS_SHA256" ]]; then
   echo "::error title=Install gitleaks::${asset} of gitleaks ${version} has SHA-256" \
     "${actual}, not GITLEAKS_SHA256 in $0. Change the two together."

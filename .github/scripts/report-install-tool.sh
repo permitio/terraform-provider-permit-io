@@ -31,9 +31,9 @@ if ! curl -fsSL --retry 3 --retry-connrefused -o "$archive" "$url"; then
 fi
 
 if command -v sha256sum >/dev/null; then
-  actual=$(sha256sum "$archive" | cut -d ' ' -f 1)
+  actual=$(sha256sum <"$archive" | cut -d ' ' -f 1)
 else
-  actual=$(shasum -a 256 "$archive" | cut -d ' ' -f 1)
+  actual=$(shasum -a 256 <"$archive" | cut -d ' ' -f 1)
 fi
 if [[ $actual != "$expected" ]]; then
   echo "::error title=Install ${binary}::${url} has SHA-256 ${actual}, not ${expected}."

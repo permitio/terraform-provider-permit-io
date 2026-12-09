@@ -49,7 +49,7 @@ mkdir -p "$dir"
 archive="$dir/$ASSET"
 curl -fsSL --retry 3 --retry-connrefused -o "$archive" \
   "https://github.com/goreleaser/goreleaser/releases/download/v${version}/${ASSET}"
-actual=$(sha256sum "$archive" | cut -d ' ' -f 1)
+actual=$(sha256sum <"$archive" | cut -d ' ' -f 1)
 if [[ $actual != "$GORELEASER_SHA256" ]]; then
   echo "::error title=Install GoReleaser::The ${ASSET} of GoReleaser ${version} has" \
     "SHA-256 ${actual}, not GORELEASER_SHA256 in $0. Change the two together."
