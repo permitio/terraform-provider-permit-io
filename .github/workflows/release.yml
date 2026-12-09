@@ -145,11 +145,7 @@ jobs:
           path: dist
       - name: Scan the binaries
         run: |
-          for zip in dist/*.zip; do
-            dir="bin/$(basename "$zip" .zip)"
-            mkdir -p "$dir"
-            unzip -q "$zip" 'terraform-provider-permit-io_v*' -d "$dir"
-          done
+          .github/scripts/release-unpack-binaries.sh dist/*.zip
           go build -o "$RUNNER_TEMP/vulnscan" ./internal/acctest/vulnscan
           report="$RUNNER_TEMP/vulnscan-report.txt"
           annotations="$RUNNER_TEMP/vulnscan-annotations.txt"
@@ -249,11 +245,7 @@ jobs:
             dist/*_manifest.json
       - name: Unpack the binaries for the SBOM
         run: |
-          for zip in dist/*.zip; do
-            dir="bin/$(basename "$zip" .zip)"
-            mkdir -p "$dir"
-            unzip -q "$zip" 'terraform-provider-permit-io_v*' -d "$dir"
-          done
+          .github/scripts/release-unpack-binaries.sh dist/*.zip
       - name: Build the SBOM
         uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56  # v0.24.4
         with:
@@ -317,18 +309,8 @@ jobs:
           CHECKED_SUMS: ${{ needs.artifacts.outputs.sha256sums }}
         run: |
           .github/scripts/check-release-artifacts.sh -s -t "$TAG" dist
-          if [[ -z $CHECKED_SUMS ]]; then
-            echo "::error title=Release::The artifacts job passed on no checksums."
-            exit 2
-          fi
-          sums="dist/terraform-provider-permit-io_${TAG#v}_SHA256SUMS"
-          checked="$RUNNER_TEMP/checked_SHA256SUMS"
-          printf '%s\n' "$CHECKED_SUMS" >"$checked"
-          if ! cmp "$checked" "$sums"; then
-            diff "$checked" "$sums" || true
-            echo "::error title=Release::The signed build differs from the build that was scanned."
-            exit 1
-          fi
+          .github/scripts/release-compare-checksums.sh \
+            "dist/terraform-provider-permit-io_${TAG#v}_SHA256SUMS" "$RUNNER_TEMP/checked_SHA256SUMS"
       - name: Publish the draft
         env:
           GH_TOKEN: ${{ github.token }}

@@ -77,11 +77,7 @@ jobs:
             --pattern '*.zip' --pattern '*_SHA256SUMS' --pattern '*_SHA256SUMS.sig' \
             --pattern '*_manifest.json'
           (cd "$release" && sha256sum --check --strict ./*_SHA256SUMS)
-          for zip in "$release"/*.zip; do
-            dir="bin/$(basename "$zip" .zip)"
-            mkdir -p "$dir"
-            unzip -q "$zip" 'terraform-provider-permit-io_v*' -d "$dir"
-          done
+          .github/scripts/release-unpack-binaries.sh "$release"/*.zip
       # Checks that the latest release's checksums are signed by the release key, the
       # key the Terraform Registry lists for the namespace, and not by another. The
       # fingerprint is the one SECURITY.md gives. A signature that does not verify is
