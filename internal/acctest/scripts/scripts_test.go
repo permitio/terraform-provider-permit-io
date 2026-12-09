@@ -480,7 +480,8 @@ func TestInstallGoReleaserNeedsTheToolVersionsFile(t *testing.T) {
 // socket path must fit in a Unix socket address.
 func gpgHome(t *testing.T) (string, string) {
 	t.Helper()
-	home, err := os.MkdirTemp("", "gpg")
+	// t.TempDir paths are too long for the gpg-agent socket, so this home is short.
+	home, err := os.MkdirTemp("", "gpg") //nolint:usetesting // see the comment above
 	if err != nil {
 		t.Fatal(err)
 	}
