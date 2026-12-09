@@ -1,0 +1,49 @@
+# Posts a weekly security digest to Slack through the SECURITY_SLACK_WEBHOOK_URL secret:
+# the Dependabot pull requests open for at least 14 days, the vulnerabilities accepted
+# in .github/vulnscan-accept.txt, and the result of the latest vulnerability scan. The
+# digest does not fail on what it reports; the run fails only when it cannot be read
+# or posted.
+name: Security digest
+
+on:
+  schedule:
+    - cron: '53 7 * * 1'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash --noprofile --norc -euo pipefail {0}
+
+jobs:
+  digest:
+    name: Post the digest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Write the digest
+        id: digest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          SCAN_DIR: ${{ runner.temp }}
+        run: .github/scripts/report-security-digest.sh
+      - name: Post the digest to Slack
+        if: ${{ !cancelled() }}
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SECURITY_SLACK_WEBHOOK_URL }}
+          SECRET_NAME: SECURITY_SLACK_WEBHOOK_URL
+        run: .github/scripts/report-post-slack.sh "$RUNNER_TEMP/slack.txt"
