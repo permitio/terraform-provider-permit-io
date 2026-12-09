@@ -10,6 +10,10 @@ on:
 
 permissions: {}
 
+defaults:
+  run:
+    shell: bash --noprofile --norc -euo pipefail {0}
+
 jobs:
   tests:
     name: Skill tests (Python ${{ matrix.python }})
@@ -37,7 +41,6 @@ jobs:
       # Exits 1 when a test fails or fewer than MIN_TESTS ran, and 2 when no test ran
       # or unittest reported no count, so a run that found no tests never passes.
       - name: Run the skill tests
-        shell: bash
         env:
           MIN_TESTS: 35
         run: |

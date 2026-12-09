@@ -21,6 +21,10 @@ on:
 
 permissions: {}
 
+defaults:
+  run:
+    shell: bash --noprofile --norc -euo pipefail {0}
+
 # gremlins' version and the SHA-256 of its linux_amd64 archive, from the release's
 # checksums.txt (gremlins does not sign its releases). Dependabot does not update
 # them: change both together, to a release at least 7 days old, and check that
@@ -54,7 +58,6 @@ jobs:
       # The offline tests run Terraform: the version test.yml pins, with its
       # checksum, read from test.yml so that the two cannot differ.
       - name: Install Terraform
-        shell: bash
         env:
           WORKFLOW: .github/workflows/test.yml
         run: |
@@ -73,7 +76,6 @@ jobs:
           unzip -q "$zip" -d "$RUNNER_TEMP/terraform"
           "$RUNNER_TEMP/terraform/terraform" version
       - name: Install gremlins
-        shell: bash
         run: |
           release="https://github.com/go-gremlins/gremlins/releases/download/v${GREMLINS_VERSION}"
           archive="$RUNNER_TEMP/gremlins.tar.gz"
@@ -102,7 +104,6 @@ jobs:
       # stops a retry loop from ending, 0 to 2 per run so far, so the longer cap
       # adds at most a few minutes to a run that takes about 17 of its 60.
       - name: Run the mutation tests
-        shell: bash
         env:
           EVENT: ${{ github.event_name }}
         run: |

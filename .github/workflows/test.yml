@@ -25,6 +25,10 @@ on:
 
 permissions: {}
 
+defaults:
+  run:
+    shell: bash --noprofile --norc -euo pipefail {0}
+
 # Concurrency is set per job, not for the whole run: cancelling a run would also
 # cancel an acceptance leg that is already running against its Permit environment.
 # Build, each offline leg, prek, coverage, generate, goreleaser and dependency review
@@ -98,7 +102,6 @@ jobs:
       # so the base branch comes from the public URL.
       - name: Check provider schema changes
         if: github.event_name == 'pull_request'
-        shell: bash
         env:
           BASE_REF: ${{ github.base_ref }}
           SCHEMA: internal/provider/testdata/provider-schema.json
@@ -145,7 +148,6 @@ jobs:
       # comes from go.mod, and exits 1 on a vulnerability that is not accepted in
       # the accept file and 2 when the scan did not complete.
       - name: Scan for vulnerabilities
-        shell: bash
         run: |
           go build -o "$RUNNER_TEMP/vulnscan" ./internal/acctest/vulnscan
           # The report quotes the Go vulnerability database, so it prints inside stop-commands.
@@ -217,9 +219,6 @@ jobs:
             version: 1.17.2
             platform: windows_amd64
             sha256: 2244b7a379ea8c4b224a2eab411b7288f41ef36316fca27ae4b51b1cf2a53024
-    defaults:
-      run:
-        shell: bash
     steps:
       # Git on Windows turns LF into CRLF on checkout, and the tests compare
       # committed files byte for byte.
@@ -329,7 +328,6 @@ jobs:
       # CI gates only the jobs in its needs, so every other job must be listed there.
       # Exits 1 when the jobs and CI's needs differ, and 2 when no job is read.
       - name: Check that CI needs every job
-        shell: bash
         env:
           WORKFLOW: .github/workflows/test.yml
         run: |
@@ -350,7 +348,6 @@ jobs:
       # a job the release skips. Exits 1 when a grant is missing, and 2 when no
       # permission or caller is read.
       - name: Check that the release grants every job's permissions
-        shell: bash
         env:
           WORKFLOW: .github/workflows/test.yml
           RELEASE: .github/workflows/release.yml
@@ -384,7 +381,6 @@ jobs:
       # lower, and TERRAFORM_VERSION, whose linux_amd64 leg has TERRAFORM_SHA256.
       # Exits 1 when they do not, and 2 when no Terraform leg is read.
       - name: Check that the offline job tests the pinned Terraform
-        shell: bash
         env:
           WORKFLOW: .github/workflows/test.yml
         run: |
@@ -415,7 +411,6 @@ jobs:
       # in DECLARING must state both ranges in those words. Exits 1 when a file does
       # not, and 2 when no legs of a CLI are read.
       - name: Check that the docs declare the tested versions
-        shell: bash
         env:
           WORKFLOW: .github/workflows/test.yml
           DECLARING: >-
@@ -556,7 +551,6 @@ jobs:
       # (a hook skipped, through SKIP or for want of files, or removed from the
       # config). Change EXPECTED_HOOKS when you add or remove a hook.
       - name: Run hooks
-        shell: bash
         env:
           EXPECTED_HOOKS: 9
           GH_TOKEN: ${{ github.token }}
@@ -602,7 +596,6 @@ jobs:
         with:
           go-version-file: 'go.mod'
       - name: Check the API coverage
-        shell: bash
         run: |
           go build -o "$RUNNER_TEMP/apicoverage" ./internal/acctest/apicoverage
           # The report quotes the vendored spec, so it prints inside stop-commands.
@@ -627,7 +620,6 @@ jobs:
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     defaults:
       run:
-        shell: bash
         working-directory: src
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -729,7 +721,6 @@ jobs:
       - name: Check whether the release files or the Go code changed
         id: changes
         if: github.event_name == 'pull_request'
-        shell: bash
         run: |
           changed=$(git diff --name-only HEAD^1 HEAD -- .goreleaser.yml .tool-versions \
             .github/workflows/release.yml .github/scripts/check-release-artifacts.sh \
@@ -753,7 +744,6 @@ jobs:
       # A snapshot is not signed, so the files check runs without -s and -t.
       - name: Build and check a snapshot release
         if: steps.changes.outputs.release == 'true'
-        shell: bash
         run: |
           goreleaser check
           goreleaser release --snapshot --clean --skip=sign
@@ -852,9 +842,6 @@ jobs:
           - terraform: '1.4.*'
             version: '1.4.7'
             sha256: 247c75658065b8691e19455f79969f583029f905a37026489f22c56a8830b8b2
-    defaults:
-      run:
-        shell: bash
     steps:
       - name: Explain skipped acceptance tests
         if: env.HAS_PERMIT_SECRETS != 'true'
@@ -1041,7 +1028,6 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Check the needed jobs
-        shell: bash
         env:
           NEEDS: ${{ toJSON(needs) }}
           EVENT: ${{ github.event_name }}
