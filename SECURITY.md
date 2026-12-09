@@ -67,3 +67,10 @@ shasum -a 256 --ignore-missing -c "${NAME}_SHA256SUMS" # macOS
 `gpg --verify` must print `Good signature` and the fingerprint above, which it may print without
 the spaces. It also warns that the key is not certified with a trusted signature, which only means
 that you have not certified the key yourself. The checksum command must print `OK` for the zip.
+
+Since v1.0.0, each release's zips and manifest also have GitHub artifact attestations: build
+provenance and an SBOM. To check a file with the [GitHub CLI](https://cli.github.com):
+
+```shell
+gh attestation verify "${NAME}_linux_amd64.zip" --repo permitio/terraform-provider-permit-io
+```
