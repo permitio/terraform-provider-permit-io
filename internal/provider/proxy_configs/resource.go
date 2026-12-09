@@ -3,6 +3,7 @@ package proxy_configs
 import (
 	"context"
 	"fmt"
+	"github.com/hashicorp/terraform-plugin-framework-validators/int64validator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/resourcevalidator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/path"
@@ -16,6 +17,7 @@ import (
 	"github.com/permitio/permit-golang/pkg/permit"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/config"
+	"math"
 	"strings"
 )
 
@@ -226,7 +228,11 @@ func (c *proxyConfigResource) Schema(_ context.Context, _ resource.SchemaRequest
 							Optional: true,
 							MarkdownDescription: "The priority of the rule when more than one " +
 								"rule matches a request: the higher the number, the higher " +
-								"the precedence.",
+								"the precedence. It is a 32-bit integer, from -2147483648 " +
+								"to 2147483647.",
+							Validators: []validator.Int64{
+								int64validator.Between(math.MinInt32, math.MaxInt32),
+							},
 						},
 						"headers": schema.MapAttribute{
 							Optional:    true,

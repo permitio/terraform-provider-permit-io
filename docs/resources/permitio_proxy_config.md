@@ -122,7 +122,7 @@ Optional:
 
 - `action` (String) The key of the action on `resource` that a matching request is checked for. Without it, the action is `http_method`, such as `get`. When it creates the proxy config, the Permit API adds the action to `resource` if it lacks it; an update of the proxy config adds none. Declare the action in the `permitio_resource` that manages the resource, or that resource's next plan removes it.
 - `headers` (Map of String) Header values that a request must have to match the rule.
-- `priority` (Number) The priority of the rule when more than one rule matches a request: the higher the number, the higher the precedence.
+- `priority` (Number) The priority of the rule when more than one rule matches a request: the higher the number, the higher the precedence. It is a 32-bit integer, from -2147483648 to 2147483647.
 - `url_type` (String) How `url` matches the request URL. Set to `regex` to match it as a regular expression; omit it to match `url` as a URL. The API checks that `url` is a valid URL, or a valid regular expression, only when it creates the proxy config: an update stores `url` without checking it.
 
 ## Import

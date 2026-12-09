@@ -34,12 +34,6 @@ linters:
       - path: (_test\.go$|^internal/acctest/)
         linters: [gosec]
         text: "^G(122|204|304|703):"
-      # A mapping rule's priority above the int32 range wraps when it is sent. Refusing
-      # such a value at plan time needs a schema validator, a change of the provider's
-      # behaviour that waits for its own fix; remove this rule with it.
-      - path: ^internal/provider/proxy_configs/model\.go$
-        linters: [gosec]
-        text: "^G115: integer overflow conversion int64 -> int32"
     paths:
       - third_party$
       - builtin$

@@ -2,6 +2,7 @@ package proxy_configs_test
 
 import (
 	"fmt"
+	"math"
 	"net/http"
 	"regexp"
 	"testing"
@@ -436,4 +437,49 @@ resource "permitio_proxy_config" "billing" {
   ]
 }
 `
+}
+
+// TestProxyConfigPriorityIsAnInt32 checks that a plan refuses a mapping rule
+// priority outside the int32 range the API takes, before the provider sends
+// anything, and plans the range's two ends.
+func TestProxyConfigPriorityIsAnInt32(t *testing.T) {
+	m := mockpermit.New(t, mockpermit.ProxyConfigs)
+	rule := func(priority int64) string {
+		return proxyConfigWithRules(fmt.Sprintf(`
+    {
+      url         = "https://billing.example.com/v1/invoices"
+      http_method = "get"
+      resource    = "invoice"
+      priority    = %d
+    },`, priority))
+	}
+
+	for _, priority := range []int64{math.MaxInt32 + 1, math.MinInt32 - 1, math.MaxInt64} {
+		t.Run(fmt.Sprintf("refuses %d", priority), func(t *testing.T) {
+			resource.UnitTest(t, resource.TestCase{
+				ProtoV6ProviderFactories: providerFactories,
+				Steps: []resource.TestStep{{
+					Config: rule(priority),
+					ExpectError: regexp.MustCompile(`priority\s+value\s+must\s+be\s+between\s+` +
+						`-2147483648\s+and\s+2147483647`),
+				}},
+			})
+		})
+	}
+	for _, priority := range []int64{math.MaxInt32, math.MinInt32} {
+		t.Run(fmt.Sprintf("plans %d", priority), func(t *testing.T) {
+			resource.UnitTest(t, resource.TestCase{
+				ProtoV6ProviderFactories: providerFactories,
+				Steps: []resource.TestStep{{
+					Config:             rule(priority),
+					PlanOnly:           true,
+					ExpectNonEmptyPlan: true,
+				}},
+			})
+		})
+	}
+
+	if requests := m.Requests(http.MethodPost, proxyConfigsPath); len(requests) != 0 {
+		t.Errorf("the provider sent %d creates, want none", len(requests))
+	}
 }

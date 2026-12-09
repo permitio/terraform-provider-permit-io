@@ -162,6 +162,8 @@ The usual recommendations:
   form of an ID needs a new key, which replaces it: the user decides.
 - **S16** (a resource instance without `tenant`): the user names the tenant key.
 - **S17** (an `http_method` the API doesn't take, such as `GET`): write it in lower case.
+- **S18** (a mapping rule `priority` outside -2147483648 to 2147483647): pick a priority
+  in range that keeps the rules' order.
 - **B4** (`api_key` in the provider block): remove a placeholder; move a real key to a
   sensitive variable or `PERMITIO_API_KEY`, and tell the user it has been in the file.
 - **B14** (role derivations that look reversed): swapping `role` and `to_role` replaces the
@@ -192,6 +194,7 @@ terraform plan -input=false -no-color -detailed-exitcode -out=<scratch dir>/perm
    block or in `ignore_changes` (S4); `Invalid Configuration for Read-Only Attribute` (S5);
    `Unsupported auth_mechanism` (S7); `Duplicate mapping rule` (S8);
    `Invalid Attribute Value Match` on a mapping rule's `http_method` (S17);
+   `Invalid Attribute Value` on a mapping rule's `priority` (S18);
    `Invalid resource attribute type` (K1); `Invalid Attribute Value` on the provider's
    `timeout` or `Invalid Permit.io API URL` (S11); `Expected a key, got an ID` (S15), which
    `apply` reports instead for an ID the plan doesn't know yet;

@@ -59,7 +59,8 @@ func (model *proxyConfigModel) toProxyConfigCreate(ctx context.Context) (models.
 		}
 
 		if !rule.Priority.IsNull() {
-			priority := int32(rule.Priority.ValueInt64())
+			// The schema holds priority to the int32 range, so this cannot wrap.
+			priority := int32(rule.Priority.ValueInt64()) //nolint:gosec // G115 range checked
 			mappingRules[i].Priority = &priority
 		}
 

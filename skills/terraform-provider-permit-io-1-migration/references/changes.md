@@ -321,6 +321,18 @@ command.
 - Scanner: not reported. The plan fails with
   `value must be one of: ["get" "post" "put" "patch" "delete" "head" "options"]`.
 
+### S18. Mapping rule `priority` is a 32-bit integer
+
+[Guide: S18](https://registry.terraform.io/providers/permitio/permit-io/latest/docs/guides/version-1-upgrade#s18-mapping-rule-priority-is-a-32-bit-integer)
+
+- Detect: a mapping rule `priority` of a `permitio_proxy_config` below -2147483648 or
+  above 2147483647.
+- Edit: pick priorities in range that keep the rules' order. Such a rule never applied
+  as written with 0.0.x: the provider sent a wrapped-around number.
+- Safety: NEEDS-REVIEW.
+- Scanner: not reported. The plan fails with
+  `value must be between -2147483648 and 2147483647`.
+
 ## ST: State and import
 
 ### ST1. Import works on every resource
