@@ -30,6 +30,10 @@ import re
 import sys
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 SAFE = "SAFE"
 REVIEW = "NEEDS-REVIEW"
@@ -68,7 +72,7 @@ TERRAFORM_FLOOR = "1.5.7"
 OPENTOFU_FLOOR = "1.11"
 TIMEOUT_MAX = 9223372036
 SOURCE_RE = re.compile(
-    r"^(?:(?:registry\.terraform\.io|registry\.opentofu\.org)/)?permitio/permit-io$", re.I
+    r"^(?:(?:registry\.terraform\.io|registry\.opentofu\.org)/)?permitio/permit-io$", re.IGNORECASE
 )
 SKIP_DIRS = {".git", ".terraform", ".terragrunt-cache", "node_modules"}
 
@@ -129,7 +133,9 @@ IMPORT_FORMATS = {
     ),
 }
 UNSUPPORTED_TYPES = ("object", "object_array")
-PLACEHOLDER_RE = re.compile(r"your|<|>|xxx|change.?me|replace|placeholder|example|^$", re.I)
+PLACEHOLDER_RE = re.compile(
+    r"your|<|>|xxx|change.?me|replace|placeholder|example|^$", re.IGNORECASE
+)
 # An api_url the provider takes (S11): an http or https scheme in any letter case,
 # "://", a host, an optional port, and nothing after them but an optional "/". The host
 # is an IPv6 address in brackets, or a name of the characters Go's net/url allows in
@@ -150,7 +156,8 @@ API_URL_RE = re.compile(
 # A value that has the form of a Permit ID: a UUID with or without its dashes, in any
 # case. The API returns IDs as 32 hex digits, without dashes.
 ID_FORM_RE = re.compile(
-    r"^(?:[0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$", re.I
+    r"^(?:[0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$",
+    re.IGNORECASE,
 )
 ID_REFERENCE_RE = re.compile(r"(?<![\w.])(?:data\.)?permitio_\w+\.[\w-]+(?:\[[^\]]*\])*\.id\b")
 # Text in braces in a mapping rule url, which Permit adds to the rule's resource as an
@@ -178,19 +185,27 @@ GITHUB_REFERENCE_RE = re.compile(r"^\$\{\{\s*(env|matrix|inputs)\.([\w-]+)\s*\}\
 SHELL_REFERENCE_RE = re.compile(r"^\$(?:\{(\w+)\}|(\w+))$")
 YAML_KEY_RE = re.compile(r"""^("[^"]*"|'[^']*'|[^\s"'#{\[][^:#]*?)\s*:(?:\s+(.*))?$""")
 YAML_BLOCK_SCALAR_RE = re.compile(r"^[|>][-+0-9]*$")
-DOCKER_SETTING_RE = re.compile(r"^\s*(ARG|ENV)\s+(.+)$", re.I)
+DOCKER_SETTING_RE = re.compile(r"^\s*(ARG|ENV)\s+(.+)$", re.IGNORECASE)
 
 
 class ParseError(Exception):
     """A construct the scanner relies on could not be read."""
 
     def __init__(self, line: int, message: str) -> None:
+        """Records what could not be read and the line it starts on.
+
+        Args:
+            line: The 1-based line of the construct.
+            message: What could not be read.
+        """
         super().__init__(message)
         self.line = line
 
 
 @dataclass
 class Token:
+    """An HCL token: its kind, text and line, and whether a string has no template."""
+
     kind: str
     text: str
     line: int
@@ -199,6 +214,8 @@ class Token:
 
 @dataclass
 class Attribute:
+    """An argument of a block, with the tokens of its value."""
+
     name: str
     line: int
     tokens: list[Token]
@@ -206,6 +223,8 @@ class Attribute:
 
 @dataclass
 class Block:
+    """An HCL block with its labels, arguments and nested blocks."""
+
     type: str
     labels: list[str]
     line: int
@@ -213,17 +232,21 @@ class Block:
     blocks: list[Block] = field(default_factory=list)
 
     def children(self, block_type: str) -> list[Block]:
+        """The nested blocks of block_type, in source order."""
         return [child for child in self.blocks if child.type == block_type]
 
 
 @dataclass
 class Value:
+    """An argument's value as value_of reads it."""
+
     kind: str
     line: int
     text: str
     items: list = field(default_factory=list)
 
     def item(self, key: str) -> Value | None:
+        """The value of an object's key, or None for a missing key or a non-object."""
         for name, _, value in self.items if self.kind == "object" else ():
             if name == key:
                 return value
@@ -232,6 +255,8 @@ class Value:
 
 @dataclass
 class Finding:
+    """One site that a guide entry concerns, as the scan reports it."""
+
     path: str
     line: int
     id: str
@@ -251,6 +276,8 @@ CLOSING = (")", "]", "}")
 # Warnings name a literal by its kind: its text can be a secret, such as an API key.
 LITERAL_NAMES = {"string": "a quoted string", "heredoc": "a heredoc", "number": "a number"}
 QUOTED_RE = re.compile(r"'[^'\n]*'|\"[^\"\n]*\"")
+# The labels of a resource or data block: its type and its name.
+OBJECT_LABELS = 2
 
 
 def tokenize(text: str) -> list[Token]:
@@ -313,7 +340,7 @@ def _scan_word(text: str, index: int, tokens: list[Token], line: int) -> int:
     return index + width
 
 
-def _scan_string(text: str, start: int, line_at) -> tuple[int, bool]:
+def _scan_string(text: str, start: int, line_at: Callable[[int], int]) -> tuple[int, bool]:
     index = start + 1
     literal = True
     while index < len(text):
@@ -334,7 +361,7 @@ def _scan_string(text: str, start: int, line_at) -> tuple[int, bool]:
     raise ParseError(line_at(start), "a quoted string is not closed on its line")
 
 
-def _scan_template(text: str, index: int, line_at) -> int:
+def _scan_template(text: str, index: int, line_at: Callable[[int], int]) -> int:
     start = index
     depth = 1
     while index < len(text):
@@ -352,7 +379,7 @@ def _scan_template(text: str, index: int, line_at) -> int:
     raise ParseError(line_at(start), "a ${ or %{ template sequence is not closed")
 
 
-def _scan_heredoc(text: str, match: re.Match, line_at) -> tuple[int, int]:
+def _scan_heredoc(text: str, match: re.Match, line_at: Callable[[int], int]) -> tuple[int, int]:
     marker = match.group(1)
     position = match.end()
     while position < len(text):
@@ -462,7 +489,7 @@ def value_of(tokens: list[Token]) -> Value:
         kind = _literal_kind(first)
         if kind:
             return Value(kind, first.line, first.text)
-    if len(tokens) == 2 and first.text == "-" and tokens[1].kind == "number":
+    if first.text == "-" and [token.kind for token in tokens[1:]] == ["number"]:
         return Value("number", first.line, "-" + tokens[1].text)
     inner = [token for token in tokens[1:-1] if token.kind != "newline"]
     is_for = bool(inner) and inner[0].kind == "ident" and inner[0].text == "for"
@@ -654,16 +681,9 @@ def yaml_scalars(text: str) -> list[tuple[int, tuple[str, ...], str, str]]:
             item = body[1:].lstrip()
             indent += len(body) - len(item)
             body = item
-            pairs = _yaml_flow_mapping(body)
-            if pairs is not None:
-                parents = tuple(key for _, key in stack)
-                scalars.extend((number, parents, key, value) for key, value in pairs)
-                continue
-            if YAML_KEY_RE.match(body) is None:
-                if body and stack:
-                    parents = tuple(key for _, key in stack[:-1])
-                    values = _yaml_values(body)
-                    scalars.extend((number, parents, stack[-1][1], value) for value in values)
+            item_scalars = _yaml_item(number, body, stack)
+            if item_scalars is not None:
+                scalars.extend(item_scalars)
                 continue
         else:
             while stack and stack[-1][0] >= indent:
@@ -671,18 +691,55 @@ def yaml_scalars(text: str) -> list[tuple[int, tuple[str, ...], str, str]]:
         match = YAML_KEY_RE.match(body)
         if match is None:
             continue
-        key, value = _unquote(match.group(1)), match.group(2) or ""
-        parents = tuple(key for _, key in stack)
-        pairs = _yaml_flow_mapping(value)
-        if not value:
-            stack.append((indent, key))
-        elif YAML_BLOCK_SCALAR_RE.match(value):
+        pair_scalars, starts_block_scalar = _yaml_pair(number, match, indent, stack)
+        scalars.extend(pair_scalars)
+        if starts_block_scalar:
             block_indent = indent
-        elif pairs is not None:
-            scalars.extend((number, parents + (key,), name, item) for name, item in pairs)
-        else:
-            scalars.extend((number, parents, key, item) for item in _yaml_values(value))
     return scalars
+
+
+def _yaml_item(
+    number: int, item: str, stack: list[tuple[int, str]]
+) -> list[tuple[int, tuple[str, ...], str, str]] | None:
+    """Reads a block sequence item at line number, under the keys on stack.
+
+    Returns:
+        The item's scalars, or None when the item is a key: value pair, which the
+        caller reads as one.
+    """
+    pairs = _yaml_flow_mapping(item)
+    if pairs is not None:
+        parents = tuple(key for _, key in stack)
+        return [(number, parents, key, value) for key, value in pairs]
+    if YAML_KEY_RE.match(item) is not None:
+        return None
+    if not item or not stack:
+        return []
+    parents = tuple(key for _, key in stack[:-1])
+    return [(number, parents, stack[-1][1], value) for value in _yaml_values(item)]
+
+
+def _yaml_pair(
+    number: int, match: re.Match, indent: int, stack: list[tuple[int, str]]
+) -> tuple[list[tuple[int, tuple[str, ...], str, str]], bool]:
+    """Reads the key: value line that match matched, at line number and indent.
+
+    A key with no value opens a mapping, so it goes on stack, the keys above the line.
+
+    Returns:
+        The line's scalars, and whether its value starts a block scalar.
+    """
+    key, value = _unquote(match.group(1)), match.group(2) or ""
+    parents = tuple(key for _, key in stack)
+    pairs = _yaml_flow_mapping(value)
+    if not value:
+        stack.append((indent, key))
+        return [], False
+    if YAML_BLOCK_SCALAR_RE.match(value):
+        return [], True
+    if pairs is not None:
+        return [(number, (*parents, key), name, item) for name, item in pairs], False
+    return [(number, parents, key, item) for item in _yaml_values(value)], False
 
 
 def _strip_yaml_comment(line: str) -> str:
@@ -716,7 +773,7 @@ def _yaml_flow_mapping(value: str) -> list[tuple[str, str]] | None:
 
 
 def _unquote(text: str) -> str:
-    if len(text) >= 2 and text[0] == text[-1] and text[0] in "'\"":
+    if len(text) > 1 and text[0] == text[-1] and text[0] in "'\"":
         return text[1:-1]
     return text
 
@@ -756,7 +813,7 @@ def _dockerfile_settings(text: str) -> list[tuple[int, str | None, str, str]]:
         if match is None:
             continue
         words = match.group(2).split()
-        if match.group(1).upper() == "ENV" and len(words) >= 2 and "=" not in words[0]:
+        if match.group(1).upper() == "ENV" and len(words) > 1 and "=" not in words[0]:
             settings.append((number, "env", words[0], _unquote(" ".join(words[1:]))))
             continue
         for word in words:
@@ -764,6 +821,26 @@ def _dockerfile_settings(text: str) -> list[tuple[int, str | None, str, str]]:
             if separator:
                 settings.append((number, "env", name, _unquote(value)))
     return settings
+
+
+def _ci_file_lines(
+    name: str, text: str
+) -> tuple[list[tuple[int, str | None, str, str]], list[tuple[int, str]]]:
+    """Reads a CI file's settings, and its numbered lines without comments.
+
+    Args:
+        name: The file's name. A Dockerfile is read as one, any other file as YAML.
+        text: The file's content.
+
+    Returns:
+        The settings as _ci_settings names them, and (line, code) for each line.
+    """
+    lines = text.splitlines()
+    if name.startswith("Dockerfile"):
+        code = [(n, line) for n, line in enumerate(lines, 1) if not line.lstrip().startswith("#")]
+        return _dockerfile_settings(text), code
+    code = [(n, _strip_yaml_comment(line)) for n, line in enumerate(lines, 1)]
+    return _ci_settings(yaml_scalars(text)), code
 
 
 def _floor_of(entry: str) -> tuple[str, str]:
@@ -825,6 +902,7 @@ class Scan:
     """Scans one directory or file and collects findings, warnings and a summary."""
 
     def __init__(self, root: Path) -> None:
+        """Prepares a scan of root, a directory or a .tf file."""
         self.root = root
         self.findings: list[Finding] = []
         self.warnings: list[dict] = []
@@ -837,6 +915,7 @@ class Scan:
         self.required_versions: list[dict] = []
 
     def report(self, path: str, line: int, entry: str, safety: str, message: str) -> None:
+        """Records a finding of the guide entry at path and line."""
         self.findings.append(Finding(path, line, entry, safety, message))
 
     def warn(self, path: str, line: int, message: str) -> None:
@@ -845,6 +924,7 @@ class Scan:
         self.complete = False
 
     def run(self) -> None:
+        """Scans every file under the root, then checks each module."""
         if not self.root.exists():
             self.warn(str(self.root), 0, "the path does not exist")
             return
@@ -968,7 +1048,7 @@ class Scan:
         for number, raw in enumerate((text or "").splitlines(), start=1):
             words = raw.split("#", 1)[0].split()
             if path.name == ".tool-versions":
-                pairs = [(words[0], words[1])] if len(words) >= 2 else []
+                pairs = [(words[0], words[1])] if len(words) > 1 else []
             else:
                 cli = "opentofu" if path.name == ".opentofu-version" else "terraform"
                 pairs = [(cli, words[0])] if words else []
@@ -989,15 +1069,7 @@ class Scan:
         text = self._read(path, relative)
         if text is None:
             return
-        lines = text.splitlines()
-        if path.name.startswith("Dockerfile"):
-            settings = _dockerfile_settings(text)
-            code = [
-                (n, line) for n, line in enumerate(lines, 1) if not line.lstrip().startswith("#")
-            ]
-        else:
-            settings = _ci_settings(yaml_scalars(text))
-            code = [(n, _strip_yaml_comment(line)) for n, line in enumerate(lines, 1)]
+        settings, code = _ci_file_lines(path.name, text)
         variables: dict[tuple[str, str], list[tuple[int, str]]] = {}
         pins = []
         for line, context, name, value in settings:
@@ -1045,7 +1117,9 @@ class Scan:
 
     # -- Rules on one module (directory) ------------------------------------
 
-    def _guarded(self, check, path: str, block: Block, *arguments):
+    def _guarded(
+        self, check: Callable[..., object], path: str, block: Block, *arguments: object
+    ) -> object:
         """Runs one block's check; a construct it doesn't expect becomes a warning.
 
         The rules assume the shapes the provider's schema allows. A block that parses
@@ -1066,14 +1140,7 @@ class Scan:
             return None
 
     def _check_module(self, entries: list[tuple[str, Block]]) -> None:
-        index = {}
-        keys = set()
-        for path, block in entries:
-            if block.type in ("resource", "data") and len(block.labels) >= 2:
-                index[(block.type, block.labels[0], block.labels[1])] = (path, block)
-                key = _literal(block, "key")
-                if block.labels[0].startswith("permitio_") and key is not None:
-                    keys.add(key)
+        index, keys = _index_objects(entries)
         local_names = set()
         declared = False
         for path, block in entries:
@@ -1083,9 +1150,7 @@ class Scan:
         objects = [
             (path, block)
             for path, block in entries
-            if block.type in ("resource", "data")
-            and len(block.labels) >= 2
-            and block.labels[0].startswith("permitio_")
+            if _is_object(block) and block.labels[0].startswith("permitio_")
         ]
         for path, block in entries:
             if block.type == "provider" and block.labels[:1] and block.labels[0] in providers:
@@ -1108,6 +1173,9 @@ class Scan:
                 "this module uses permitio_ objects but no required_providers entry has "
                 'source "permitio/permit-io"; check where the version is constrained',
             )
+        self._check_user_sets(entries)
+
+    def _check_user_sets(self, entries: list[tuple[str, Block]]) -> None:
         user_sets = [
             (path, block)
             for path, block in entries
@@ -1264,7 +1332,6 @@ class Scan:
             )
 
     def _check_object(self, path: str, block: Block, index: dict, keys: set) -> None:
-        kind = block.labels[0]
         attributes = block.attributes
         if "updated_at" in attributes:
             self.report(
@@ -1275,17 +1342,27 @@ class Scan:
                 "updated_at is read-only in 1.0, so setting it fails the plan: delete it",
             )
         if block.type == "data":
-            optional = [arg for arg in OPTIONAL_DATA_ARGS.get(kind, ()) if arg in attributes]
-            if optional:
-                self.report(
-                    path,
-                    attributes[optional[0]].line,
-                    "S12",
-                    INFO,
-                    f"1.0 no longer requires {' and '.join(optional)} on this data source: "
-                    f"optionally remove {'it' if len(optional) == 1 else 'them'}",
-                )
+            self._check_data_source(path, block)
             return
+        self._check_arguments(path, block, keys)
+        self._check_references(path, block, index)
+
+    def _check_data_source(self, path: str, block: Block) -> None:
+        attributes = block.attributes
+        optional = [arg for arg in OPTIONAL_DATA_ARGS.get(block.labels[0], ()) if arg in attributes]
+        if optional:
+            self.report(
+                path,
+                attributes[optional[0]].line,
+                "S12",
+                INFO,
+                f"1.0 no longer requires {' and '.join(optional)} on this data source: "
+                f"optionally remove {'it' if len(optional) == 1 else 'them'}",
+            )
+
+    def _check_arguments(self, path: str, block: Block, keys: set[str]) -> None:
+        kind = block.labels[0]
+        attributes = block.attributes
         key = attributes.get("key")
         if kind in KEY_REPLACES and key is not None and value_of(key.tokens).kind != "string":
             self.report(
@@ -1300,17 +1377,8 @@ class Scan:
             self._check_user_set(path, block)
         if kind in JSON_ARGS and JSON_ARGS[kind] in attributes:
             self._check_json_argument(path, kind, attributes[JSON_ARGS[kind]])
-        if kind == "permitio_resource" and "attributes" in attributes:
-            value = value_of(attributes["attributes"].tokens)
-            if value.kind == "object" and not value.items:
-                self.report(
-                    path,
-                    value.line,
-                    "ST3",
-                    INFO,
-                    "attributes = {}: after an import, the first plan adds it with one "
-                    "in-place update that changes nothing in Permit",
-                )
+        if kind == "permitio_resource":
+            self._check_empty_attributes(path, block)
         if kind in ("permitio_resource", "permitio_user_attribute"):
             self._check_attribute_types(path, block)
         for argument in KEY_ONLY_ARGS.get(kind, ()):
@@ -1319,6 +1387,24 @@ class Scan:
         for argument in OBJECT_ARGS.get(kind, ()):
             if argument in attributes:
                 self._check_names_by_key(path, attributes[argument], keys)
+
+    def _check_empty_attributes(self, path: str, block: Block) -> None:
+        attribute = block.attributes.get("attributes")
+        value = value_of(attribute.tokens) if attribute is not None else None
+        if value is not None and value.kind == "object" and not value.items:
+            self.report(
+                path,
+                value.line,
+                "ST3",
+                INFO,
+                "attributes = {}: after an import, the first plan adds it with one "
+                "in-place update that changes nothing in Permit",
+            )
+
+    def _check_references(
+        self, path: str, block: Block, index: dict[tuple[str, str, str], tuple[str, Block]]
+    ) -> None:
+        kind = block.labels[0]
         if kind == "permitio_resource_instance":
             self._check_instance_tenant(path, block)
         if kind == "permitio_proxy_config":
@@ -1666,7 +1752,8 @@ class Scan:
     # -- Output ------------------------------------------------------------
 
     def as_json(self) -> dict:
-        counts = {safety: 0 for safety in (SAFE, REVIEW, INFO)}
+        """The scan as one JSON document: the findings, the warnings and a summary."""
+        counts = dict.fromkeys((SAFE, REVIEW, INFO), 0)
         for finding in self.findings:
             counts[finding.safety] += 1
         return {
@@ -1701,6 +1788,31 @@ def provider_takes_api_url(value: str) -> bool:
     except ValueError:
         return False
     return True
+
+
+def _is_object(block: Block) -> bool:
+    """Reports whether block is a resource or data block with a type and a name."""
+    return block.type in ("resource", "data") and len(block.labels) >= OBJECT_LABELS
+
+
+def _index_objects(
+    entries: list[tuple[str, Block]],
+) -> tuple[dict[tuple[str, str, str], tuple[str, Block]], set[str]]:
+    """Indexes a module's resource and data blocks.
+
+    Returns:
+        Each block with its path, by (block type, resource type, name), and the
+        literal keys of the permitio_ blocks.
+    """
+    index = {}
+    keys = set()
+    for path, block in entries:
+        if _is_object(block):
+            index[(block.type, block.labels[0], block.labels[1])] = (path, block)
+            key = _literal(block, "key")
+            if block.labels[0].startswith("permitio_") and key is not None:
+                keys.add(key)
+    return index, keys
 
 
 def _literal(block: Block, name: str) -> str | None:
@@ -1775,6 +1887,14 @@ def _id_order(entry: str) -> tuple[str, int]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Runs the scan from the command line and prints its report.
+
+    Args:
+        argv: The command-line arguments, or None for sys.argv.
+
+    Returns:
+        The exit status: 0 for a complete scan, 2 for an incomplete one.
+    """
     parser = argparse.ArgumentParser(
         description="Report what the permitio/permit-io 1.0 upgrade guide concerns in a "
         "Terraform configuration. Reads files only; never writes."
@@ -1790,17 +1910,17 @@ def main(argv: list[str] | None = None) -> int:
         sys.stdout.write("\n")
     else:
         for finding in scan.findings:
-            print(f"{finding.path}:{finding.line} {finding.id} {finding.safety} {finding.message}")
+            sys.stdout.write(
+                f"{finding.path}:{finding.line} {finding.id} {finding.safety} {finding.message}\n"
+            )
         for warning in scan.warnings:
-            print(
-                f"warning: {warning['path']}:{warning['line']}: {warning['message']}",
-                file=sys.stderr,
+            sys.stderr.write(
+                f"warning: {warning['path']}:{warning['line']}: {warning['message']}\n"
             )
         counts = scan.as_json()["summary"]["counts"]
-        print(
+        sys.stderr.write(
             f"scanned {scan.files} .tf files: {counts[SAFE]} SAFE, {counts[REVIEW]} NEEDS-REVIEW, "
-            f"{counts[INFO]} INFO{'' if scan.complete else '; the scan is incomplete'}",
-            file=sys.stderr,
+            f"{counts[INFO]} INFO{'' if scan.complete else '; the scan is incomplete'}\n"
         )
     return 0 if scan.complete else 2
 

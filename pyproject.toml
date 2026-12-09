@@ -12,3 +12,31 @@ dependencies = []
 [tool.ruff]
 line-length = 100
 target-version = "py39"
+
+[tool.ruff.lint]
+select = ["ALL"]
+# Each ignore has its reason beside it. The S rules (ruff's port of Bandit) are never ignored
+# for the whole repo.
+ignore = [
+    # The ruff formatter docs list it as conflicting with ruff format, which places the commas.
+    "COM812",
+    # No file in this repo carries a license header: the LICENSE file at the root covers them.
+    "CPY001",
+]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.flake8-tidy-imports]
+ban-relative-imports = "all"
+
+[tool.ruff.lint.per-file-ignores]
+"skills/tests/**/*.py" = [
+    # The tests are unittest tests, which CI runs with python -m unittest. PT009 asks for
+    # pytest's bare asserts, which unittest reports without the values they compare.
+    "PT009",
+    # Each test's name says what it checks; a docstring is there when it adds something.
+    "D1",
+    # unittest discovers the tests by path; skills/tests is not a package.
+    "INP001",
+]

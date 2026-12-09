@@ -25,7 +25,11 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import TYPE_CHECKING, ClassVar, TypeVar
 from unittest import mock
+
+if TYPE_CHECKING:
+    from types import ModuleType
 
 TESTS = Path(__file__).resolve().parent
 REPO = TESTS.parents[1]
@@ -60,10 +64,21 @@ resource "permitio_user_set" "shared" {
 """
 
 
-def load_scanner():
+T = TypeVar("T")
+
+
+def required(value: T | None, message: str) -> T:
+    """Returns value, failing the test with message when it is None."""
+    if value is None:
+        raise AssertionError(message)
+    return value
+
+
+def load_scanner() -> ModuleType:
     spec = importlib.util.spec_from_file_location("migration_scan", SCANNER)
     if spec is None or spec.loader is None:
-        raise ImportError(f"cannot load the scanner from {SCANNER}")
+        message = f"cannot load the scanner from {SCANNER}"
+        raise ImportError(message)
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
@@ -104,7 +119,7 @@ def expected_findings(root: Path) -> set[tuple[str, int, str, str]]:
 
 
 def run_scanner(*arguments: str) -> subprocess.CompletedProcess:
-    return subprocess.run(
+    return subprocess.run(  # noqa: S603 - this interpreter, the scanner, the test's arguments
         [sys.executable, str(SCANNER), *arguments],
         capture_output=True,
         text=True,
@@ -178,7 +193,7 @@ def changes_sections() -> dict[str, str]:
         if heading:
             current = heading.group(1)
             sections[current] = ""
-        elif line.startswith("## ") or line.startswith("# "):
+        elif line.startswith(("## ", "# ")):
             current = None
         elif current:
             sections[current] += line + "\n"
@@ -186,7 +201,7 @@ def changes_sections() -> dict[str, str]:
 
 
 def field_line(section: str, name: str) -> str | None:
-    match = re.search(rf"^- {name}:(.*(?:\n  .*)*)", section, re.M)
+    match = re.search(rf"^- {name}:(.*(?:\n  .*)*)", section, re.MULTILINE)
     return match.group(1) if match else None
 
 
@@ -299,7 +314,8 @@ class ScannerCommandTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(set(document), {"root", "complete", "findings", "warnings", "summary"})
         self.assertIsInstance(document["root"], str)
-        self.assertIs(document["complete"], True)
+        self.assertIsInstance(document["complete"], bool)
+        self.assertTrue(document["complete"])
         self.assertGreater(len(document["findings"]), 20)
         for finding in document["findings"]:
             self.assertEqual(set(finding), {"path", "line", "id", "safety", "message"})
@@ -565,7 +581,7 @@ class ApiUrlTest(unittest.TestCase):
 
     # Whether the provider takes each value: parseAPIURL in internal/provider/provider.go,
     # built with Go 1.26, whose net/url decides what a valid host and port are.
-    PROVIDER_TAKES = {
+    PROVIDER_TAKES: ClassVar[dict[str, bool]] = {
         "https://api.permit.io": True,
         "https://api.permit.io/": True,
         "HTTPS://api.permit.io": True,
@@ -672,7 +688,10 @@ class UrlPlaceholderTest(unittest.TestCase):
             code, document = scan_json(root)
         self.assertEqual(code, 0, document["warnings"])
         placeholders = [
-            re.search(r"the url placeholder (\{[^}]*\})", f["message"]).group(1)
+            required(
+                re.search(r"the url placeholder (\{[^}]*\})", f["message"]),
+                "a K5 finding names no url placeholder",
+            ).group(1)
             for f in document["findings"]
             if f["id"] == "K5"
         ]
@@ -713,8 +732,7 @@ class ReferenceSyncTest(unittest.TestCase):
             with self.subTest(entry=entry):
                 for name in ("Detect", "Edit", "Safety", "Scanner"):
                     self.assertIsNotNone(field_line(section, name), f"no '- {name}:' line")
-                safety_line = field_line(section, "Safety")
-                assert safety_line is not None
+                safety_line = required(field_line(section, "Safety"), "no '- Safety:' line")
                 safety = re.findall(r"\b(SAFE|NEEDS-REVIEW)\b", safety_line)
                 self.assertEqual(len(set(safety)), 1, "Safety must say SAFE or NEEDS-REVIEW")
                 if not is_plain_none(self.impacts.get(entry)):
@@ -727,11 +745,8 @@ class ReferenceSyncTest(unittest.TestCase):
     def test_scanner_lines_match_the_scanner_rules(self) -> None:
         for entry, section in self.sections.items():
             with self.subTest(entry=entry):
-                scanner_line = field_line(section, "Scanner")
-                safety_line = field_line(section, "Safety")
-                self.assertIsNotNone(scanner_line, "no '- Scanner:' line")
-                self.assertIsNotNone(safety_line, "no '- Safety:' line")
-                assert scanner_line is not None and safety_line is not None
+                scanner_line = required(field_line(section, "Scanner"), "no '- Scanner:' line")
+                safety_line = required(field_line(section, "Safety"), "no '- Safety:' line")
                 listed = set(re.findall(r"\b(SAFE|NEEDS-REVIEW|INFO)\b", scanner_line))
                 self.assertEqual(listed, set(scan.RULES.get(entry, ())))
                 if "NEEDS-REVIEW" in safety_line:
@@ -744,10 +759,10 @@ class SkillDocumentTest(unittest.TestCase):
 
     def test_frontmatter(self) -> None:
         text = SKILL_MD.read_text(encoding="utf-8")
-        match = re.match(r"^---\n(.*?)\n---\n", text, re.S)
-        self.assertIsNotNone(match, "SKILL.md has no frontmatter")
-        assert match is not None
-        fields = dict(re.findall(r"^(\w+): (.+)$", match.group(1), re.M))
+        match = required(
+            re.match(r"^---\n(.*?)\n---\n", text, re.DOTALL), "SKILL.md has no frontmatter"
+        )
+        fields = dict(re.findall(r"^(\w+): (.+)$", match.group(1), re.MULTILINE))
         self.assertEqual(fields.get("name"), SKILL.name)
         description = fields.get("description", "")
         for trigger in ("permitio/permit-io", "1.0", "0.0.x", "OpenTofu", "replace"):
@@ -756,10 +771,10 @@ class SkillDocumentTest(unittest.TestCase):
     def test_frontmatter_meets_the_skill_format_limits(self) -> None:
         """The limits that skill validators and packagers enforce before loading a skill."""
         text = SKILL_MD.read_text(encoding="utf-8")
-        match = re.match(r"^---\n(.*?)\n---\n", text, re.S)
-        self.assertIsNotNone(match, "SKILL.md has no frontmatter")
-        assert match is not None
-        fields = dict(re.findall(r"^(\w+): (.+)$", match.group(1), re.M))
+        match = required(
+            re.match(r"^---\n(.*?)\n---\n", text, re.DOTALL), "SKILL.md has no frontmatter"
+        )
+        fields = dict(re.findall(r"^(\w+): (.+)$", match.group(1), re.MULTILINE))
         self.assertEqual(set(fields), {"name", "description"})
         name, description = fields["name"], fields["description"]
         self.assertRegex(name, r"^[a-z0-9]+(-[a-z0-9]+)*$")
@@ -772,19 +787,21 @@ class SkillDocumentTest(unittest.TestCase):
 
     def test_rules_require_approval_and_the_preflight_stops_below_the_floor(self) -> None:
         text = SKILL_MD.read_text(encoding="utf-8")
-        rules = re.search(r"^## Rules\n(.*?)^## ", text, re.S | re.M)
-        self.assertIsNotNone(rules, "SKILL.md has no Rules section")
-        assert rules is not None
-        numbered = re.split(r"^\d+\. ", rules.group(1), flags=re.M)
+        rules = required(
+            re.search(r"^## Rules\n(.*?)^## ", text, re.DOTALL | re.MULTILINE),
+            "SKILL.md has no Rules section",
+        )
+        numbered = re.split(r"^\d+\. ", rules.group(1), flags=re.MULTILINE)
         items = [" ".join(item.split()) for item in numbered]
         approval = [item for item in items if "without the user's explicit approval" in item]
         self.assertEqual(len(approval), 1, "no rule requires the user's explicit approval")
         for command in ("`terraform apply`", "`import`", "`state` subcommand", "`destroy`"):
             self.assertIn(command, approval[0])
         self.assertTrue(any(item.startswith("**Stop at any replacement**") for item in items))
-        preflight = re.search(r"^## 1\. Preflight\n(.*?)^## ", text, re.S | re.M)
-        self.assertIsNotNone(preflight, "SKILL.md has no preflight step")
-        assert preflight is not None
+        preflight = required(
+            re.search(r"^## 1\. Preflight\n(.*?)^## ", text, re.DOTALL | re.MULTILINE),
+            "SKILL.md has no preflight step",
+        )
         preflight_text = " ".join(preflight.group(1).split())
         self.assertIn(
             f"**STOP if it is Terraform below {scan.TERRAFORM_FLOOR} or OpenTofu below "
@@ -815,15 +832,16 @@ class SkillDocumentTest(unittest.TestCase):
         floors = (("Terraform", scan.TERRAFORM_FLOOR), ("OpenTofu", scan.OPENTOFU_FLOOR))
         for cli, name in floors:
             with self.subTest(cli=cli):
-                match = re.search(rf"\[{cli}\]\([^)]*\) (\S+) through ", text)
-                self.assertIsNotNone(match, f"README.md declares no {cli} range")
-                assert match is not None
+                match = required(
+                    re.search(rf"\[{cli}\]\([^)]*\) (\S+) through ", text),
+                    f"README.md declares no {cli} range",
+                )
                 self.assertEqual(match.group(1), name, f"the scanner's {cli} floor")
 
     def test_relative_links_resolve(self) -> None:
         def anchors(path: Path) -> set[str]:
             text = path.read_text(encoding="utf-8")
-            return {slug(h) for h in re.findall(r"^#+ (.+)$", text, re.M)}
+            return {slug(h) for h in re.findall(r"^#+ (.+)$", text, re.MULTILINE)}
 
         targets = {SKILL_MD: anchors(SKILL_MD), CHANGES: anchors(CHANGES)}
         checked = 0
