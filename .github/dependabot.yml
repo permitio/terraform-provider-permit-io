@@ -8,6 +8,7 @@
 # pre-commit, where majors wait the default 7 days.
 # Security updates don't wait: the cooldown applies to version updates only. Each
 # ecosystem groups its security updates, majors included, into one pull request.
+# Commits and pull request titles start with "deps: ".
 version: 2
 updates:
   # Dependabot doesn't update the modules of go.mod's tool directive. Bump
@@ -20,6 +21,8 @@ updates:
     cooldown:
       default-days: 7
       semver-major-days: 14
+    commit-message:
+      prefix: "deps"
     groups:
       go-modules:
         patterns:
@@ -61,6 +64,8 @@ updates:
       interval: "weekly"
     cooldown:
       default-days: 7
+    commit-message:
+      prefix: "deps"
     groups:
       pre-commit-hooks:
         patterns:
@@ -80,6 +85,8 @@ updates:
       interval: "weekly"
     cooldown:
       default-days: 7
+    commit-message:
+      prefix: "deps"
     groups:
       github-actions:
         patterns:
