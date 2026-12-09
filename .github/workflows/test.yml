@@ -45,6 +45,31 @@ env:
   TERRAFORM_SHA256: e6f16b2f0b137ee5729caa8c4e79a3bae4ee261acd198a1fcfa8584a6296605b
 
 jobs:
+  # Scans the commits a pull request brings in for secrets. GitHub push protection does
+  # not detect Permit API keys, so this job is the merge gate for them. Other events
+  # scan the commits they add. A shallow checkout has no history to scan and would pass.
+  secrets:
+    name: Secret scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install gitleaks
+        run: .github/scripts/install-gitleaks.sh "$RUNNER_TEMP/gitleaks"
+      - name: Scan the commits for secrets
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        run: .github/scripts/gitleaks-range.sh
+
   build:
     name: Build
     runs-on: ubuntu-24.04
@@ -961,7 +986,7 @@ jobs:
   ci:
     name: CI
     if: always()
-    needs: [build, coverage, dependency-review, generate, goreleaser, offline, prek, skill, test]
+    needs: [build, coverage, dependency-review, generate, goreleaser, offline, prek, secrets, skill, test]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -970,7 +995,7 @@ jobs:
         env:
           NEEDS: ${{ toJSON(needs) }}
           EVENT: ${{ github.event_name }}
-          EXPECTED_JOBS: 9
+          EXPECTED_JOBS: 10
         run: |
           if ! results=$(jq -r 'to_entries[] | "\(.key) \(.value.result)"' <<<"$NEEDS"); then
             echo "::error title=CI::Could not read the job results."
