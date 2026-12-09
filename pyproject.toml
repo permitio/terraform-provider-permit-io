@@ -8,3 +8,7 @@ description = "The 1.0 migration skill's scanner and tests"
 # The oldest Python that SKILL.md promises the scanner runs on: ty checks the code against it.
 requires-python = ">=3.9"
 dependencies = []
+
+[tool.ruff]
+line-length = 100
+target-version = "py39"

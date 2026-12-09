@@ -639,7 +639,7 @@ class ApiUrlTest(unittest.TestCase):
                 for n, value in enumerate(values)
             ]
             (root / "main.tf").write_text(
-                'terraform {\n  required_providers {\n    permitio = { source = '
+                "terraform {\n  required_providers {\n    permitio = { source = "
                 '"permitio/permit-io", version = "~> 1.0" }\n  }\n}\n' + "".join(blocks),
                 encoding="utf-8",
             )
@@ -661,12 +661,12 @@ class UrlPlaceholderTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             (root / "main.tf").write_text(
-                'terraform {\n  required_providers {\n    permitio = { source = '
+                "terraform {\n  required_providers {\n    permitio = { source = "
                 '"permitio/permit-io", version = "~> 1.0" }\n  }\n}\n'
                 'resource "permitio_resource" "folder" {\n  key        = "folder"\n'
                 '  name       = "Folder"\n  attributes = {}\n}\n'
                 'resource "permitio_proxy_config" "files" {\n  key           = "files"\n'
-                '  mapping_rules = [\n' + rules + '  ]\n}\n',
+                "  mapping_rules = [\n" + rules + "  ]\n}\n",
                 encoding="utf-8",
             )
             code, document = scan_json(root)
@@ -792,8 +792,9 @@ class SkillDocumentTest(unittest.TestCase):
             preflight_text,
         )
         self.assertIn("don't continue on an older one even if asked", preflight_text)
-        self.assertIn("tell the user that 1.0 is not tested on that version, and continue",
-                      preflight_text)
+        self.assertIn(
+            "tell the user that 1.0 is not tested on that version, and continue", preflight_text
+        )
 
     def test_names_the_floors_and_its_resources(self) -> None:
         text = SKILL_MD.read_text(encoding="utf-8")

@@ -112,3 +112,10 @@ repos:
     rev: f610ff2b04f2e83e576ee003a985cff981e338fe  # frozen: v3.15.0-1
     hooks:
       - id: shfmt
+
+  # The Python in skills/, with the settings in pyproject.toml. ruff-format also formats the
+  # Python code blocks in Markdown files.
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: 9026c9127e153371d7a78dfcb0c45ae2046a3d10  # frozen: v0.17.6
+    hooks:
+      - id: ruff-format
