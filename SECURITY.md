@@ -12,10 +12,10 @@ and the steps to reproduce it.
 
 ## Disclosure
 
-The maintainers acknowledge the report and follow up in it, and may ask you there for more
-detail. When a reported vulnerability is confirmed, its fix ships in a new release of the
-provider, and a GitHub security advisory for it is published with that release. Please keep the
-vulnerability private until then.
+The maintainers acknowledge the report within 5 business days and follow up in it, and may ask
+you there for more detail. When a reported vulnerability is confirmed, its fix ships in a new
+release of the provider, and a GitHub security advisory for it is published with that release.
+Please keep the vulnerability private until then.
 
 ## Scope
 
