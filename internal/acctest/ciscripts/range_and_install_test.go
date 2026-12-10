@@ -3,6 +3,9 @@
 package ciscripts
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -135,6 +138,74 @@ func TestInstallScriptsRejectBadInput(t *testing.T) {
 			}
 			got := runScript(t, dir, tc.script, nil, tc.args(dir)...)
 			wantResult(t, got, 2, tc.wantOutput)
+		})
+	}
+}
+
+// installStubs are the commands ci-install-terraform.sh runs after its checks, as
+// scripts that print how they were called. curl writes stubZip to the path after -o, and
+// cygpath -u -S names the stub directory, so the Windows path runs the stub tar.exe.
+var installStubs = map[string]string{
+	"curl": `while (($#)); do
+  if [[ $1 == -o ]]; then printf 'terraform zip\n' >"$2"; shift; fi
+  shift
+done`,
+	"unzip":   `echo "unzip $*"`,
+	"cygpath": `[[ $* == "-u -S" ]] && dirname "$0"`,
+	"tar.exe": `echo "tar.exe $*"`,
+}
+
+// stubZip is what the stub curl downloads.
+const stubZip = "terraform zip\n"
+
+// TestInstallTerraformChecksAndUnpacks runs ci-install-terraform.sh with stub
+// downloads: a zip that matches the checksum is unpacked with unzip, or with
+// System32's tar.exe on Windows, where Git Bash has no unzip; one that does not match
+// exits 1 and is not unpacked.
+func TestInstallTerraformChecksAndUnpacks(t *testing.T) {
+	stubs := t.TempDir()
+	for name, body := range installStubs {
+		script := "#!/usr/bin/env bash\nset -euo pipefail\n" + body + "\n"
+		// The stubs run as commands, so they must be executable.
+		//nolint:gosec // G306 a test stub in t.TempDir, run by the script under test
+		if err := os.WriteFile(filepath.Join(stubs, name), []byte(script), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sum := sha256.Sum256([]byte(stubZip))
+	match := hex.EncodeToString(sum[:])
+	cases := map[string]struct {
+		runnerOS, sha256 string
+		wantCode         int
+		wantOutput       string
+		notOutput        string
+	}{
+		"Linux unpacks with unzip": {
+			runnerOS: "Linux", sha256: match,
+			wantOutput: "unzip -q DIR/terraform_1.17.2_PLATFORM.zip -d DIR", notOutput: "tar.exe",
+		},
+		"Windows unpacks with System32's tar.exe": {
+			runnerOS: "Windows", sha256: match,
+			wantOutput: "tar.exe -xf DIR/terraform_1.17.2_PLATFORM.zip -C DIR",
+			notOutput:  "unzip",
+		},
+		"a zip that does not match the checksum": {
+			runnerOS: "Linux", sha256: strings.Repeat("a", 64), wantCode: 1,
+			wantOutput: "has SHA-256 " + match, notOutput: "unzip",
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			platform := strings.ToLower(tc.runnerOS) + "_amd64"
+			env := []string{"RUNNER_OS=" + tc.runnerOS, "PATH=" + stubs + ":" + os.Getenv("PATH")}
+			got := runScript(t, dir, "ci-install-terraform.sh", env,
+				"1.17.2", platform, tc.sha256, dir)
+			want := strings.NewReplacer("DIR", dir, "PLATFORM", platform).Replace(tc.wantOutput)
+			wantResult(t, got, tc.wantCode, want)
+			if strings.Contains(got.output, tc.notOutput) {
+				t.Errorf("output contains %q:\n%s", tc.notOutput, got.output)
+			}
 		})
 	}
 }

@@ -59,4 +59,12 @@ if [[ $actual != "$sha256" ]]; then
   echo "::error title=Install Terraform::${name} has SHA-256 ${actual}, not ${sha256}."
   exit 1
 fi
-unzip -q "$zip" -d "$dir"
+# Git for Windows stopped shipping unzip in 2.56.1.windows.2, so Windows runners unpack
+# with the tar.exe in System32: it is bsdtar, which reads zip archives, while the GNU
+# tar on Git Bash's PATH does not.
+if [[ ${RUNNER_OS:-} == Windows ]]; then
+  system32=$(cygpath -u -S)
+  "$system32/tar.exe" -xf "$zip" -C "$dir"
+else
+  unzip -q "$zip" -d "$dir"
+fi
