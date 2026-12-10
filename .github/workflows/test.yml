@@ -150,13 +150,16 @@ jobs:
       - name: Scan for vulnerabilities
         run: |
           go build -o "$RUNNER_TEMP/vulnscan" ./internal/acctest/vulnscan
-          # The report quotes the Go vulnerability database, so it prints inside stop-commands.
-          token=$(openssl rand -hex 16)
+          # The report quotes the Go vulnerability database, so it prints inside
+          # stop-commands. vulnscan escapes its ::error annotations, which it writes to
+          # stderr, so they print after the report and show on the pull request.
+          report="$RUNNER_TEMP/vulnscan-report.txt"
+          annotations="$RUNNER_TEMP/vulnscan-annotations.txt"
           status=0
-          echo "::stop-commands::${token}"
-          "$RUNNER_TEMP/vulnscan" -mode source -accept .github/vulnscan-accept.txt ./... ||
-            status=$?
-          echo "::${token}::"
+          "$RUNNER_TEMP/vulnscan" -mode source -accept .github/vulnscan-accept.txt ./... \
+            >"$report" 2>"$annotations" || status=$?
+          .github/scripts/report-print-guarded.sh "$report"
+          cat "$annotations"
           exit "$status"
 
   # Unit tests and offline provider tests, against the mock Permit API, on the
