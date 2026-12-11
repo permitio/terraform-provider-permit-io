@@ -77,6 +77,13 @@ updates:
         applies-to: security-updates
         patterns:
           - "*"
+    ignore:
+      # The typos repository also tags its other crates (varcon-core-v5.0.8 and others),
+      # and Dependabot reads those tags as typos releases 2 and later. typos itself
+      # releases 1.x; remove this entry if it ever releases 2.0.
+      - dependency-name: "https://github.com/crate-ci/typos"
+        versions:
+          - ">= 2.0.0"
   # The actions are pinned by commit SHA with the release in a comment; Dependabot
   # updates both.
   - package-ecosystem: "github-actions"
