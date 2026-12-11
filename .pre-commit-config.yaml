@@ -15,14 +15,20 @@ repos:
   # The golangci-lint version is set only here: CI lints through these hooks. The manifest
   # runs fmt and full on Go files only; go.mod, go.sum and .golangci.yml change their result
   # too, and a commit of just those would skip them locally while CI runs them.
+  # language_version is go.mod's toolchain: change the two together. Without it, prek builds
+  # golangci-lint with the Go its own go.mod names, and golangci-lint refuses to lint code
+  # for a newer Go than the one it was built with.
   - repo: https://github.com/golangci/golangci-lint
     rev: 25c5369a93aacb8cccea0d46e1569ca4a194564d  # frozen: v2.15.0
     hooks:
       - id: golangci-lint-config-verify
+        language_version: '1.27.5'
       - id: golangci-lint-fmt
+        language_version: '1.27.5'
         types: [file]
         files: (^|/)go\.(mod|sum)$|\.go$|^\.golangci\.ya?ml$
       - id: golangci-lint-full
+        language_version: '1.27.5'
         types: [file]
         files: (^|/)go\.(mod|sum)$|\.go$|^\.golangci\.ya?ml$
 

@@ -130,7 +130,7 @@ Each release is published for 13 platforms: `darwin_amd64`, `darwin_arm64`,
 `windows_arm64`. The offline tests run on `linux_amd64` with each of those Terraform and
 OpenTofu versions, and on `darwin_arm64` and `windows_amd64` with Terraform 1.17; the
 other platforms are cross-compiled and not tested. On macOS the provider needs
-macOS 12 (Monterey) or later, because it is built with Go 1.26.
+macOS 13 (Ventura) or later, because it is built with Go 1.27.
 
 ## Building The Provider
 

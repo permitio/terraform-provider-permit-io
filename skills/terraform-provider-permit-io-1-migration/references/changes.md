@@ -78,16 +78,17 @@ command.
 - Scanner: NEEDS-REVIEW for each pin below 1.11, and for a CI version set by a reference
   it can't follow.
 
-### C3. macOS 12 or later, and the published platforms
+### C3. macOS 13 or later, and the published platforms
 
-[Guide: C3](https://registry.terraform.io/providers/permitio/permit-io/latest/docs/guides/version-1-upgrade#c3-macos-12-or-later-and-the-published-platforms)
+[Guide: C3](https://registry.terraform.io/providers/permitio/permit-io/latest/docs/guides/version-1-upgrade#c3-macos-13-or-later-and-the-published-platforms)
 
 - Detect: nothing in the configuration. Ask where Terraform runs; on a Mac,
   `sw_vers -productVersion`. A platform outside the guide's list has no build.
-- Edit: none. On macOS 11 or earlier, upgrade macOS or run Terraform elsewhere. Staying
-  on `0.0.25`, the newest release that runs there, is a stopgap only: tell the user it
-  has known vulnerabilities and gets no security fixes ([L1](#l1-staying-on-00x)).
-- Safety: NEEDS-REVIEW. Stop on macOS 11 or earlier.
+- Edit: none. On macOS 12 or earlier, upgrade macOS or run Terraform elsewhere. Staying
+  on 0.0.x is a stopgap only: `~> 0.0.27` on macOS 12, `0.0.25` on macOS 11. Tell the
+  user that 0.0.x gets no security fixes and that 0.0.25 has known vulnerabilities
+  ([L1](#l1-staying-on-00x)).
+- Safety: NEEDS-REVIEW. Stop on macOS 12 or earlier.
 - Scanner: not reported.
 
 ## S: Schema
