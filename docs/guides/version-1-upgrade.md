@@ -25,7 +25,7 @@ Each entry has an ID, such as `S4`, that stays the same across versions of this 
 
 ## Upgrade steps
 
-1. Check the compatibility entries: Terraform 1.5.7 through 1.17, or OpenTofu 1.11 through 1.13 ([C1](#c1-terraform-157-through-117), [C2](#c2-opentofu-111-through-113)), and macOS 12 or later on a Mac ([C3](#c3-macos-12-or-later-and-the-published-platforms)).
+1. Check the compatibility entries: Terraform 1.5.7 through 1.17, or OpenTofu 1.11 through 1.13 ([C1](#c1-terraform-157-through-117), [C2](#c2-opentofu-111-through-113)), and macOS 13 or later on a Mac ([C3](#c3-macos-13-or-later-and-the-published-platforms)).
 2. Change the version constraint to `~> 1.0` ([P1](#p1-the-version-constraint-selects-10)) and run `terraform init -upgrade`.
 3. Fix everything that fails the plan in 1.0. These entries have the plan impact **Plan error**:
    - `resource` on `permitio_user_set` ([S4](#s4-permitio_user_setresource-is-removed)) and any `updated_at` ([S5](#s5-updated_at-is-read-only)): remove them.
@@ -46,7 +46,7 @@ Each entry has an ID, such as `S4`, that stays the same across versions of this 
 | [P1](#p1-the-version-constraint-selects-10) | The version constraint selects 1.0 | None |
 | [C1](#c1-terraform-157-through-117) | Terraform 1.5.7 through 1.17 | None |
 | [C2](#c2-opentofu-111-through-113) | OpenTofu 1.11 through 1.13 | None |
-| [C3](#c3-macos-12-or-later-and-the-published-platforms) | macOS 12 or later; the published platforms | None |
+| [C3](#c3-macos-13-or-later-and-the-published-platforms) | macOS 13 or later; the published platforms | None |
 | [S1](#s1-changing-key-replaces-the-object) | Changing `key` replaces the object | Replacement, when a key changes |
 | [S2](#s2-changing-a-relations-name-or-description-replaces-it) | Changing a relation's `name` or `description` replaces it | Replacement, when they change |
 | [S3](#s3-changing-permitio_resource_setresource-to-another-resource-replaces-the-set) | Changing a resource set's `resource` to another resource replaces the set | Replacement, when it names another resource; in-place update, between the key and the ID of the same resource |
@@ -155,15 +155,15 @@ terraform {
 
 **Plan impact:** None.
 
-### C3. macOS 12 or later, and the published platforms
+### C3. macOS 13 or later, and the published platforms
 
-**What changed.** The provider is built with Go 1.26, and Go 1.26 programs need macOS 12 (Monterey) or later. 0.0.25 was built with Go 1.24 and also ran on macOS 11. Also in 0.0.26 and 0.0.27.
+**What changed.** The provider is built with Go 1.27, and Go 1.27 programs need macOS 13 (Ventura) or later. 0.0.26 and 0.0.27 were built with Go 1.26 and run on macOS 12; 0.0.25 was built with Go 1.24 and also ran on macOS 11.
 
 The published platforms are the same as in 0.0.x: `darwin_amd64`, `darwin_arm64`, `freebsd_386`, `freebsd_amd64`, `freebsd_arm`, `freebsd_arm64`, `linux_386`, `linux_amd64`, `linux_arm`, `linux_arm64`, `windows_386`, `windows_amd64` and `windows_arm64`. The offline tests run on `linux_amd64`, `darwin_arm64` and `windows_amd64`; the other platforms are cross-compiled and not tested.
 
-**Who is affected.** Anyone who runs Terraform on macOS 11 or earlier.
+**Who is affected.** Anyone who runs Terraform on macOS 12 or earlier.
 
-**What to do.** Upgrade macOS, or run Terraform on another machine, such as a Linux CI runner. The newest release that runs on macOS 11 is 0.0.25, which has known vulnerabilities and gets no security fixes ([L1](#l1-staying-on-00x)). Pin it only until you can move Terraform to macOS 12 or later, or to another machine.
+**What to do.** Upgrade macOS, or run Terraform on another machine, such as a Linux CI runner. The newest release that runs on macOS 12 is 0.0.27, and on macOS 11 it is 0.0.25. Neither gets security fixes, and 0.0.25 has known vulnerabilities ([L1](#l1-staying-on-00x)). Pin one only until you can move Terraform to macOS 13 or later, or to another machine.
 
 **Plan impact:** None.
 
@@ -1106,9 +1106,9 @@ terraform {
 
 `~> 0.0.27` selects 0.0.27, the newest 0.0.x release, or a later 0.0.x release, never 1.0. 0.0.x gets no security fixes: they go into the latest release only, as the [security policy](https://github.com/permitio/terraform-provider-permit-io/security/policy) says. A vulnerability found later in 0.0.x, or in what it is built with, stays unfixed there. Stay on 0.0.x only until you can upgrade.
 
-0.0.26 adds these to 0.0.25: fixed dependency vulnerabilities and the Go 1.26 build, which needs macOS 12 ([C3](#c3-macos-12-or-later-and-the-published-platforms)); the corrected role derivation docs and example ([B14](#b14-role-derivation-role-and-to_role)), and a role derivation deleted outside Terraform is created again; and group role assignments past the first page ([B7](#b7-role-assignment-reads-find-every-assignment)). 0.0.27 changes no provider code: it is built with Go 1.26.10, whose TLS certificate checks refuse certificates from compromised eMudhra intermediate CAs, and it updates `golang.org/x/net`.
+0.0.26 adds these to 0.0.25: fixed dependency vulnerabilities and the Go 1.26 build, which needs macOS 12 ([C3](#c3-macos-13-or-later-and-the-published-platforms)); the corrected role derivation docs and example ([B14](#b14-role-derivation-role-and-to_role)), and a role derivation deleted outside Terraform is created again; and group role assignments past the first page ([B7](#b7-role-assignment-reads-find-every-assignment)). 0.0.27 changes no provider code: it is built with Go 1.26.10, whose TLS certificate checks refuse certificates from compromised eMudhra intermediate CAs, and it updates `golang.org/x/net`.
 
-On macOS 11, the newest release that runs is 0.0.25 ([C3](#c3-macos-12-or-later-and-the-published-platforms)): `version = "0.0.25"`. 0.0.25 has known vulnerabilities. It is built with Go 1.24, which no longer gets security fixes, and lacks the dependency and TLS fixes of 0.0.26 and 0.0.27. Pin it only until you can run Terraform on macOS 12 or later, or on another machine.
+On macOS 12, `~> 0.0.27` above selects the newest release that runs there ([C3](#c3-macos-13-or-later-and-the-published-platforms)). On macOS 11, the newest release that runs is 0.0.25: `version = "0.0.25"`. 0.0.25 has known vulnerabilities. It is built with Go 1.24, which no longer gets security fixes, and lacks the dependency and TLS fixes of 0.0.26 and 0.0.27. Pin it only until you can run Terraform on macOS 13 or later, or on another machine.
 
 0.0.x doesn't have the rest of this guide, including:
 

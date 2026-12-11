@@ -580,7 +580,7 @@ class ApiUrlTest(unittest.TestCase):
     """S11 reports exactly the api_url values that the provider rejects."""
 
     # Whether the provider takes each value: parseAPIURL in internal/provider/provider.go,
-    # built with Go 1.26, whose net/url decides what a valid host and port are.
+    # built with Go 1.27, whose net/url decides what a valid host and port are.
     PROVIDER_TAKES: ClassVar[dict[str, bool]] = {
         "https://api.permit.io": True,
         "https://api.permit.io/": True,

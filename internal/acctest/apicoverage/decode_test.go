@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"reflect"
 	"slices"
 	"strings"
@@ -162,7 +163,9 @@ func TestSDKCannotReadHeadersSecret(t *testing.T) {
 	}
 	headers := map[string]any{"key": "k", "secret": map[string]any{"X-Api-Key": "token"}}
 	err := decodeInto(goType, headers)
-	if err == nil || !strings.Contains(err.Error(), "ProxyConfigRead.secret") {
+	// The error's Field, not its text: Go 1.27 no longer names the SDK's struct in it.
+	var typeErr *json.UnmarshalTypeError
+	if !errors.As(err, &typeErr) || typeErr.Field != "secret" {
 		t.Errorf("decoding a Headers secret: error %v, want the SDK to reject secret; if the "+
 			"SDK reads it now, remove this test and fix the notes in coverage/operations.yaml",
 			err)
