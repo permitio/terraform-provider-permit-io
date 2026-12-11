@@ -3,3 +3,9 @@
 # it is accepted. vulnscan prints each accepted vulnerability with its reason,
 # never accepts one in called code, and fails on an entry that its mode no longer
 # reports, so remove an entry once its vulnerability is gone.
+
+# GO-2026-7038 is in encoding/json/v2 on Go 1.25 and 1.26, and only Go 1.27.5 fixes it.
+# The provider, its tests and its tools import encoding/json, not encoding/json/v2, so
+# govulncheck reports it as required but not imported. Remove this entry when go.mod
+# moves to Go 1.27.5 or later.
+GO-2026-7038 source encoding/json/v2 is not imported, and Go 1.26 has no fixed release

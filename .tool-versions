@@ -5,7 +5,7 @@
 # two together. Dependabot updates neither, so bump them by hand to the newest
 # GoReleaser release at least 7 days old, the cooldown in dependabot.yml, after
 # checking the release's signature as the script describes.
-goreleaser 2.20.3
+goreleaser 2.20.4
 
 # The gitleaks that the secret scan job in test.yml installs through
 # .github/scripts/ci-install-gitleaks.sh. An exact release, as GoReleaser's line above.

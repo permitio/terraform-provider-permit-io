@@ -124,7 +124,7 @@ repos:
   # ty and, when none is found, a Python; --isolated keeps it from writing a uv.lock or a
   # .venv into the repo.
   - repo: https://github.com/astral-sh/ty-pre-commit
-    rev: fd00f93b7c358efd655079ccb094c0dc2afef32b  # frozen: v1.0.0
+    rev: 4f95673fcf4d78d223a13c134eb6b1a4415ff877  # frozen: v1.1.0
     hooks:
       - id: ty
         args: [--isolated]
