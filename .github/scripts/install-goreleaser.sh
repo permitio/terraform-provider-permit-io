@@ -29,7 +29,7 @@ trap failed ERR
 #     --certificate-oidc-issuer https://token.actions.githubusercontent.com checksums.txt
 # and check the archive's build provenance:
 #   gh attestation verify goreleaser_Linux_x86_64.tar.gz --repo goreleaser/goreleaser
-readonly GORELEASER_SHA256=a36d5d7d07a5e538e052cef2a9f93f1cd4af493cf5a3712b9177c1ebe360f0e7
+readonly GORELEASER_SHA256=3b12cc7a097300fdb48ab71acb594a18050161a59be59fa63f688322bf082fe7
 readonly ASSET=goreleaser_Linux_x86_64.tar.gz
 
 if (($# != 1)); then
@@ -41,7 +41,7 @@ dir=$1
 version=$(awk '$1 == "goreleaser" { print $2 }' .tool-versions)
 if [[ ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   echo "::error title=Install GoReleaser::.tool-versions names no GoReleaser release" \
-    "such as 'goreleaser 2.20.3'; found '${version}'."
+    "such as 'goreleaser 2.20.4'; found '${version}'."
   exit 2
 fi
 
