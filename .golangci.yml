@@ -9,6 +9,7 @@ linters:
     - errcheck
     - forcetypeassert
     - godot
+    - gosec
     - govet
     - ineffassign
     - makezero
@@ -24,9 +25,15 @@ linters:
     generated: lax
     presets:
       - comments
-      - common-false-positives
-      - legacy
       - std-error-handling
+    # Each rule skips named gosec checks in named files only; no preset silences gosec.
+    rules:
+      # The tests, and the dev tools under internal/acctest that CI and maintainers run,
+      # open the files and run the commands their callers name: that is their job. None
+      # of this code is in the provider binary.
+      - path: (_test\.go$|^internal/acctest/)
+        linters: [gosec]
+        text: "^G(122|204|304|703):"
     paths:
       - third_party$
       - builtin$

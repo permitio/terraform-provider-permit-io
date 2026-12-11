@@ -1,0 +1,141 @@
+# Scans for known vulnerabilities twice a week, since new ones are published after a
+# release: the source on the default branch, and the binaries of every platform in
+# the latest published release, which is what users install. It also checks that the
+# latest release's signature verifies. The result goes to the job summary and to Slack,
+# through the SECURITY_SLACK_WEBHOOK_URL secret. The run fails when a scan did not
+# complete, the signature does not verify, or the post to Slack failed. A vulnerability
+# that is not accepted in .github/vulnscan-accept.txt is reported, not failed on.
+name: Vulnerability scan
+
+on:
+  schedule:
+    - cron: '17 6 * * 1,4'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash --noprofile --norc -euo pipefail {0}
+
+env:
+  # The number of platforms each release has a zip for.
+  PLATFORMS: 13
+
+jobs:
+  scan:
+    name: Scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
+        with:
+          go-version-file: 'go.mod'
+          cache: false
+      - run: go build -o "$RUNNER_TEMP/vulnscan" ./internal/acctest/vulnscan
+      # Each scan step records vulnscan's exit code, 0 (pass), 1 (vulnerabilities)
+      # or 2 (did not complete), and passes, so the report step sees both scans. The
+      # report vulnscan writes to stdout holds text from the vulnerability database,
+      # so it is printed inside stop-commands. Its stderr holds only the annotations
+      # it escapes itself, which are printed as they are.
+      - name: Scan the source
+        id: source
+        run: |
+          status=0
+          "$RUNNER_TEMP/vulnscan" -mode source -accept .github/vulnscan-accept.txt \
+            -slack "$RUNNER_TEMP/source.slack" ./... \
+            >"$RUNNER_TEMP/source.txt" 2>"$RUNNER_TEMP/source.err" || status=$?
+          .github/scripts/report-print-guarded.sh "$RUNNER_TEMP/source.txt"
+          cat "$RUNNER_TEMP/source.err"
+          echo "status=$status" >>"$GITHUB_OUTPUT"
+      # Downloads every asset of the latest release but the signature, checks them
+      # against the release's checksums and unzips the binaries. A failure here
+      # leaves no status, which the report counts as a scan that did not complete.
+      - name: Download the latest release
+        id: download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
+          delimiter="TAG_$(openssl rand -hex 16)"
+          {
+            echo "tag<<$delimiter"
+            echo "$tag"
+            echo "$delimiter"
+          } >>"$GITHUB_OUTPUT"
+          release="$RUNNER_TEMP/release"
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir "$release" \
+            --pattern '*.zip' --pattern '*_SHA256SUMS' --pattern '*_SHA256SUMS.sig' \
+            --pattern '*_manifest.json'
+          (cd "$release" && sha256sum --check --strict ./*_SHA256SUMS)
+          .github/scripts/release-unpack-binaries.sh "$release"/*.zip
+      # Checks that the latest release's checksums are signed by the release key, the
+      # key the Terraform Registry lists for the namespace, and not by another. The
+      # fingerprint is the one SECURITY.md gives. A signature that does not verify is
+      # an incident: the report says so and the run fails. Keys that cannot be read
+      # give status 2, which the report calls not checked; the run fails then too.
+      - name: Verify the latest release's signature
+        id: signature
+        env:
+          RELEASE_KEY_FINGERPRINT: 0EB5DFC6BE9CF8F6194D60C1F20232E8EB0BCD67
+        run: |
+          status=0
+          if ! curl -fsSL 'https://registry.terraform.io/v2/gpg-keys?filter%5Bnamespace%5D=permitio' |
+            jq -r '.data[].attributes["ascii-armor"]' | gpg --batch --import; then
+            echo "::error title=Release signature::Could not import the release keys" \
+              "from the Terraform Registry."
+            status=2
+          else
+            .github/scripts/report-verify-release-signature.sh \
+              "$RUNNER_TEMP"/release/*_SHA256SUMS "$RUNNER_TEMP"/release/*_SHA256SUMS.sig ||
+              status=$?
+          fi
+          echo "status=$status" >>"$GITHUB_OUTPUT"
+      - name: Scan the latest release
+        id: release
+        run: |
+          status=0
+          "$RUNNER_TEMP/vulnscan" -mode binary -binaries "$PLATFORMS" \
+            -accept .github/vulnscan-accept.txt -slack "$RUNNER_TEMP/release.slack" \
+            bin/*/terraform-provider-permit-io_v* \
+            >"$RUNNER_TEMP/release.txt" 2>"$RUNNER_TEMP/release.err" || status=$?
+          .github/scripts/report-print-guarded.sh "$RUNNER_TEMP/release.txt"
+          cat "$RUNNER_TEMP/release.err"
+          echo "status=$status" >>"$GITHUB_OUTPUT"
+      # Writes the job summary and the Slack message from the two scans. It exits 0
+      # whatever they found: the steps after it decide the run's result.
+      - name: Report
+        id: report
+        if: ${{ !cancelled() }}
+        env:
+          SOURCE_STATUS: ${{ steps.source.outputs.status }}
+          RELEASE_STATUS: ${{ steps.release.outputs.status }}
+          SIGNATURE_STATUS: ${{ steps.signature.outputs.status }}
+          TAG: ${{ steps.download.outputs.tag }}
+          REPOSITORY: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          SCAN_DIR: ${{ runner.temp }}
+        run: .github/scripts/report-vulnerability-scan.sh
+      - name: Post the result to Slack
+        id: post
+        if: ${{ !cancelled() }}
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SECURITY_SLACK_WEBHOOK_URL }}
+          SECRET_NAME: SECURITY_SLACK_WEBHOOK_URL
+        run: .github/scripts/report-post-slack.sh "$RUNNER_TEMP/slack.txt"
+      # Fails the run when a scan did not complete. A scan that found vulnerabilities
+      # passes here: the Slack message carries that signal.
+      - name: Fail when a scan did not complete
+        if: ${{ !cancelled() }}
+        env:
+          STATUS: ${{ steps.report.outputs.status }}
+        run: exit "${STATUS:-2}"

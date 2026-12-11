@@ -1,0 +1,51 @@
+# Versions set through a matrix, env, inputs and expressions. Each version below
+# a floor is reported where it is set; an expression the scan can't follow is
+# reported where it is used.
+name: matrix
+on:
+  workflow_dispatch:
+    inputs:
+      terraform_version:
+        description: The Terraform version
+        default: '1.4.0' # expect: C1 NEEDS-REVIEW
+env:
+  TF_VERSION: 1.3.9 # expect: C1 NEEDS-REVIEW
+  PINNED: "1.2.3" # expect: C1 NEEDS-REVIEW
+  TOFU_VERSION: 1.10.0 # expect: C2 NEEDS-REVIEW
+  NODE_VERSION: 1.0.0
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        cli: ['1.4.6', '1.5.7'] # expect: C1 NEEDS-REVIEW
+        terraform:
+          - 1.1.0 # expect: C1 NEEDS-REVIEW
+          - 1.17.2
+        include:
+          - terraform: 1.0.11 # expect: C1 NEEDS-REVIEW
+            cli: 1.2.9 # expect: C1 NEEDS-REVIEW
+            experimental: true
+          - { tofu: 1.9.1, experimental: true } # expect: C2 NEEDS-REVIEW
+        exclude:
+          - terraform: 1.1.0
+    steps:
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ matrix.cli }}
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.PINNED }}
+      - uses: hashicorp/setup-terraform@v3
+        with: { terraform_version: "${{ matrix.terraform }}" }
+      - uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: ${{ env.TOFU_VERSION }}
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ vars.TERRAFORM_VERSION }} # expect: C1 NEEDS-REVIEW
+      # A script is not YAML: the key-like line in it is not read as one.
+      - run: |
+          terraform_version: 0.12.0
+          tfenv install "$TF_VERSION"
+          docker run --rm hashicorp/terraform:${{ matrix.cli }} version

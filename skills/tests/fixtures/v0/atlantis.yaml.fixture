@@ -1,0 +1,4 @@
+version: 3
+projects:
+  - dir: .
+    terraform_version: v1.3.9 # expect: C1 NEEDS-REVIEW

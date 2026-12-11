@@ -3,9 +3,13 @@
 # .github/workflows/test.yml runs them on every file for each pull request. A local run gets
 # CI's result only with CI's shellcheck version on PATH and GH_TOKEN set: see the actionlint
 # and zizmor hooks. Each rev is a release's commit SHA and its `# frozen:` comment names the
-# tag; Dependabot updates both. To move them by hand: `prek update --freeze --cooldown-days 7`.
+# tag; Dependabot updates both. To move them by hand: `prek update`, which the `update:` block
+# below holds to releases at least 7 days old and to frozen SHAs.
 # The local hooks need Go on PATH (go.mod's toolchain).
 minimum_prek_version: "0.5.4"
+update:
+  cooldown_days: 7
+  freeze: true
 
 repos:
   # The golangci-lint version is set only here: CI lints through these hooks. The manifest
@@ -31,23 +35,35 @@ repos:
         files: (^|/)go\.(mod|sum)$|\.go$
         pass_filenames: false
 
-      # Unit tests only: the acceptance tests skip without TF_ACC, which `env -u` drops, so a
-      # shell that exports it doesn't run them against the Permit API on every commit.
+      # Unit tests and the offline tests: the acceptance tests skip without TF_ACC, which
+      # `env -u` drops, so a shell that exports it doesn't run them against the Permit API on
+      # every commit. The offline tests run Terraform from TF_ACC_TERRAFORM_PATH, or from PATH
+      # without it; the prek job sets it to the Terraform that test.yml pins. Besides Go files,
+      # the tests read testdata directories, examples/, and mutationgate's CLAUDE.md and
+      # mutation.yml: add any other file a test reads to `files`.
       - id: go-test
         name: go test
         entry: env -u TF_ACC go test ./...
         language: system
-        files: (^|/)go\.(mod|sum)$|\.go$
+        files: |
+          (?x)
+          (^|/)go\.(mod|sum)$ | \.go$ | (^|/)testdata/ | ^examples/
+          | ^CLAUDE\.md$ | ^\.github/workflows/mutation\.yml$
         pass_filenames: false
 
-      # Fails on a vulnerability that the code calls. Dependabot doesn't update this version or
-      # the one in .github/workflows/release.yml: bump both by hand, to the newest
-      # golang.org/x/vuln release that is at least 7 days old.
+      # vulnscan (internal/acctest/vulnscan) runs govulncheck, the version in go.mod's tool
+      # directive, on the source, and fails on a vulnerability that the code calls or a
+      # module it requires, unless .github/vulnscan-accept.txt accepts it. Dependabot doesn't
+      # update the modules of the tool directive: bump golang.org/x/vuln by hand, to the
+      # newest release that is at least 7 days old, with
+      # `go get golang.org/x/vuln@<version> && go mod tidy`.
       - id: govulncheck
         name: govulncheck
-        entry: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+        entry: >-
+          go run ./internal/acctest/vulnscan -mode source
+          -accept .github/vulnscan-accept.txt ./...
         language: system
-        files: (^|/)go\.(mod|sum)$|\.go$
+        files: (^|/)go\.(mod|sum)$|\.go$|^\.github/vulnscan-accept\.txt$
         pass_filenames: false
 
   # Lints the workflows, and runs shellcheck on each `run:` block only when shellcheck is on
@@ -58,14 +74,64 @@ repos:
     hooks:
       - id: actionlint
 
-  # Audits the workflows, .github/dependabot.yml and this file. The online audits (impostor
-  # commits, known-vulnerable actions, ref confusion) run only with GH_TOKEN set, as in CI:
-  # without it a local run skips them and can pass what CI fails.
-  # A finding is fixed, or ignored inline on its own line with the reason beside it:
-  # `# zizmor: ignore[<rule>] <reason>`.
+  # Audits the workflows and .github/dependabot.yml. The online audits (impostor commits,
+  # known-vulnerable actions, ref confusion) run only with GH_TOKEN set, as in CI: without it
+  # a local run skips them and can pass what CI fails. A finding is fixed, or ignored inline
+  # on its own line with the reason beside it: `# zizmor: ignore[<rule>] <reason>`.
   - repo: https://github.com/zizmorcore/zizmor-pre-commit
     rev: c7d31dc612dffdd4d3b2f2b88b9660d3ab057ee8  # frozen: v1.33.1
     hooks:
       - id: zizmor
-        args: [--no-progress, --persona=regular, --format=plain, .]
+        args:
+          - --no-progress
+          - --persona=regular
+          - --format=plain
+          - .
         pass_filenames: false
+
+  # Secrets in the staged changes, with the default rules and the Permit API key rule in
+  # .gitleaks.toml. It scans only what is staged, so `prek run --all-files` (the prek job in
+  # CI) checks nothing with it: it guards commits made on a machine with `prek install`.
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: 83d9cd684c87d95d656c1458ef04895a7f1cbd8e  # frozen: v8.30.1
+    hooks:
+      - id: gitleaks
+
+  # The shell scripts; actionlint checks the workflows' `run:` blocks.
+  - repo: https://github.com/shellcheck-py/shellcheck-py
+    rev: a6564f5d57444e123433a5c9af733e3975c77229  # frozen: v0.11.0.1-1
+    hooks:
+      - id: shellcheck
+
+  # Formats the shell scripts with the indent and dialect in .editorconfig. A printer or parser
+  # flag here, such as -i 2, would make shfmt ignore .editorconfig.
+  - repo: https://github.com/scop/pre-commit-shfmt
+    rev: f610ff2b04f2e83e576ee003a985cff981e338fe  # frozen: v3.15.0-1
+    hooks:
+      - id: shfmt
+
+  # The Python in skills/, with the settings in pyproject.toml. ruff-check lints it with
+  # every rule, the S (Bandit) security rules included; ruff-format formats it, and the Python
+  # code blocks in Markdown files.
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: 9026c9127e153371d7a78dfcb0c45ae2046a3d10  # frozen: v0.17.6
+    hooks:
+      - id: ruff-check
+      - id: ruff-format
+
+  # Type-checks the Python in skills/ against the floor in pyproject.toml's requires-python,
+  # with the rules in its [tool.ty.rules]. The hook runs ty through `uv check`, which fetches
+  # ty and, when none is found, a Python; --isolated keeps it from writing a uv.lock or a
+  # .venv into the repo.
+  - repo: https://github.com/astral-sh/ty-pre-commit
+    rev: fd00f93b7c358efd655079ccb094c0dc2afef32b  # frozen: v1.0.0
+    hooks:
+      - id: ty
+        args: [--isolated]
+
+  # Spell-checks the text files, code included, with the settings in _typos.toml. The hook
+  # writes its fixes into the files; review them before committing.
+  - repo: https://github.com/crate-ci/typos
+    rev: 530a344fe896d73d3051f14d9985d10463c95fba  # frozen: v1.53.0
+    hooks:
+      - id: typos

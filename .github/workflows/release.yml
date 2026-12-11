@@ -1,22 +1,134 @@
-# Terraform Provider release workflow.
+# Publishes a provider release when a version tag is pushed. Each job needs the one
+# before it: the tag is checked to be a version on a commit of main, the tests run,
+# the release is built without being published, its binaries are scanned for
+# vulnerabilities, its files are checked, and only then, once a reviewer approves
+# the release environment's deployment, is it built again, signed and published.
+# The second build must match the checked one file for file.
+#
+# Beside publishing, attest records build provenance and an SBOM for the checked
+# files, and verify checks the published files against them. Neither can stop a
+# release: attest runs with publish, and verify and notify run after it. notify posts
+# the outcome to Slack.
 name: Release
 
-# This GitHub action creates a release when a tag that matches the pattern
-# "v*" (e.g. v0.1.0) is created.
 on:
   push:
     tags:
       - 'v*'
 
-# Nothing by default: each job grants what it uses.
 permissions: {}
 
+# One run per tag at a time; a second run of the same tag waits for the first.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash --noprofile --norc -euo pipefail {0}
+
+env:
+  # The number of platforms .goreleaser.yml builds for, and so of binaries to scan.
+  PLATFORMS: 13
+
 jobs:
-  # Kept out of the release job: `go run` builds and runs third-party code, and that job's
-  # runner gets the signing key with the job, where any step can read it with sudo.
-  govulncheck:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+  tag:
+    name: Check the tag
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Check that the tag is a version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          if [[ ! $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error title=Release tag::$TAG is not a version such as v1.2.3 or v1.2.3-rc.1."
+            exit 1
+          fi
+          echo "Releasing $TAG."
+      # Every branch's history, so origin/main is there to compare with.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # Stops a tag pushed by mistake on a commit that is not on main, such as one of
+      # an unmerged branch, before anything is built. It does not stop a tag pushed on
+      # purpose: the workflow runs from the tagged commit, which can change this check.
+      - name: Check that the tagged commit is on main
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          commit=$(git rev-parse HEAD)
+          if ! git merge-base --is-ancestor "$commit" origin/main; then
+            echo "::error title=Release tag::$TAG is on $commit, which is not on main." \
+              "Tag a commit of main."
+            exit 1
+          fi
+          echo "$TAG is on $commit, which is on main."
+
+  # A called workflow's jobs get at most what this job grants, and GitHub refuses
+  # the whole run when one asks for more, even a job that will be skipped. So this
+  # job grants every permission a test.yml job asks for; the prek job checks it.
+  tests:
+    name: Tests
+    needs: tag
+    permissions:
+      contents: read
+      pull-requests: write  # for test.yml's dependency review, which a release run skips
+    uses: ./.github/workflows/test.yml # zizmor: ignore[self-repository] actionlint v1.7.12 rejects the $/ form
+    secrets:
+      PERMITIO_API_KEY_1_0: ${{ secrets.PERMITIO_API_KEY_1_0 }}
+      PERMITIO_API_KEY_1_1: ${{ secrets.PERMITIO_API_KEY_1_1 }}
+      PERMITIO_API_KEY_1_2: ${{ secrets.PERMITIO_API_KEY_1_2 }}
+      PERMITIO_API_KEY_1_3: ${{ secrets.PERMITIO_API_KEY_1_3 }}
+      PERMITIO_API_KEY_1_4: ${{ secrets.PERMITIO_API_KEY_1_4 }}
+
+  # Builds the release as it will be published, but unsigned and unpublished.
+  build:
+    name: Build
+    needs: tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          # GoReleaser reads the previous tags.
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
+        with:
+          go-version-file: 'go.mod'
+          cache: false
+      # The GoReleaser release in .tool-versions, checked against the checksum pinned
+      # in the script.
+      - name: Install GoReleaser
+        run: .github/scripts/install-goreleaser.sh "$RUNNER_TEMP/goreleaser"
+      - name: Build the release
+        run: goreleaser release --clean --skip=publish,sign
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: release-build
+          path: |
+            dist/*.zip
+            dist/*_SHA256SUMS
+            dist/*_manifest.json
+            dist/metadata.json
+          if-no-files-found: error
+
+  # Scans every platform's binary. vulnscan exits 1 on a vulnerability that is not
+  # accepted and 2 when the scan did not complete; either fails the release. The
+  # report is printed inside stop-commands, since it holds text from the vulnerability
+  # database; the annotations vulnscan writes to stderr, which carry why a scan could
+  # not run and each finding, are printed as they are.
+  scan:
+    name: Scan the binaries
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     permissions:
       contents: read
     steps:
@@ -26,55 +138,252 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
         with:
           go-version-file: 'go.mod'
-          # No module cache: a cache that another workflow run wrote could change what
-          # govulncheck builds and scans.
           cache: false
-      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: release-build
+          path: dist
+      - name: Scan the binaries
+        run: |
+          .github/scripts/release-unpack-binaries.sh dist/*.zip
+          go build -o "$RUNNER_TEMP/vulnscan" ./internal/acctest/vulnscan
+          report="$RUNNER_TEMP/vulnscan-report.txt"
+          annotations="$RUNNER_TEMP/vulnscan-annotations.txt"
+          status=0
+          "$RUNNER_TEMP/vulnscan" -mode binary -binaries "$PLATFORMS" \
+            -accept .github/vulnscan-accept.txt bin/*/terraform-provider-permit-io_v* \
+            >"$report" 2>"$annotations" || status=$?
+          .github/scripts/report-print-guarded.sh "$report"
+          cat "$annotations"
+          {
+            echo "### Vulnerability scan of the release binaries"
+            echo '```'
+            cat "$report" "$annotations"
+            echo '```'
+          } >>"$GITHUB_STEP_SUMMARY"
+          exit "$status"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: vulnscan-report
+          path: ${{ runner.temp }}/vulnscan-report.txt
+          if-no-files-found: error
 
-  goreleaser:
-    # Release only code that passed the vulnerability scan.
-    needs: govulncheck
-    runs-on: ubuntu-latest
-    # The release environment holds the signing key and its passphrase, waits for
-    # a reviewer's approval and deploys only from v* tags. Its secrets take
-    # precedence over repository secrets of the same name.
-    environment: release
-    # GitHub counts creating a release and uploading its assets as writing contents.
+  artifacts:
+    name: Check the release files
+    needs: scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions:
-      contents: write
+      contents: read
+    outputs:
+      sha256sums: ${{ steps.sums.outputs.sha256sums }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-          # Allow goreleaser to access older tag information.
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
+        with:
+          go-version-file: 'go.mod'
+          cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: release-build
+          path: dist
+      - name: Check the release files
+        env:
+          TAG: ${{ github.ref_name }}
+        run: .github/scripts/check-release-artifacts.sh -t "$TAG" dist
+      # The publish job compares its build with these checksums. They reach it as a job
+      # output, not an artifact, so no download action runs next to the signing key.
+      - name: Pass on the checked checksums
+        id: sums
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          sums="dist/terraform-provider-permit-io_${TAG#v}_SHA256SUMS"
+          delimiter="SHA256SUMS_$(openssl rand -hex 16)"
+          {
+            echo "sha256sums<<$delimiter"
+            cat "$sums"
+            echo "$delimiter"
+          } >>"$GITHUB_OUTPUT"
+
+  # Attests the checked files and an SBOM of the binaries. It runs beside publish and
+  # holds no signing secret, so a failure here does not stop the release: verify
+  # runs only once attest passed, and notify reports either outcome. It checks the
+  # files against the checked checksums first, as publish does.
+  attest:
+    name: Attest the release files
+    needs: artifacts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write  # signs each attestation as this workflow
+      attestations: write  # stores the attestations for gh attestation verify
+      artifact-metadata: write  # records the attestations' artifacts
+    steps:
+      # The tagged commit, for the release scripts and terraform-registry-manifest.json.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: release-build
+          path: dist
+      # GoReleaser publishes the manifest from the repository root under the release's
+      # name and lists it in the checksums, but does not write it to dist.
+      - name: Check the files against the checked checksums
+        env:
+          TAG: ${{ github.ref_name }}
+          CHECKED_SUMS: ${{ needs.artifacts.outputs.sha256sums }}
+        run: |
+          cp terraform-registry-manifest.json \
+            "dist/terraform-provider-permit-io_${TAG#v}_manifest.json"
+          sums="terraform-provider-permit-io_${TAG#v}_SHA256SUMS"
+          printf '%s\n' "$CHECKED_SUMS" >"$RUNNER_TEMP/checked_SHA256SUMS"
+          cmp "$RUNNER_TEMP/checked_SHA256SUMS" "dist/$sums"
+          (cd dist && sha256sum --check --strict --quiet "$sums")
+      - name: Attest the release files
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6  # v4.2.2
+        with:
+          subject-path: |
+            dist/*.zip
+            dist/*_manifest.json
+      - name: Unpack the binaries for the SBOM
+        run: |
+          .github/scripts/release-unpack-binaries.sh dist/*.zip
+      - name: Build the SBOM
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56  # v0.24.4
+        with:
+          path: bin
+          format: spdx-json
+          output-file: sbom.spdx.json
+          syft-version: v1.57.2
+          upload-artifact: false
+          upload-release-assets: false
+      - name: Attest the SBOM
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6  # v4.2.2
+        with:
+          subject-path: |
+            dist/*.zip
+            dist/*_manifest.json
+          sbom-path: sbom.spdx.json
+
+  # Builds the release again, signs it and uploads it as a draft. The draft is
+  # published only when its files pass the same check, with the signature, and
+  # its checksums equal those of the build that was scanned and checked. The
+  # release environment holds this job until a required reviewer approves it, and
+  # deploys only from v* tags. No other job reads the signing secrets. Any step
+  # here can read the key, so the only actions are checkout, setup-go and the GPG
+  # import; GoReleaser, checked against its pinned checksum, is installed before the
+  # key is imported; and nothing builds or runs code from a module cache that another
+  # run wrote.
+  publish:
+    name: Publish
+    needs: artifacts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: release
+    permissions:
+      contents: write  # creates the release and uploads its files
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
           fetch-depth: 0
           # GoReleaser publishes through the API with GITHUB_TOKEN, not git.
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
         with:
           go-version-file: 'go.mod'
-          # No module cache: a cache that another workflow run wrote could change what
-          # the release builds.
           cache: false
+      - name: Install GoReleaser
+        run: .github/scripts/install-goreleaser.sh "$RUNNER_TEMP/goreleaser"
       - name: Import GPG key
         uses: crazy-max/ghaction-import-gpg@2dc316deee8e90f13e1a351ab510b4d5bc0c82cd  # v7.0.0
         id: import_gpg
         with:
           gpg_private_key: ${{ secrets.GPG_PRIVATE_KEY }}
           passphrase: ${{ secrets.PASSPHRASE }}
-      - name: Run GoReleaser
-        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de  # v7.3.0
-        with:
-          # An exact release, not a range, so a new GoReleaser never builds a release
-          # unreviewed. Dependabot can't update this input, so bump it by hand to the newest
-          # GoReleaser release at least 7 days old, the cooldown in dependabot.yml.
-          # The action's own check doesn't stand in for that wait: it compares the download
-          # with checksums.txt from the same release, which catches a corrupt download but not
-          # a tampered release, and goes on with only a warning when checksums.txt fails to
-          # download. It verifies the sigstore signature only when cosign is on PATH, and
-          # cosign isn't installed: that would be more third-party code next to the signing key.
-          version: v2.20.3
-          args: release --clean
+      - name: Build, sign and upload the draft
         env:
-          # GitHub sets the GITHUB_TOKEN secret automatically.
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
           GPG_FINGERPRINT: ${{ steps.import_gpg.outputs.fingerprint }}
+        run: .github/scripts/report-run-guarded.sh goreleaser release --clean
+      - name: Check the draft's files
+        env:
+          TAG: ${{ github.ref_name }}
+          CHECKED_SUMS: ${{ needs.artifacts.outputs.sha256sums }}
+        run: |
+          .github/scripts/check-release-artifacts.sh -s -t "$TAG" dist
+          .github/scripts/release-compare-checksums.sh \
+            "dist/terraform-provider-permit-io_${TAG#v}_SHA256SUMS" "$RUNNER_TEMP/checked_SHA256SUMS"
+      - name: Publish the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false
+
+  # Downloads the published files and checks them against the checked checksums, then
+  # checks each zip's and the manifest's attestation. It runs only when attest passed.
+  verify:
+    name: Verify the published release
+    needs: [artifacts, publish, attest]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      attestations: read  # for gh attestation verify
+    steps:
+      - name: Download the published files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir published \
+            --pattern '*.zip' --pattern '*_SHA256SUMS' --pattern '*_manifest.json'
+      - name: Check the published checksums
+        env:
+          TAG: ${{ github.ref_name }}
+          CHECKED_SUMS: ${{ needs.artifacts.outputs.sha256sums }}
+        run: |
+          sums="terraform-provider-permit-io_${TAG#v}_SHA256SUMS"
+          printf '%s\n' "$CHECKED_SUMS" >"$RUNNER_TEMP/checked_SHA256SUMS"
+          cmp "$RUNNER_TEMP/checked_SHA256SUMS" "published/$sums"
+          (cd published && sha256sum --check --strict --quiet "$sums")
+      - name: Verify the attestations
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for file in published/*.zip published/*_manifest.json; do
+            gh attestation verify "$file" --repo "$GITHUB_REPOSITORY"
+          done
+
+  # Posts the outcome to Slack once every job has finished: that the release was
+  # published, or the jobs that failed. It runs after publish, so a failure here
+  # does not affect the release.
+  notify:
+    name: Notify
+    needs: [tag, tests, build, scan, artifacts, attest, publish, verify]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Write the message
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+          TAG: ${{ github.ref_name }}
+          REPOSITORY: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RELEASE_URL: ${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ github.ref_name }}
+        run: .github/scripts/report-release-notice.sh "$RUNNER_TEMP/slack.txt"
+      - name: Post the message to Slack
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          SECRET_NAME: SLACK_WEBHOOK_URL
+        run: .github/scripts/report-post-slack.sh "$RUNNER_TEMP/slack.txt"

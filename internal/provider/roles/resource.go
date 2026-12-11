@@ -41,17 +41,27 @@ func (r *RoleResource) Metadata(_ context.Context, request resource.MetadataRequ
 func (r *RoleResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	attributes := common.CreateBaseResourceSchema()
 	attributes["permissions"] = schema.SetAttribute{
-		ElementType:         types.StringType,
-		MarkdownDescription: "list of action keys that define what actions this resource role is permitted to do",
-		Computed:            true,
-		Optional:            true,
+		ElementType: types.StringType,
+		MarkdownDescription: "The permissions the role grants: `resource_key:action_key` " +
+			"pairs for a top-level role, such as `document:read`, and action keys of " +
+			"`resource` for a resource role, such as `read`. An action group, which the " +
+			"provider doesn't manage, is listed by its key the same way: " +
+			"`document:editors` on a top-level role, `editors` on a resource role. When " +
+			"set, it is the role's full set of permissions: the apply removes any " +
+			"permission or action group the role has in Permit that it doesn't list, " +
+			"including one granted outside Terraform. Leaving it out keeps the " +
+			"permissions the role has; set it to `[]` to remove them all.",
+		Computed: true,
+		Optional: true,
 		PlanModifiers: []planmodifier.Set{
 			setplanmodifier.UseNonNullStateForUnknown(),
 		},
 	}
 	attributes["extends"] = schema.SetAttribute{
-		MarkdownDescription: "list of role keys that define what roles this role extends. In other words: this role will automatically inherit all the permissions of the given roles in this list.",
-		ElementType:         types.StringType,
+		MarkdownDescription: "list of role keys that define what roles this role extends. " +
+			"In other words: this role will automatically inherit all the permissions of " +
+			"the given roles in this list. Leaving it out keeps the roles it extends.",
+		ElementType: types.StringType,
 		PlanModifiers: []planmodifier.Set{
 			setplanmodifier.UseNonNullStateForUnknown(),
 		},
@@ -59,20 +69,26 @@ func (r *RoleResource) Schema(_ context.Context, _ resource.SchemaRequest, resp 
 		Optional: true,
 	}
 	attributes["resource"] = schema.StringAttribute{
-		MarkdownDescription: "The unique resource key that the role belongs to.",
-		Optional:            true,
+		MarkdownDescription: "The key of the resource the role belongs to, for a resource " +
+			"role. Leave it out for a top-level role. Changing it replaces the role.",
+		Optional: true,
 		PlanModifiers: []planmodifier.String{
 			stringplanmodifier.RequiresReplace(),
 		},
 	}
 	attributes["resource_id"] = schema.StringAttribute{
-		MarkdownDescription: "The unique resource ID that the role belongs to.",
-		Computed:            true,
+		MarkdownDescription: "The ID of the resource the role belongs to, or null for a " +
+			"top-level role.",
+		Computed: true,
 	}
 
 	resp.Schema = schema.Schema{
-		Attributes:          attributes,
-		MarkdownDescription: "See [the documentation](https://api.permit.io/v2/redoc#tag/Resources/operation/create_resource) for more information about roles.\n You can also read about Resource Roles [here](https://api.permit.io/v2/redoc#tag/Resource-Roles/operation/create_resource_role).",
+		Attributes: attributes,
+		MarkdownDescription: "Manages a role: a top-level role, or with `resource` a role on " +
+			"that resource. See [the documentation](https://api.permit.io/v2/redoc#tag/" +
+			"Roles/operation/create_role) for more information about roles.\n You can also " +
+			"read about Resource Roles [here](https://api.permit.io/v2/redoc#tag/" +
+			"Resource-Roles/operation/create_resource_role).",
 	}
 }
 
@@ -90,7 +106,7 @@ func (r *RoleResource) Create(ctx context.Context, request resource.CreateReques
 	if err != nil {
 		response.Diagnostics.AddError(
 			"Unable to create role",
-			fmt.Errorf("unable to create role: %w", err).Error(),
+			common.APIErrorDetail("create", "role", roleID(plan), err),
 		)
 		return
 	}
@@ -113,9 +129,13 @@ func (r *RoleResource) Read(ctx context.Context, request resource.ReadRequest, r
 		model.Resource.ValueStringPointer())
 
 	if err != nil {
+		if common.IsNotFoundErr(err) {
+			response.State.RemoveResource(ctx)
+			return
+		}
 		response.Diagnostics.AddError(
 			"Unable to read role",
-			fmt.Errorf("unable to read role: %w", err).Error(),
+			common.APIErrorDetail("read", "role", roleID(model), err),
 		)
 		return
 	}
@@ -124,22 +144,37 @@ func (r *RoleResource) Read(ctx context.Context, request resource.ReadRequest, r
 }
 
 func (r *RoleResource) Update(ctx context.Context, request resource.UpdateRequest, response *resource.UpdateResponse) {
-	var plan roleModel
+	var plan, config roleModel
 
 	response.Diagnostics.Append(request.Plan.Get(ctx, &plan)...)
+	response.Diagnostics.Append(request.Config.Get(ctx, &config)...)
 
 	if response.Diagnostics.HasError() {
 		return
 	}
 
-	roleRead, err := r.client.Update(ctx, plan)
+	configured := configuredSets{
+		permissions: !config.Permissions.IsNull(),
+		extends:     !config.Extends.IsNull(),
+	}
+	roleRead, err := r.client.Update(ctx, plan, configured)
 
 	if err != nil {
 		response.Diagnostics.AddError(
 			"Unable to update role",
-			fmt.Errorf("unable to update role: %w", err).Error(),
+			common.APIErrorDetail("update", "role", roleID(plan), err),
 		)
 		return
+	}
+
+	// For a set the configuration leaves out, the plan holds the set from the prior
+	// state, and Permit may have changed it since. The state keeps the planned set,
+	// as Terraform requires, and the next refresh reads what Permit has.
+	if !configured.permissions && !plan.Permissions.IsUnknown() {
+		roleRead.Permissions = plan.Permissions
+	}
+	if !configured.extends && !plan.Extends.IsUnknown() {
+		roleRead.Extends = plan.Extends
 	}
 
 	response.Diagnostics.Append(response.State.Set(ctx, roleRead)...)
@@ -155,13 +190,22 @@ func (r *RoleResource) Delete(ctx context.Context, request resource.DeleteReques
 
 	err := r.client.Delete(ctx, model.Key.ValueString(), model.Resource.ValueStringPointer())
 
-	if err != nil {
+	if err != nil && !common.IsNotFoundErr(err) {
 		response.Diagnostics.AddError(
-			"Failed deleting relation",
-			fmt.Errorf("unable to delete role %s: %w", model.Key.ValueString(), err).Error(),
+			"Unable to delete role",
+			common.APIErrorDetail("delete", "role", roleID(model), err),
 		)
 		return
 	}
+}
+
+// roleID names a role the way its import ID does: "resource_key:role_key" for a
+// role of a resource and "role_key" for a top-level role.
+func roleID(model roleModel) string {
+	if model.Resource.ValueString() == "" {
+		return model.Key.ValueString()
+	}
+	return model.Resource.ValueString() + ":" + model.Key.ValueString()
 }
 
 // ImportState implements resource.ResourceWithImportState.

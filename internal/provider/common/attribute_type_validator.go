@@ -4,38 +4,67 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
+	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/permitio/permit-golang/pkg/models"
 )
 
+// AttributeTypeValidator rejects an attribute type that Permit does not have. It
+// validates the type of a user attribute, the type argument of
+// permitio_user_attribute, and the type of a resource attribute, an element of the
+// attributes map of permitio_resource. The error names the attribute: a resource
+// attribute by its key in the map, a user attribute by the key argument beside the
+// type.
 type AttributeTypeValidator struct{}
 
-func (a AttributeTypeValidator) Description(ctx context.Context) string {
-	return "The type of the attribute in the resource."
+func (v AttributeTypeValidator) Description(context.Context) string {
+	return fmt.Sprintf("value must be one of: %q", models.AllowedAttributeTypeEnumValues)
 }
 
-func (a AttributeTypeValidator) MarkdownDescription(ctx context.Context) string {
-	return "The type of the attribute in the resource."
+func (v AttributeTypeValidator) MarkdownDescription(ctx context.Context) string {
+	return v.Description(ctx)
 }
 
-func (a AttributeTypeValidator) ValidateString(ctx context.Context, request validator.StringRequest, response *validator.StringResponse) {
-	// Skip validation for unknown values (e.g., during plan phase with variables)
-	if request.ConfigValue.IsUnknown() {
+// ValidateString skips a null type, which the framework reports when the type is
+// required, and an unknown one, which Terraform's validate walk holds for a value
+// from a variable or another resource.
+//
+// The error about a resource attribute points at its element in the attributes map,
+// not at the element's type: Terraform 1.5 and OpenTofu 1.13 show an error at an
+// attribute nested in a map element on the first line of the resource block, but
+// show one at the element on the line of its key.
+func (v AttributeTypeValidator) ValidateString(
+	ctx context.Context, request validator.StringRequest, response *validator.StringResponse,
+) {
+	if request.ConfigValue.IsNull() || request.ConfigValue.IsUnknown() {
 		return
 	}
-
-	if request.ConfigValue.IsNull() {
-		response.Diagnostics.AddError("Invalid resource attribute type",
-			fmt.Sprintf("Invalid null resource attribute type: %s", request.Path.String()),
-		)
-		return
-	}
-
 	value := request.ConfigValue.ValueString()
-	if !models.AttributeType(value).IsValid() {
-		response.Diagnostics.AddError("Invalid resource attribute type",
-			fmt.Sprintf("Invalid resource attribute type: %s. Valid types are: %v", value, models.AllowedAttributeTypeEnumValues),
-		)
+	if models.AttributeType(value).IsValid() {
 		return
 	}
+	allowed := fmt.Sprintf("the type must be one of: %q.", models.AllowedAttributeTypeEnumValues)
+	element := request.Path.ParentPath()
+	if step, _ := element.Steps().LastStep(); step != nil {
+		if key, ok := step.(path.PathStepElementKeyString); ok {
+			response.Diagnostics.AddAttributeError(element, "Invalid resource attribute type",
+				fmt.Sprintf("Resource attribute %q has type %q; %s", string(key), value, allowed))
+			return
+		}
+	}
+	response.Diagnostics.AddAttributeError(request.Path, "Invalid user attribute type",
+		fmt.Sprintf("%s has type %q; %s", userAttributeSubject(ctx, request), value, allowed))
+}
+
+// userAttributeSubject returns the subject of a sentence about the user attribute
+// whose type request validates: the attribute named by the key argument beside the
+// type, or "The user attribute" while that key is not known.
+func userAttributeSubject(ctx context.Context, request validator.StringRequest) string {
+	var key types.String
+	diags := request.Config.GetAttribute(ctx, request.Path.ParentPath().AtName("key"), &key)
+	if diags.HasError() || key.IsNull() || key.IsUnknown() {
+		return "The user attribute"
+	}
+	return fmt.Sprintf("User attribute %q", key.ValueString())
 }

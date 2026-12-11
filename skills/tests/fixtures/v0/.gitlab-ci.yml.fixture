@@ -1,0 +1,10 @@
+variables:
+  TF_IMAGE_TAG: "1.4.0" # expect: C1 NEEDS-REVIEW
+  TOFU_VERSION:
+    value: "1.9.0" # expect: C2 NEEDS-REVIEW
+    description: The OpenTofu version
+plan:
+  image:
+    name: hashicorp/terraform:$TF_IMAGE_TAG
+  script:
+    - terraform plan

@@ -1,0 +1,1 @@
+main.tf:12: Invalid user attribute type: User attribute "department" has type "text"

@@ -2,10 +2,20 @@ package user_attributes
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
 
 	"github.com/permitio/permit-golang/pkg/models"
+	"github.com/permitio/permit-golang/pkg/openapi"
 	"github.com/permitio/permit-golang/pkg/permit"
 )
+
+// unreadableTypes are the attribute types Permit has that the SDK cannot decode, so
+// the provider cannot read an attribute of one of them: known issue K1 in the
+// provider's version 1 upgrade guide.
+var unreadableTypes = []string{"object", "object_array"}
 
 type userAttributesClient struct {
 	client *permit.Client
@@ -37,10 +47,32 @@ func (c *userAttributesClient) Read(ctx context.Context, key string) (userAttrib
 	readAttribute, err := c.client.Api.ResourceAttributes.Get(ctx, UserKey, key)
 
 	if err != nil {
-		return userAttributeModel{}, err
+		return userAttributeModel{}, explainUnreadableType(err)
 	}
 
 	return tfModelFromSDK(*readAttribute), nil
+}
+
+// explainUnreadableType returns err, the error of reading an attribute, or, when
+// the SDK failed to decode an attribute whose type is in unreadableTypes, an error
+// that names the known issue and what to do. It decides from the type in the
+// answer's body, not from the SDK's message.
+func explainUnreadableType(err error) error {
+	var openAPIErr *openapi.GenericOpenAPIError
+	if !errors.As(err, &openAPIErr) {
+		return err
+	}
+	var attribute struct {
+		Type string `json:"type"`
+	}
+	if json.Unmarshal(openAPIErr.Body(), &attribute) != nil ||
+		!slices.Contains(unreadableTypes, attribute.Type) {
+		return err
+	}
+	return fmt.Errorf("its type in Permit is %q, which this version of the provider "+
+		"cannot read yet (known issue K1 in the provider's version 1 upgrade guide). "+
+		"Manage this attribute outside Terraform: remove it from the configuration, and "+
+		"from the state with terraform state rm if the state holds it", attribute.Type)
 }
 
 func (c *userAttributesClient) Delete(ctx context.Context, key string) error {

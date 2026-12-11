@@ -1,0 +1,5 @@
+# Vulnerabilities that vulnscan (internal/acctest/vulnscan) reports without failing.
+# One per line: the ID, the scan mode that reports it (source or binary), and why
+# it is accepted. vulnscan prints each accepted vulnerability with its reason,
+# never accepts one in called code, and fails on an entry that its mode no longer
+# reports, so remove an entry once its vulnerability is gone.

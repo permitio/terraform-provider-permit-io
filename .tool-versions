@@ -1,0 +1,24 @@
+# The GoReleaser that the release workflow and the test workflow's goreleaser job
+# install, through .github/scripts/install-goreleaser.sh. An exact release, not a
+# range, so a new GoReleaser never builds a release unreviewed. The script pins the
+# checksum of this release's linux x86_64 archive and fails on any other: change the
+# two together. Dependabot updates neither, so bump them by hand to the newest
+# GoReleaser release at least 7 days old, the cooldown in dependabot.yml, after
+# checking the release's signature as the script describes.
+goreleaser 2.20.3
+
+# The gitleaks that the secret scan job in test.yml installs through
+# .github/scripts/ci-install-gitleaks.sh. An exact release, as GoReleaser's line above.
+# The script pins the checksum of this release's linux x64 archive and fails on any
+# other: change the two together. Dependabot updates neither.
+gitleaks 8.30.1
+
+# The prek that the prek job in test.yml installs through its install step. An exact
+# release. The step pins the checksum of this release's linux x86_64 archive: change
+# the two together. Dependabot updates neither.
+prek 0.6.0
+
+# The gremlins that the mutation workflow installs. An exact release. The workflow
+# pins the checksum of this release's linux_amd64 archive: change the two together.
+# gremlins does not sign its releases, so that checksum is the check.
+gremlins 0.7.0

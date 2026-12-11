@@ -1,0 +1,48 @@
+# Settings for the Python in skills/: the 1.0 migration skill's scanner, which uses the
+# standard library only, and its tests. Nothing here is built or published: with no
+# [build-system], uv never builds or installs the project.
+[project]
+name = "terraform-provider-permit-io-skills"
+version = "1.0.0"
+description = "The 1.0 migration skill's scanner and tests"
+# The oldest Python that SKILL.md promises the scanner runs on: ty checks the code against it.
+requires-python = ">=3.9"
+dependencies = []
+
+[tool.ruff]
+line-length = 100
+target-version = "py39"
+
+[tool.ruff.lint]
+select = ["ALL"]
+# Each ignore has its reason beside it. The S rules (ruff's port of Bandit) are never ignored
+# for the whole repo.
+ignore = [
+    # The ruff formatter docs list it as conflicting with ruff format, which places the commas.
+    "COM812",
+    # No file in this repo carries a license header: the LICENSE file at the root covers them.
+    "CPY001",
+]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.flake8-tidy-imports]
+ban-relative-imports = "all"
+
+[tool.ruff.lint.per-file-ignores]
+"skills/tests/**/*.py" = [
+    # The tests are unittest tests, which CI runs with python -m unittest. PT009 asks for
+    # pytest's bare asserts, which unittest reports without the values they compare.
+    "PT009",
+    # Each test's name says what it checks; a docstring is there when it adds something.
+    "D1",
+    # unittest discovers the tests by path; skills/tests is not a package.
+    "INP001",
+]
+
+[tool.ty.rules]
+all = "error"
+# typing.override is new in Python 3.12, and the tests run on 3.9 with the standard library
+# only, so their setUp and tearDown methods cannot be marked.
+missing-override-decorator = "ignore"

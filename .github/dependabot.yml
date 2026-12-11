@@ -1,41 +1,61 @@
 # See GitHub's documentation for more information on this file:
 # https://docs.github.com/en/code-security/supply-chain-security/keeping-your-dependencies-updated-automatically/configuration-options-for-dependency-updates
+#
+# Every ecosystem waits 7 days after a release before proposing it, and groups its
+# minor and patch updates into one pull request; each major update gets its own.
+# Go modules wait 14 days for a major update. Dependabot supports a separate wait
+# for majors (semver-major-days) only for Go modules, not for GitHub Actions or
+# pre-commit, where majors wait the default 7 days.
+# Security updates don't wait: the cooldown applies to version updates only. Each
+# ecosystem groups its security updates, majors included, into one pull request.
+# Commits and pull request titles start with "deps: ".
 version: 2
 updates:
+  # Dependabot doesn't update the modules of go.mod's tool directive. Bump
+  # golang.org/x/vuln (govulncheck) by hand, as .pre-commit-config.yaml's govulncheck
+  # hook says; terraform-plugin-docs (tfplugindocs) stays below 0.17, see ignore.
   - package-ecosystem: "gomod"
     directory: "/"
     schedule:
       interval: "weekly"
     cooldown:
       default-days: 7
-    # Held until HashiCorp confirms remediation of its December 2026 CI incident,
-    # HCSEC-2026-64 (https://discuss.hashicorp.com/t/78844); then remove the ignore. Go
-    # modules aren't signed, and go.sum and sum.golang.org pin the content of versions already
-    # published, not who tags the next one: a new tag pushed with leaked CI credentials would
-    # be accepted. The ignore holds security-fix pull requests too, so a Dependabot or
-    # govulncheck alert on a hashicorp module needs a manual bump to a release HashiCorp has
-    # announced.
-    ignore:
-      - dependency-name: "github.com/hashicorp/*"
+      semver-major-days: 14
+    commit-message:
+      prefix: "deps"
     groups:
       go-modules:
-        patterns:
-          - "*"
-  # The actions are pinned by commit SHA with the release in a comment; Dependabot updates
-  # both. Minor and patch updates come in one pull request, each major in its own.
-  - package-ecosystem: "github-actions"
-    directory: "/"
-    schedule:
-      interval: "weekly"
-    cooldown:
-      default-days: 7
-    groups:
-      github-actions:
         patterns:
           - "*"
         update-types:
           - "minor"
           - "patch"
+      go-modules-security:
+        applies-to: security-updates
+        patterns:
+          - "*"
+    ignore:
+      # Held until HashiCorp confirms remediation of its December 2026 CI incident,
+      # HCSEC-2026-64 (https://discuss.hashicorp.com/t/78844); then remove this entry. Go
+      # modules aren't signed, and go.sum and sum.golang.org pin the content of versions
+      # already published, not who tags the next one: a new tag pushed with leaked CI
+      # credentials would be accepted. The ignore holds security-fix pull requests too, so a
+      # Dependabot or govulncheck alert on a hashicorp module needs a manual bump to a
+      # release HashiCorp has announced.
+      - dependency-name: "github.com/hashicorp/*"
+      # tfplugindocs 0.17 and later cannot keep the doc page names: with
+      # --provider-name terraform-provider-permit-io (as main.go passes), generation
+      # fails, and with "permitio" every page loses its permitio_ prefix, which would
+      # change the registry doc URLs. Revisit together with a decision on those URLs.
+      # It stays when the hashicorp hold above is removed, and like that hold it holds
+      # security-fix pull requests too: Dependabot opens none for an advisory fixed only in
+      # 0.17 or later. vulnscan still reports such an advisory: bump tfplugindocs by hand
+      # (`go get github.com/hashicorp/terraform-plugin-docs@<version>`) and settle the page
+      # names, or accept the finding in .github/vulnscan-accept.txt with the reason:
+      # tfplugindocs only generates the docs and is not built into the provider.
+      - dependency-name: "github.com/hashicorp/terraform-plugin-docs"
+        versions:
+          - ">= 0.17.0"
   # The hook revs in .pre-commit-config.yaml, pinned by commit SHA with the release in a
   # `# frozen:` comment; Dependabot updates both.
   - package-ecosystem: "pre-commit"
@@ -44,6 +64,8 @@ updates:
       interval: "weekly"
     cooldown:
       default-days: 7
+    commit-message:
+      prefix: "deps"
     groups:
       pre-commit-hooks:
         patterns:
@@ -51,3 +73,28 @@ updates:
         update-types:
           - "minor"
           - "patch"
+      pre-commit-hooks-security:
+        applies-to: security-updates
+        patterns:
+          - "*"
+  # The actions are pinned by commit SHA with the release in a comment; Dependabot
+  # updates both.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "deps"
+    groups:
+      github-actions:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
+      github-actions-security:
+        applies-to: security-updates
+        patterns:
+          - "*"

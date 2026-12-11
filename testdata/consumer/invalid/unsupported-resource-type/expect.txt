@@ -1,0 +1,1 @@
+main.tf:10: Invalid resource type: The provider permitio/permit-io does not support resource type "permitio_tenants"

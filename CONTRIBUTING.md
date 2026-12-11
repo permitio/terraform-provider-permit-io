@@ -1,0 +1,124 @@
+# Contributing
+
+This page says how to set up a clone of the Permit.io Terraform provider, run its tests and
+checks as CI runs them, and cut a release. Report a vulnerability privately, as
+[SECURITY.md](SECURITY.md) describes, not in an issue or pull request. Everyone who takes part
+follows the [code of conduct](.github/CODE_OF_CONDUCT.md).
+
+## Setup
+
+- **Go**, at the `toolchain` version in `go.mod`. The commands below set `GOTOOLCHAIN=auto`, so a
+  Go 1.21 or later on your `PATH` downloads and runs that toolchain.
+- **Terraform** or **OpenTofu**, at a version that [README.md](README.md#requirements) lists. The
+  offline tests run the CLI that `TF_ACC_TERRAFORM_PATH` names, or else `terraform` on your
+  `PATH`. Without either, the tests that validate the examples and the consumer fixtures fail,
+  and the other offline tests download the latest Terraform release. `go generate` runs
+  `terraform fmt`, so it needs `terraform` on your `PATH`.
+- **Python 3.9** or later, for the migration skill's tests. They use the standard library only.
+- **[prek](https://prek.j178.dev)**, at least the `minimum_prek_version` in
+  `.pre-commit-config.yaml`. Once per clone, run
+
+  ```shell
+  prek install
+  ```
+
+  so that the hooks run on every commit. prek installs the tools of the hooks that come from a
+  repository, at the versions the config pins; the local hooks (`repo: local`) run tools from
+  your `PATH`, such as Go. A local run gets CI's result only with `GH_TOKEN` set, for zizmor's
+  online audits, and with CI's shellcheck on your `PATH`, which actionlint runs on the
+  workflows' `run:` blocks: the comments in `.pre-commit-config.yaml` say more.
+
+## Tests
+
+The unit and offline tests need no Permit API key. The offline tests run Terraform against
+`internal/acctest/mockpermit`, a fake Permit API; one of them downloads provider v0.0.27 from
+the Terraform Registry to test the upgrade from it.
+
+```shell
+GOTOOLCHAIN=auto go test -count=1 -skip '^TestAcc[A-Z]' ./...
+```
+
+The skip pattern drops the acceptance tests, which are named `TestAcc` followed by an upper-case
+letter. CI fails when any other test skips, so an offline test must not call `t.Skip`.
+
+The migration skill's tests, as `.github/workflows/skill.yml` runs them:
+
+```shell
+python3 -W error -m unittest discover -s skills/tests -v
+```
+
+Every hook on every file, as CI's prek job runs them: the linters, formatters and spell check,
+the vulnerability scan, and the unit and offline tests. The gitleaks hook scans only staged
+changes, so it checks your commits once `prek install` has run; CI's secrets job scans every
+commit of a pull request.
+
+```shell
+prek run --all-files
+```
+
+The doc pages in `docs/` are generated from the schema descriptions, `templates/` and
+`examples/`. After you change any of them, regenerate the pages and commit the result; CI fails
+when `go generate` changes a file.
+
+```shell
+GOTOOLCHAIN=auto go generate ./...
+```
+
+The Build & Test section of [CLAUDE.md](CLAUDE.md) lists the other checks that CI runs, such as
+the API coverage check and the mutation tests on changed lines, with the commands to run them
+locally.
+
+### Acceptance tests
+
+The acceptance tests run against the real Permit API and create and delete objects in the
+Permit.io environment of the API key: use an environment kept for testing. They fail at once
+without a key.
+
+```shell
+PERMITIO_API_KEY=<key> GOTOOLCHAIN=auto TF_ACC=1 \
+  go test ./internal/provider/ -run <TestName> -v -timeout 300s
+```
+
+`make testacc` runs every test with `TF_ACC=1`, the acceptance tests included.
+
+CI runs the acceptance tests with keys of its own on pushes to `main`, on pull requests from
+branches of this repository, and in a release. Pull requests from forks and from Dependabot get
+no key, so their acceptance legs skip the tests; a maintainer can run them with **Run workflow**
+on a branch of this repository.
+
+## Pull requests
+
+- On a pull request, the `CI` check in `.github/workflows/test.yml` passes only when every other
+  job in that workflow passes.
+- After an intended change to the provider schema, update its snapshot with
+  `GOTOOLCHAIN=auto go test ./internal/provider/ -run TestProviderSchemaGolden -update`, review
+  the diff, and run `go generate`. The Build job lists each schema change in its summary, and fails
+  on a breaking one unless the pull request has the `breaking-change` label. It reads the labels
+  of the event that started the run: after adding the label, push again, or close and reopen the
+  pull request.
+
+## Releases
+
+A maintainer releases from `main`:
+
+1. Write the release notes. GoReleaser writes none (`changelog.disable` in `.goreleaser.yml`).
+2. Tag a commit of `main` with the version, such as `v1.2.3`, or `v1.2.3-rc.1` for a
+   prerelease, and push the tag:
+
+   ```shell
+   git tag v1.2.3 <commit>
+   git push origin v1.2.3
+   ```
+
+3. `.github/workflows/release.yml` checks that the tag is a version on a commit of `main`, runs
+   every test in `test.yml`, the acceptance tests included, builds the release, scans its
+   binaries for vulnerabilities and checks its files.
+4. The Publish job runs in the `release` environment, which waits for a member of the R&D team to
+   approve it (**Review deployments** on the run). It then builds the release again, signs its
+   checksums, uploads it as a draft, and publishes the draft only when its files match the build
+   that was scanned. A prerelease tag makes a GitHub prerelease.
+5. Add the release notes to the published release:
+
+   ```shell
+   gh release edit v1.2.3 --notes-file <notes.md>
+   ```

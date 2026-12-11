@@ -1,0 +1,10 @@
+# expect-next: C1 NEEDS-REVIEW
+ARG TERRAFORM_VERSION=1.3.9
+# expect-next: C1 NEEDS-REVIEW
+ARG BASE_TAG=1.4.6
+FROM hashicorp/terraform:${BASE_TAG} AS terraform
+# expect-next: C2 NEEDS-REVIEW
+ENV TOFU_VERSION 1.10.0
+ENV PATH=/usr/local/bin:$PATH
+# expect-next: C1 NEEDS-REVIEW
+FROM hashicorp/terraform:$UNSET_TAG

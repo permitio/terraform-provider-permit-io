@@ -1,0 +1,21 @@
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+indent_style = space
+indent_size = 2
+max_line_length = 100
+trim_trailing_whitespace = true
+insert_final_newline = true
+
+[*.py]
+indent_size = 4
+
+[{*.go,go.mod,GNUmakefile}]
+indent_style = tab
+
+# The import.sh snippets the docs embed have no shebang: shfmt parses them as POSIX sh, not
+# its bash fallback.
+[examples/**.sh]
+language_dialect = posix

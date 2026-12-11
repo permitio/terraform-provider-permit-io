@@ -1,0 +1,2 @@
+main.tf:26: Invalid Attribute Value Match: Attribute mapping_rules[0].url_type value must be one of: ["regex"]
+main.tf:16: Invalid Attribute Value Match: Attribute mapping_rules[0].url_type value must be one of: ["regex"]

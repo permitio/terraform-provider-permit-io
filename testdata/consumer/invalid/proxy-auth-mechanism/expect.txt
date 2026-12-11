@@ -1,0 +1,1 @@
+main.tf:18: Invalid auth_mechanism

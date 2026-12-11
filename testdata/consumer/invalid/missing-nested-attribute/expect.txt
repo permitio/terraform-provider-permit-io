@@ -1,0 +1,1 @@
+main.tf:22: Incorrect attribute value type: Inappropriate value for attribute "mapping_rules": element 0: attribute "url" is required

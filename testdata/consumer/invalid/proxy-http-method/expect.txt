@@ -1,0 +1,2 @@
+main.tf:26: Invalid Attribute Value Match: Attribute mapping_rules[0].http_method value must be one of: ["get" "post" "put" "patch" "delete" "head" "options"], got: "GET"
+main.tf:16: Invalid Attribute Value Match: Attribute mapping_rules[0].http_method value must be one of: ["get" "post" "put" "patch" "delete" "head" "options"], got: "GET"
