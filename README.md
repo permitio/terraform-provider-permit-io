@@ -122,7 +122,7 @@ To use the provider, one of:
 - [OpenTofu](https://opentofu.org/docs/intro/install/) 1.11 through 1.13. The offline tests
   run on 1.11, 1.12 and 1.13.
 
-To build the provider from source: [Go](https://go.dev/doc/install) 1.26 or later.
+To build the provider from source: [Go](https://go.dev/doc/install) 1.27 or later.
 
 Each release is published for 13 platforms: `darwin_amd64`, `darwin_arm64`,
 `freebsd_386`, `freebsd_amd64`, `freebsd_arm`, `freebsd_arm64`, `linux_386`,
