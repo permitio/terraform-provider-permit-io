@@ -54,9 +54,9 @@ func (s *Server) createConditionSet(w http.ResponseWriter, r *http.Request) {
 	if _, given := body["type"]; !given {
 		setType = userSetType
 	}
-	if key == "" || name == "" {
+	if !apiKeyForm.MatchString(key) || name == "" {
 		s.writeError(w, http.StatusUnprocessableEntity, "UNPROCESSABLE_ENTITY",
-			"key and name are required")
+			"key and name are required, and key holds only letters, digits, - and _")
 		return
 	}
 	if setType != userSetType && setType != resourceSetType {
@@ -120,8 +120,8 @@ func (s *Server) getConditionSet(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// updateConditionSet overwrites each field the body provides, as the API documents
-// for this PATCH. A refused PATCH leaves the set as it was.
+// updateConditionSet overwrites each field the body provides, as the API's
+// reference describes this PATCH. A refused PATCH leaves the set as it was.
 func (s *Server) updateConditionSet(w http.ResponseWriter, r *http.Request) {
 	body, ok := s.decodeObject(w, r)
 	if !ok || !s.knownFieldsOnly(w, body, "name", "description", "conditions", "parent_id") {

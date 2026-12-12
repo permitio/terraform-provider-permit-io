@@ -181,6 +181,14 @@ func TestConditionSetRequestErrors(t *testing.T) {
 		{name: "create without key", method: http.MethodPost, body: `{"name": "N"}`},
 		{name: "create without name", method: http.MethodPost, body: `{"key": "k"}`},
 		{
+			name: "create with a space in the key", method: http.MethodPost,
+			body: `{"key": "a b", "name": "N"}`,
+		},
+		{
+			name: "create with a colon in the key", method: http.MethodPost,
+			body: `{"key": "a:b", "name": "N"}`,
+		},
+		{
 			name: "create with an unknown type", method: http.MethodPost,
 			body: `{"key": "k", "name": "N", "type": "groupset"}`,
 		},
