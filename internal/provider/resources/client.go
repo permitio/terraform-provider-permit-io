@@ -6,7 +6,6 @@ import (
 	"net/http"
 
 	"github.com/hashicorp/terraform-plugin-framework/types"
-	"github.com/hashicorp/terraform-plugin-log/tflog"
 	"github.com/permitio/permit-golang/pkg/models"
 	"github.com/permitio/permit-golang/pkg/permit"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/apiclient"
@@ -95,38 +94,81 @@ func (r *ResourceClient) ResourceCreate(ctx context.Context, resourcePlan *Resou
 	return nil
 }
 
-// ResourceUpdate sends the plan's resource. priorAttributes is the attributes of
-// the prior state. The API keeps the attributes when the request nulls them and
-// deletes them all for an empty object, so when the plan has no attributes and
-// the prior state has some, it sends {} to delete them.
+// resourceUpdate is the body of a resource update. Unlike the SDK's model, it can
+// send the description of an action or an attribute as null, which the API reads
+// as "clear it".
+type resourceUpdate struct {
+	Name        string                          `json:"name"`
+	Urn         *string                         `json:"urn,omitempty"`
+	Description *string                         `json:"description,omitempty"`
+	Actions     map[string]actionBlockUpdate    `json:"actions"`
+	Attributes  map[string]attributeBlockUpdate `json:"attributes"`
+}
+
+// actionBlockUpdate is an action of a resource update.
+type actionBlockUpdate struct {
+	Name        *string                `json:"name,omitempty"`
+	Description common.ClearableString `json:"description,omitzero"`
+}
+
+// attributeBlockUpdate is an attribute of a resource update.
+type attributeBlockUpdate struct {
+	Type        string                 `json:"type"`
+	Description common.ClearableString `json:"description,omitzero"`
+}
+
+// blockDescription returns the description to send for an action or attribute
+// whose planned description is planned and whose description in the prior state
+// is prior. The API keeps the description of an action or attribute whose
+// description the request leaves out, so when the plan removes the description it
+// is sent as null, which clears it. A description that neither has is left out.
+func blockDescription(planned, prior types.String) common.ClearableString {
+	switch {
+	case !planned.IsNull():
+		return common.ClearableStringOf(planned)
+	case prior.IsNull():
+		return common.ClearableString{}
+	default:
+		return common.ClearString()
+	}
+}
+
+// ResourceUpdate sends the plan's resource. prior is the prior state. The API keeps
+// the attributes when the request nulls them and deletes them all for an empty
+// object, so when the plan has no attributes and the prior state has some, it
+// sends {} to delete them.
 func (r *ResourceClient) ResourceUpdate(ctx context.Context, resourcePlan *ResourceModel,
-	priorAttributes attributesModel,
+	prior ResourceModel,
 ) error {
-	actions := make(map[string]models.ActionBlockEditable)
+	actions := make(map[string]actionBlockUpdate, len(resourcePlan.Actions))
 	for actionKey, action := range resourcePlan.Actions {
-		// TODO: Known bug with Go SDK - null description doesn't get updated correctly
-		actions[actionKey] = models.ActionBlockEditable{
-			Name:        action.Name.ValueStringPointer(),
-			Description: action.Description.ValueStringPointer(),
+		actions[actionKey] = actionBlockUpdate{
+			Name: action.Name.ValueStringPointer(),
+			Description: blockDescription(action.Description,
+				prior.Actions[actionKey].Description),
 		}
 	}
-	attributes := resourcePlan.Attributes.toSDK()
-	if resourcePlan.Attributes == nil && len(priorAttributes) > 0 {
-		attributes = map[string]models.AttributeBlockEditable{}
+	var attributes map[string]attributeBlockUpdate
+	if resourcePlan.Attributes != nil || len(prior.Attributes) > 0 {
+		attributes = make(map[string]attributeBlockUpdate, len(resourcePlan.Attributes))
 	}
-	resourceUpdate := models.ResourceUpdate{
-		Name:        resourcePlan.Name.ValueStringPointer(),
+	for attributeKey, attribute := range resourcePlan.Attributes {
+		attributes[attributeKey] = attributeBlockUpdate{
+			Type: attribute.Type.ValueString(),
+			Description: blockDescription(attribute.Description,
+				prior.Attributes[attributeKey].Description),
+		}
+	}
+	body := resourceUpdate{
+		Name:        resourcePlan.Name.ValueString(),
 		Urn:         common.KnownStringPointer(resourcePlan.Urn),
 		Description: common.KnownStringPointer(resourcePlan.Description),
-		Actions:     &actions,
-		Attributes:  &attributes,
-	}
-	for actionKey, action := range *resourceUpdate.Actions {
-		tflog.Info(ctx, fmt.Sprintf("Updating action: %s, %v", actionKey, action))
+		Actions:     actions,
+		Attributes:  attributes,
 	}
 	var resourceRead ResourceRead
 	err := r.api.Do(ctx, http.MethodPatch, r.api.SchemaURL("resources",
-		resourcePlan.Key.ValueString()), resourceUpdate, &resourceRead)
+		resourcePlan.Key.ValueString()), body, &resourceRead)
 	if err != nil {
 		return err
 	}

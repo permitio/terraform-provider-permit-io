@@ -938,7 +938,7 @@
         "actions.description": {
           "type": "string",
           "optional": true,
-          "description": "A description of the action."
+          "description": "A description of the action. Removing it clears the description in Permit."
         },
         "actions.id": {
           "type": "string",
@@ -961,7 +961,7 @@
         "attributes.description": {
           "type": "string",
           "optional": true,
-          "description": "A description of the attribute."
+          "description": "A description of the attribute. Removing it clears the description in Permit."
         },
         "attributes.type": {
           "type": "string",
@@ -1385,7 +1385,7 @@
         "parent_id": {
           "type": "string",
           "optional": true,
-          "description": "The parent condition set id. Allows creating a nested condition set hierarchy. A plan that removes it from a set that has a parent fails unless the plan also replaces the set: the provider cannot detach a set from its parent in place. To remove it from such a set, run `terraform taint` on the set and apply: Terraform replaces the set, which deletes its condition set rules. `terraform apply -replace` fails with the same error."
+          "description": "The parent condition set id. Allows creating a nested condition set hierarchy. Removing it detaches the set from its parent in place, including a parent set outside Terraform."
         },
         "project_id": {
           "type": "string",
@@ -1927,7 +1927,6 @@
     "permitio_user_set": {
       "version": 0,
       "description": "Manages a user set: a condition set that selects users by their attributes, for use in a `permitio_condition_set_rule`. See [our documentation](https://api.permit.io/v2/redoc#tag/Condition-Sets/operation/create_condition_set) for more information on condition sets.",
-      "modify_plan": true,
       "import_state": true,
       "attributes": {
         "conditions": {
@@ -1984,7 +1983,7 @@
         "parent_id": {
           "type": "string",
           "optional": true,
-          "description": "The parent condition set id. Allows creating a nested condition set hierarchy. A plan that removes it from a set that has a parent fails unless the plan also replaces the set: the provider cannot detach a set from its parent in place. To remove it from such a set, run `terraform taint` on the set and apply: Terraform replaces the set, which deletes its condition set rules. `terraform apply -replace` fails with the same error."
+          "description": "The parent condition set id. Allows creating a nested condition set hierarchy. Removing it detaches the set from its parent in place, including a parent set outside Terraform."
         },
         "project_id": {
           "type": "string",

@@ -2,14 +2,12 @@ package resources
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
-	"github.com/hashicorp/terraform-plugin-log/tflog"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/providerdata"
 )
@@ -139,8 +137,9 @@ func (r *ResourceResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 							MarkdownDescription: "The name of the action.",
 						},
 						"description": schema.StringAttribute{
-							Optional:            true,
-							MarkdownDescription: "A description of the action.",
+							Optional: true,
+							MarkdownDescription: "A description of the action. Removing " +
+								"it clears the description in Permit.",
 						},
 					},
 				},
@@ -162,8 +161,9 @@ func (r *ResourceResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 							},
 						},
 						"description": schema.StringAttribute{
-							Optional:            true,
-							MarkdownDescription: "A description of the attribute.",
+							Optional: true,
+							MarkdownDescription: "A description of the attribute. Removing " +
+								"it clears the description in Permit.",
 						},
 					},
 				},
@@ -192,12 +192,7 @@ func (r *ResourceResource) Create(ctx context.Context, req resource.CreateReques
 		return
 	}
 
-	// Set state to fully populated data
-	diags = resp.State.Set(ctx, resourcePlan)
-	resp.Diagnostics.Append(diags...)
-	if resp.Diagnostics.HasError() {
-		return
-	}
+	resp.Diagnostics.Append(resp.State.Set(ctx, resourcePlan)...)
 }
 
 // Read refreshes the Terraform state with the latest data.
@@ -241,9 +236,7 @@ func (r *ResourceResource) Update(ctx context.Context, req resource.UpdateReques
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	tflog.Info(ctx, fmt.Sprintf("update %v", resourcePlan.Actions))
-
-	if err := r.ResourceUpdate(ctx, &resourcePlan, prior.Attributes); err != nil {
+	if err := r.ResourceUpdate(ctx, &resourcePlan, prior); err != nil {
 		resp.Diagnostics.AddError(
 			"Unable to update resource",
 			common.APIErrorDetail("update", "resource", resourcePlan.Key.ValueString(), err),

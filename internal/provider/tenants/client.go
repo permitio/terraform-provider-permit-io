@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/hashicorp/terraform-plugin-framework-jsontypes/jsontypes"
 	"github.com/permitio/permit-golang/pkg/models"
 	"github.com/permitio/permit-golang/pkg/permit"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
@@ -37,26 +36,27 @@ func (c *tenantClient) Create(ctx context.Context, plan tenantModel) (tenantMode
 		return tenantModel{}, err
 	}
 
-	return tfModelFromTenantRead(*createdTenant, plan.Attributes)
+	return tfModelFromTenantRead(*createdTenant, plan)
 }
 
-// Read returns the tenant with this key. priorAttributes is the attributes of the
-// prior state; see tfModelFromTenantRead.
-func (c *tenantClient) Read(ctx context.Context, key string,
-	priorAttributes jsontypes.Normalized,
-) (tenantModel, error) {
-	tenantRead, err := c.client.Api.Tenants.Get(ctx, key)
+// Read returns the tenant with the key of prior, the prior state; see
+// tfModelFromTenantRead.
+func (c *tenantClient) Read(ctx context.Context, prior tenantModel) (tenantModel, error) {
+	tenantRead, err := c.client.Api.Tenants.Get(ctx, prior.Key.ValueString())
 
 	if err != nil {
 		return tenantModel{}, err
 	}
 
-	return tfModelFromTenantRead(*tenantRead, priorAttributes)
+	return tfModelFromTenantRead(*tenantRead, prior)
 }
 
-// Update sends the plan's name, description and attributes. The API replaces a
-// tenant's attributes whole and keeps them when the request leaves them out, so
-// attributes left out of the configuration are sent as {} to clear them.
+// Update sends the plan's name, description and attributes. For a description
+// the configuration leaves out, the plan has the state's description or an
+// unknown one, which the request leaves out, so Permit keeps it; a description of
+// "" is sent and clears it. The API replaces a tenant's attributes whole and keeps
+// them when the request leaves them out, so attributes left out of the
+// configuration are sent as {} to clear them.
 func (c *tenantClient) Update(ctx context.Context, plan tenantModel) (tenantModel, error) {
 	attributes := map[string]any{}
 	if !plan.Attributes.IsNull() {
@@ -79,7 +79,7 @@ func (c *tenantClient) Update(ctx context.Context, plan tenantModel) (tenantMode
 		return tenantModel{}, err
 	}
 
-	return tfModelFromTenantRead(*updatedTenant, plan.Attributes)
+	return tfModelFromTenantRead(*updatedTenant, plan)
 }
 
 func (c *tenantClient) Delete(ctx context.Context, key string) error {

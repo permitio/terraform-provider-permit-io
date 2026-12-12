@@ -203,7 +203,7 @@ terraform plan -input=false -no-color -detailed-exitcode -out=<scratch dir>/perm
    `apply` reports instead for an ID the plan doesn't know yet;
    `The argument "tenant" is required` on a resource instance (S16). Only `plan` reports
    `Output refers to sensitive values` (S6), `Cannot remove the parent of a condition set`
-   (S10), `Condition set of another type` (ST4),
+   (S10, 1.0.x only), `Condition set of another type` (ST4),
    `Invalid PERMITIO_TIMEOUT environment variable` or
    `Invalid PERMITIO_API_URL environment variable` (S11), an API key the API rejects, and
    `Permit.io API key is not environment-level` (B3), which 1.1.0 and later report
@@ -214,7 +214,7 @@ terraform plan -input=false -no-color -detailed-exitcode -out=<scratch dir>/perm
    | The plan shows | Documented by | What to do |
    |----------------|---------------|------------|
    | `must be replaced` (`-/+`) | S1, S2, S3, S15, B14, K6 | Stop. Name each replacement, the attribute with `# forces replacement` and what Permit deletes with it. Continue only with the user's approval of that replacement. |
-   | `will be updated in-place` (`~`) | S3, S9, B9, B10, B12, B13, B15, ST3, K6 | Show each change. Removed descriptions, attributes, mapping rules and role permissions, including action groups granted outside Terraform, are deleted in Permit on apply. |
+   | `will be updated in-place` (`~`) | S3, S9, S10, B9, B10, B12, B13, B15, ST3, K6 | Show each change. Removed descriptions, attributes, mapping rules and role permissions, including action groups granted outside Terraform, are deleted in Permit on apply. From 1.1.0, a removed `parent_id` detaches the set from its parent (S10). |
    | `will be created` (`+`) | B1, B7, S15 | B1, B7: objects deleted outside Terraform. Ask whether each was deleted on purpose. S15: a group resource instance role assignment whose `role` or `resource` was an ID still exists in Permit. Recommend importing it by its keys (ST1) instead of creating it, run only with the user's approval. |
    | `will be destroyed` (`-`) | none | Stop: no 1.0 change destroys an object. Something else changed. |
 

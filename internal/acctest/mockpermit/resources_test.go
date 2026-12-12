@@ -146,6 +146,29 @@ func TestResourceState(t *testing.T) {
 	send(t, m, http.MethodDelete, resourcesPath+"/document", "", http.StatusNotFound)
 }
 
+// TestResourcePatchNullBlockDescriptionClearsIt checks that a resource PATCH that
+// sends the description of an action or an attribute as null clears it, as the API
+// does.
+func TestResourcePatchNullBlockDescriptionClearsIt(t *testing.T) {
+	m := New(t, Resources)
+	send(t, m, http.MethodPost, resourcesPath, `{"key": "document", "name": "Document",
+		"actions": {"read": {"name": "Read", "description": "r"}},
+		"attributes": {"pages": {"type": "number", "description": "p"}}}`, http.StatusOK)
+
+	updated := send(t, m, http.MethodPatch, resourcesPath+"/document", `{"name": "Document",
+		"actions": {"read": {"name": "Read", "description": null}},
+		"attributes": {"pages": {"type": "number", "description": null}}}`, http.StatusOK)
+
+	want := `{
+		"actions": {"read": {"id": "` + ObjectID(2) + `", "key": "read", "name": "Read",
+			"description": null}},
+		"attributes": {"pages": {"id": "` + ObjectID(3) + `", "key": "pages", "type": "number",
+			"description": null}}
+	}`
+	wantFields(t, updated, want)
+	wantFields(t, send(t, m, http.MethodGet, resourcesPath+"/document", "", http.StatusOK), want)
+}
+
 func TestResourceDeleteKeepsOtherResourcesAttributes(t *testing.T) {
 	m := New(t, Resources, ResourceAttributes)
 	for _, key := range []string{"document", "folder"} {

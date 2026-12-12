@@ -248,33 +248,47 @@ func (c *ConditionSetClient) Create(ctx context.Context, conditionSetType models
 	return nil
 }
 
-func (c *ConditionSetClient) Update(ctx context.Context, conditionSetPlan *ConditionSetModel) error {
+// conditionSetUpdate is the body of a condition set update. Unlike the SDK's
+// model, it can send parent_id as null, which detaches the set from its parent.
+type conditionSetUpdate struct {
+	Name        *string                `json:"name,omitempty"`
+	Description *string                `json:"description,omitempty"`
+	Conditions  map[string]any         `json:"conditions,omitzero"`
+	ParentID    common.ClearableString `json:"parent_id,omitzero"`
+}
+
+// parentIDValue returns the parent_id to send for a set whose planned parent is
+// planned and whose parent in the prior state is prior: the planned parent, or
+// null when the plan removes the parent the prior state has, which detaches the
+// set. A parent that neither has is left out. An empty parent_id counts as none.
+func parentIDValue(planned, prior types.String) common.ClearableString {
+	switch {
+	case planned.ValueString() != "":
+		return common.ClearableStringOf(planned)
+	case prior.ValueString() == "":
+		return common.ClearableString{}
+	default:
+		return common.ClearString()
+	}
+}
+
+// Update sends the plan's set. priorParent is the parent_id of the prior state.
+func (c *ConditionSetClient) Update(ctx context.Context, conditionSetPlan *ConditionSetModel,
+	priorParent types.String,
+) error {
 	conditions, err := common.DecodeJSONObject(conditionSetPlan.Conditions.ValueString())
 	if err != nil {
 		return fmt.Errorf("conditions: %w", err)
 	}
 
 	// A description the configuration leaves out is sent as "", which clears it:
-	// the Go SDK leaves a null description out of the request, and the API keeps
-	// the description then.
+	// the API keeps the description when the request leaves it out.
 	description := conditionSetPlan.Description.ValueString()
-	csUpdate := models.ConditionSetUpdate{
+	csUpdate := conditionSetUpdate{
 		Name:        conditionSetPlan.Name.ValueStringPointer(),
 		Description: &description,
 		Conditions:  conditions,
-	}
-
-	// Only set parent_id if it's not null and not empty
-	if !conditionSetPlan.ParentId.IsNull() && conditionSetPlan.ParentId.ValueString() != "" {
-		var parentId models.ParentId
-		parentIdStr := conditionSetPlan.ParentId.ValueString()
-		err = json.Unmarshal([]byte(fmt.Sprintf("\"%s\"", parentIdStr)), &parentId)
-
-		if err != nil {
-			return err
-		}
-
-		csUpdate.ParentId = &parentId
+		ParentID:    parentIDValue(conditionSetPlan.ParentId, priorParent),
 	}
 
 	var conditionSetRead ConditionSetRead

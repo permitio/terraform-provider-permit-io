@@ -47,7 +47,7 @@ func TestResourceHTTPRoutes(t *testing.T) {
 			"resources.ResourceUpdate (HTTP)": func(ctx context.Context, url string) {
 				c := testClient(url)
 				plan := model
-				_ = c.ResourceUpdate(ctx, &plan, nil)
+				_ = c.ResourceUpdate(ctx, &plan, ResourceModel{})
 			},
 		})
 }
@@ -119,7 +119,7 @@ func TestResourceUpdateFailsWhenTheAnswerHasNoActions(t *testing.T) {
 		},
 	}
 
-	err := client.ResourceUpdate(t.Context(), &plan, nil)
+	err := client.ResourceUpdate(t.Context(), &plan, ResourceModel{})
 
 	if err == nil || !strings.Contains(err.Error(), `update of resource "document" with no actions`) {
 		t.Errorf("ResourceUpdate = %v, want an error that the answer has no actions", err)

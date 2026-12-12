@@ -1,12 +1,16 @@
 package provider
 
 import (
+	"context"
 	"fmt"
+	"net/http"
 	"strings"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-testing/helper/acctest"
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
+	"github.com/hashicorp/terraform-plugin-testing/plancheck"
+	"github.com/hashicorp/terraform-plugin-testing/terraform"
 )
 
 // testAccConditionSetName returns a condition set name for one test run, where runID is
@@ -107,7 +111,8 @@ func TestAccUserSetWithContains(t *testing.T) {
 	})
 }
 
-// TestAccUserSetWithParentId tests that parent_id field is correctly handled.
+// TestAccUserSetWithParentId checks against the Permit API that a user set gets the
+// parent its parent_id names, and that removing parent_id detaches it in place.
 func TestAccUserSetWithParentId(t *testing.T) {
 	testID := acctest.RandomWithPrefix(testAccKeyPrefix)
 	parentKey := testID + "-parent"
@@ -118,14 +123,8 @@ func TestAccUserSetWithParentId(t *testing.T) {
 		parent = "permitio_user_set.parent"
 		child  = "permitio_user_set.child"
 	)
-	resource.Test(t, resource.TestCase{
-		PreCheck:                 func() { testAccPreCheck(t) },
-		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
-		CheckDestroy:             testAccCheckDestroy,
-		Steps: []resource.TestStep{
-			// Create parent user set first
-			{
-				Config: providerConfig + fmt.Sprintf(`
+	config := func(parentID string) string {
+		return providerConfig + fmt.Sprintf(`
 					resource "permitio_user_set" "parent" {
 						key  = %q
 						name = %q
@@ -147,7 +146,7 @@ func TestAccUserSetWithParentId(t *testing.T) {
 					resource "permitio_user_set" "child" {
 						key  = %q
 						name = %q
-						parent_id = permitio_user_set.parent.id
+						%s
 						conditions = jsonencode({
 							"allOf" : [
 								{
@@ -162,17 +161,61 @@ func TestAccUserSetWithParentId(t *testing.T) {
 							]
 						})
 						depends_on = [permitio_user_set.parent]
-					}`, parentKey, parentName, childKey, childName),
+					}`, parentKey, parentName, childKey, childName, parentID)
+	}
+	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { testAccPreCheck(t) },
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		CheckDestroy:             testAccCheckDestroy,
+		Steps: []resource.TestStep{
+			{
+				Config: config("parent_id = permitio_user_set.parent.id"),
 				Check: resource.ComposeAggregateTestCheckFunc(
 					resource.TestCheckResourceAttr(parent, "key", parentKey),
 					resource.TestCheckResourceAttr(parent, "name", parentName),
 					resource.TestCheckResourceAttr(child, "key", childKey),
 					resource.TestCheckResourceAttr(child, "name", childName),
-					resource.TestCheckResourceAttrSet(child, "parent_id"),
+					resource.TestCheckResourceAttrPair(child, "parent_id", parent, "id"),
+				),
+			},
+			{
+				Config: config(""),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectResourceAction(child, plancheck.ResourceActionUpdate),
+					},
+				},
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckNoResourceAttr(child, "parent_id"),
+					testAccCheckConditionSetHasNoParent(childKey),
 				),
 			},
 		},
 	})
+}
+
+// testAccCheckConditionSetHasNoParent reads the condition set with this key, as the
+// provider reads it, and fails unless Permit holds it without a parent.
+func testAccCheckConditionSetHasNoParent(key string) resource.TestCheckFunc {
+	return func(*terraform.State) error {
+		ctx := context.Background()
+		api, err := testAccAPIClient(ctx)
+		if err != nil {
+			return fmt.Errorf("building the client to read condition set %s: %w", key, err)
+		}
+		var set struct {
+			ParentID *string `json:"parent_id"`
+		}
+		if err := api.Do(ctx, http.MethodGet, api.SchemaURL("condition_sets", key), nil,
+			&set); err != nil {
+			return fmt.Errorf("reading condition set %s: %w", key, err)
+		}
+		if set.ParentID != nil {
+			return fmt.Errorf("condition set %s has the parent %s in Permit, want none", key,
+				*set.ParentID)
+		}
+		return nil
+	}
 }
 
 // TestAccResourceSetWithContains tests that the contains operator works for resource sets.

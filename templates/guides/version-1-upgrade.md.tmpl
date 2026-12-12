@@ -31,7 +31,7 @@ Each entry has an ID, such as `S4`, that stays the same across versions of this 
    - `resource` on `permitio_user_set` ([S4](#s4-permitio_user_setresource-is-removed)) and any `updated_at` ([S5](#s5-updated_at-is-read-only)): remove them.
    - Outputs that reference `auth_secret` ([S6](#s6-permitio_proxy_configauth_secret-is-sensitive)): mark them sensitive.
    - `auth_mechanism = "Headers"` on 1.0.x ([S7](#s7-headers-proxy-authentication-is-rejected)), mapping rules that repeat a `url` and `http_method` ([S8](#s8-mapping-rules-with-the-same-url-and-http_method-are-rejected)), an `http_method` that isn't a lower-case method the API takes ([S17](#s17-http_method-must-be-a-method-the-api-takes)), and a mapping rule `priority` outside the 32-bit integer range ([S18](#s18-mapping-rule-priority-is-a-32-bit-integer)).
-   - A user set or resource set that has a parent in Permit and no `parent_id` in the configuration ([S10](#s10-removing-parent_id-fails-at-plan-time)).
+   - On 1.0.x, a user set or resource set that has a parent in Permit and no `parent_id` in the configuration ([S10](#s10-removing-parent_id-fails-at-plan-time)).
    - A `timeout` of 0 or less, or an `api_url` that isn't an `http` or `https` URL of a host alone, with an optional port ([S11](#s11-the-provider-checks-api_url-and-timeout)).
    - An ID in an argument that names a resource, role or relation ([S15](#s15-arguments-that-name-a-resource-role-or-relation-reject-ids)), and a `permitio_resource_instance` without `tenant` ([S16](#s16-permitio_resource_instancetenant-is-required)).
    - A condition set held in the state under the other type ([ST4](#st4-a-condition-set-of-the-other-type-is-refused)).
@@ -56,7 +56,7 @@ Each entry has an ID, such as `S4`, that stays the same across versions of this 
 | [S7](#s7-headers-proxy-authentication-is-rejected) | `auth_mechanism = "Headers"` is rejected | Plan error in 1.0.x; none from 1.1.0 |
 | [S8](#s8-mapping-rules-with-the-same-url-and-http_method-are-rejected) | Mapping rules with the same `url` and `http_method` are rejected | Plan error |
 | [S9](#s9-removing-a-condition-set-description-clears-it) | Removing a user set or resource set `description` clears it | In-place update |
-| [S10](#s10-removing-parent_id-fails-at-plan-time) | Removing `parent_id` fails at plan time | Plan error |
+| [S10](#s10-removing-parent_id-fails-at-plan-time) | Removing `parent_id` fails at plan time | Plan error in 1.0.x; in-place update from 1.1.0 |
 | [S11](#s11-the-provider-checks-api_url-and-timeout) | The provider checks `api_url` and `timeout` | Plan error for invalid values |
 | [S12](#s12-data-sources-require-only-their-key) | Data sources require only their key; the condition set data source works | None |
 | [S13](#s13-permitio_user_attributedescription-is-optional) | `permitio_user_attribute.description` is optional | None |
@@ -433,13 +433,14 @@ variable "reports_api_token" {
 
 **Bug fix: removing it never detached the set.**
 
-**What changed.** `parent_id` on `permitio_user_set` and `permitio_resource_set` is no longer computed. A plan that removes it from a set that has a parent fails, unless the same plan replaces the set: when its `key` changes ([S1](#s1-changing-key-replaces-the-object)), or a resource set's `resource` changes to another resource ([S3](#s3-changing-permitio_resource_setresource-to-another-resource-replaces-the-set)). Permit then creates the set again without a parent. The API detaches a set from its parent only on an explicit null, which the Go SDK the provider uses can't send ([K4](#k4-removing-a-parent-from-a-condition-set)). In 0.0.x, removing `parent_id` changed nothing, and the set kept its parent.
+**What changed.** `parent_id` on `permitio_user_set` and `permitio_resource_set` is no longer computed. In 1.0.x, a plan that removes it from a set that has a parent fails, unless the same plan replaces the set: when its `key` changes ([S1](#s1-changing-key-replaces-the-object)), or a resource set's `resource` changes to another resource ([S3](#s3-changing-permitio_resource_setresource-to-another-resource-replaces-the-set)). Permit then creates the set again without a parent. The API detaches a set from its parent only on an explicit null, which the Go SDK the 1.0.x provider uses can't send ([K4](#k4-removing-a-parent-from-a-condition-set)). From 1.1.0, the provider sends that null itself: removing `parent_id` updates the set in place and detaches it from its parent. In 0.0.x, removing `parent_id` changed nothing, and the set kept its parent.
 
 **Who is affected.** Sets whose configuration has no `parent_id` while the set has a parent in Permit, including a parent set outside Terraform, unless the plan replaces them.
 
-**What to do.** Choose one:
+**What to do.** On 1.1.0 or later, nothing: to keep the parent, keep `parent_id` in the configuration. On 1.0.x, choose one:
 
 - Keep `parent_id` in the configuration.
+- Require 1.1.0 or later, such as with `version = "~> 1.1"`, then remove `parent_id`.
 - Detach the set outside Terraform, then remove `parent_id`.
 - Replace the set: run `terraform taint` on it, then apply. Permit deletes the set's condition set rules with the set; run a second apply to create them again, or use `replace_triggered_by` as in [S1](#s1-changing-key-replaces-the-object). `terraform apply -replace` doesn't help: its plan still starts from the set with the parent and fails with the same error.
 
@@ -448,7 +449,7 @@ terraform taint permitio_user_set.interns
 terraform apply
 ```
 
-**Plan impact:** Plan error (`Cannot remove the parent of a condition set`) until you do one of these. Replacement, if you taint the set.
+**Plan impact:** Plan error in 1.0.x (`Cannot remove the parent of a condition set`) until you do one of these, and replacement if you taint the set. From 1.1.0, an in-place update that detaches the set, for each such set.
 
 ### S11. The provider checks `api_url` and `timeout`
 
@@ -1010,11 +1011,13 @@ In 1.0.x, `auth_mechanism = "Headers"` fails at plan time ([S7](#s7-headers-prox
 
 ### K3. Clearing some descriptions
 
-Removing the `description` of a `permitio_tenant`, or of an action or attribute of a `permitio_resource`, doesn't clear it in Permit. The Go SDK leaves a missing value out of the request instead of sending a null, and the API keeps the old value. For an action or attribute, the apply can then fail with an inconsistent result. Clear the description in the Permit UI or with the API, then remove it from the configuration.
+In 1.0.x, removing the `description` of a `permitio_tenant`, or of an action or attribute of a `permitio_resource`, doesn't clear it in Permit. The Go SDK leaves a missing value out of the request instead of sending a null, and the API keeps the old value. For an action or attribute, the apply can then fail with an inconsistent result. On 1.0.x, clear the description in the Permit UI or with the API, then remove it from the configuration.
+
+1.1.0 fixes this for actions and attributes: the provider sends the resource update itself, with a null for a removed description, and Permit clears it. A `permitio_tenant` that leaves out `description` still keeps the one in Permit, as every object in [B11](#b11-descriptions-left-out-of-the-configuration-are-kept) does. To clear a tenant's description, set `description = ""`.
 
 ### K4. Removing a parent from a condition set
 
-The provider can't detach a user set or resource set from its parent in place, because the Go SDK can't send the null the API needs. See [S10](#s10-removing-parent_id-fails-at-plan-time) for what to do.
+In 1.0.x, the provider can't detach a user set or resource set from its parent in place, because the Go SDK can't send the null the API needs. See [S10](#s10-removing-parent_id-fails-at-plan-time) for what to do. 1.1.0 fixes this: the provider sends the update itself, and removing `parent_id` detaches the set in place.
 
 ### K5. A URL placeholder in a mapping rule adds a resource attribute
 

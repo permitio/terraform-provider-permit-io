@@ -41,6 +41,13 @@ func (r *TenantResource) Metadata(_ context.Context, request resource.MetadataRe
 func (r *TenantResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	attributes := common.CreateBaseResourceSchema()
 
+	attributes["description"] = schema.StringAttribute{
+		MarkdownDescription: "A description of the tenant. Leaving it out keeps the one in " +
+			"Permit; set it to `\"\"` to clear it.",
+		Optional: true,
+		Computed: true,
+	}
+
 	attributes["last_action_at"] = schema.StringAttribute{
 		MarkdownDescription: "Date and time when the tenant was last active (ISO_8601 format). In other words, this is the last time a permission check was done on a resource belonging to this tenant.",
 		Computed:            true,
@@ -92,7 +99,7 @@ func (r *TenantResource) Read(ctx context.Context, request resource.ReadRequest,
 		return
 	}
 
-	tenantRead, err := r.client.Read(ctx, model.Key.ValueString(), model.Attributes)
+	tenantRead, err := r.client.Read(ctx, model)
 
 	if err != nil {
 		if common.IsNotFoundErr(err) {

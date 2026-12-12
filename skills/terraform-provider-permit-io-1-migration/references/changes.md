@@ -213,14 +213,18 @@ command.
 
 [Guide: S10](https://registry.terraform.io/providers/permitio/permit-io/latest/docs/guides/version-1-upgrade#s10-removing-parent_id-fails-at-plan-time)
 
-- Detect: nothing certain in the configuration. The plan fails with
+- Detect: nothing certain in the configuration. In 1.0.x, the plan fails with
   `Cannot remove the parent of a condition set` for a set that has no `parent_id` in the
   configuration and a parent in Permit, unless the same plan replaces the set because its
-  `key` changes, or a resource set's `resource` changes to another resource.
-- Edit: recommend adding `parent_id` back, which changes nothing in Permit. The other
-  choices: detach the set outside Terraform, then remove `parent_id`; or replace the set
-  with `terraform taint` and an apply, which deletes its condition set rules in Permit.
-  Both run only with the user's approval.
+  `key` changes, or a resource set's `resource` changes to another resource. From 1.1.0,
+  the plan shows an in-place update that removes `parent_id` and detaches the set.
+- Edit: 1.0.x can't detach a set in place and 1.1.0 can
+  ([K4](#k4-removing-a-parent-from-a-condition-set)). To keep the parent, add `parent_id`
+  back, which changes nothing in Permit. To detach the set, recommend requiring 1.1.0 or
+  later, such as `version = "~> 1.1"`. On 1.0.x, the other choices: detach the set
+  outside Terraform, then remove `parent_id`; or replace the set with `terraform taint`
+  and an apply, which deletes its condition set rules in Permit. Both run only with the
+  user's approval.
 - Safety: NEEDS-REVIEW.
 - Scanner: not reported.
 
@@ -618,12 +622,16 @@ command.
 
 [Guide: K3](https://registry.terraform.io/providers/permitio/permit-io/latest/docs/guides/version-1-upgrade#k3-clearing-some-descriptions)
 
-- Detect: nothing certain in the configuration. Removing the `description` of a
-  `permitio_tenant`, or of an action or attribute of a `permitio_resource`, doesn't clear
-  it in Permit; for an action or attribute, the apply can fail with an inconsistent
-  result.
-- Edit: keep the description in the configuration, or clear it in the Permit UI or with
-  the API first and then remove it.
+- Detect: nothing certain in the configuration. In 1.0.x, removing the `description` of
+  a `permitio_tenant`, or of an action or attribute of a `permitio_resource`, doesn't
+  clear it in Permit; for an action or attribute, the apply can fail with an
+  inconsistent result. From 1.1.0, removing an action's or attribute's description
+  clears it. A tenant that leaves out `description` keeps the one in Permit
+  ([B11](#b11-descriptions-left-out-of-the-configuration-are-kept)).
+- Edit: to clear an action's or attribute's description, recommend requiring 1.1.0 or
+  later, such as `version = "~> 1.1"`, and removing it. To clear a tenant's description,
+  set `description = ""`. On 1.0.x, keep an action's or attribute's description in the
+  configuration, or clear it in the Permit UI or with the API first and then remove it.
 - Safety: NEEDS-REVIEW.
 - Scanner: not reported.
 
@@ -632,7 +640,7 @@ command.
 [Guide: K4](https://registry.terraform.io/providers/permitio/permit-io/latest/docs/guides/version-1-upgrade#k4-removing-a-parent-from-a-condition-set)
 
 - Detect: as [S10](#s10-removing-parent_id-fails-at-plan-time).
-- Edit: as S10.
+- Edit: as S10. From 1.1.0, removing `parent_id` detaches the set in place.
 - Safety: NEEDS-REVIEW.
 - Scanner: not reported.
 

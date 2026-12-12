@@ -766,6 +766,14 @@ class ReferenceSyncTest(unittest.TestCase):
                     self.assertNotIn("SAFE", listed)
         self.assertEqual(sorted(set(scan.RULES) - set(self.sections)), [])
 
+    def test_parent_and_description_entries_say_what_1_1_0_fixes(self) -> None:
+        for entry in ("S10", "K3", "K4"):
+            with self.subTest(entry=entry):
+                edit = required(field_line(self.sections[entry], "Edit"), "no '- Edit:' line")
+                self.assertIn("1.1.0", edit)
+        k3 = required(field_line(self.sections["K3"], "Edit"), "no '- Edit:' line")
+        self.assertIn('set `description = ""`', k3)
+
 
 class SkillDocumentTest(unittest.TestCase):
     """SKILL.md has the frontmatter an agent loads it by, and names its resources."""

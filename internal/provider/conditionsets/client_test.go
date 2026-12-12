@@ -43,7 +43,7 @@ func TestConditionSetHTTPRoutes(t *testing.T) {
 			"conditionsets.Update (HTTP)": func(ctx context.Context, url string) {
 				c := testClient(url)
 				plan := model
-				_ = c.Update(ctx, &plan)
+				_ = c.Update(ctx, &plan, types.StringNull())
 			},
 		})
 }

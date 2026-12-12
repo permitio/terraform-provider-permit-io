@@ -86,7 +86,7 @@ Required:
 
 Optional:
 
-- `description` (String) A description of the action.
+- `description` (String) A description of the action. Removing it clears the description in Permit.
 
 Read-Only:
 
@@ -102,7 +102,7 @@ Required:
 
 Optional:
 
-- `description` (String) A description of the attribute.
+- `description` (String) A description of the attribute. Removing it clears the description in Permit.
 
 ## Import
 
