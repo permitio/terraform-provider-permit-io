@@ -28,10 +28,11 @@
 #   read-only       (excluded) logs, history, statistics or derived data
 #   imperative      (excluded) a one-off action, not a declared object
 #   pdp-runtime     (excluded) configuration the PDPs read at runtime
-#   not-planned     (excluded) no Terraform surface is planned for it yet
-# note: plain words. Needed for planned, to say what is planned, and for a covered
-#   operation the spec deprecates or marks EAP, to say how the provider will move
-#   off it.
+#   deferred        (excluded) a surface could manage it, but none is planned
+#                   until what its note names happens, such as a user asking
+# note: plain words. Needed for planned, to say what is planned, for deferred, to
+#   name what would bring the operation in, and for a covered operation the spec
+#   deprecates or marks EAP, to say how the provider will move off it.
 operations:
   # Members
   get_authenticated_member: {status: excluded, reason: account-admin}
@@ -220,13 +221,13 @@ operations:
   bulk_replace_resource_instances: {status: equivalent, surface: [permitio_resource_instance], reason: bulk-variant}
   bulk_delete_resource_instances: {status: equivalent, surface: [permitio_resource_instance], reason: bulk-variant}
   # Email Configurations
-  get_email_configuration: {status: excluded, reason: not-planned}
-  create_or_update_email_configuration: {status: excluded, reason: not-planned}
+  get_email_configuration: {status: excluded, reason: deferred, note: "Deferred until a user asks for it: the API has no delete for it."}
+  create_or_update_email_configuration: {status: excluded, reason: deferred, note: "Deferred until a user asks for it: the API has no delete for it."}
   send_test_email: {status: excluded, reason: imperative}
   # Email Templates
-  list_templates: {status: excluded, reason: not-planned}
-  get_template_by_type: {status: excluded, reason: not-planned}
-  update_template_by_type: {status: excluded, reason: not-planned}
+  list_templates: {status: excluded, reason: deferred, note: "Deferred until a user asks for it: the API has no create or delete for a template, only an update of each type's."}
+  get_template_by_type: {status: excluded, reason: deferred, note: "Deferred until a user asks for it: the API has no create or delete for a template, only an update of each type's."}
+  update_template_by_type: {status: excluded, reason: deferred, note: "Deferred until a user asks for it: the API has no create or delete for a template, only an update of each type's."}
   send_test_email_by_type: {status: excluded, reason: imperative}
   # Relationship tuples
   list_relationship_tuples_detailed: {status: equivalent, surface: [permitio_relationship_tuple], reason: list-variant}
@@ -332,9 +333,9 @@ operations:
   create_policy_guard_rule: {status: excluded, reason: not-ga}
   delete_policy_guard_rule: {status: excluded, reason: not-ga}
   # Scope Configurations
-  get_scope_config: {status: excluded, reason: not-planned}
-  set_scope_config: {status: excluded, reason: not-planned}
-  reset_scope_config: {status: excluded, reason: not-planned}
+  get_scope_config: {status: excluded, reason: pdp-runtime}
+  set_scope_config: {status: excluded, reason: pdp-runtime}
+  reset_scope_config: {status: excluded, reason: pdp-runtime}
   # Audit Log Replay
   run_audit_log_replay: {status: excluded, reason: imperative}
   # OPAL Data ( EAP )

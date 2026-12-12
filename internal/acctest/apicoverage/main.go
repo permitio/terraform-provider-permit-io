@@ -37,8 +37,9 @@
 // coverage/operations.yaml triages every operation of the spec: covered (a call
 // site sends it, with the calls that do), equivalent, inline, planned (with a
 // note on what is planned) or excluded, with the Terraform surface it is for and a
-// reason from a fixed vocabulary. It also lists the decode failures that are
-// known.
+// reason from a fixed vocabulary. An operation no surface manages yet is excluded
+// as deferred, with a note that names what would bring it in. It also lists the
+// decode failures that are known.
 //
 // The decode check builds, for each covered operation whose response the SDK
 // decodes into a model, a fixture from the spec with a field the spec does not
@@ -55,9 +56,10 @@
 //	   no call site sends, a call the entry does not list, an unknown reason, an
 //	   exclusion as not-ga or deprecated that the spec no longer backs, an EAP or
 //	   deprecated operation excluded for another reason or covered without a
-//	   note, a planned operation without a note), a call sends a route the spec
-//	   does not have or has no route in mockpermit, a decode failure is not known
-//	   or a known one no longer fails, or the live spec drifted
+//	   note, a planned or deferred operation without a note), a call sends a
+//	   route the spec does not have or has no route in mockpermit, a decode
+//	   failure is not known or a known one no longer fails, or the live spec
+//	   drifted
 //	2  the check did not run: the spec is unreadable, truncated, not the one the
 //	   lock file pins or not in the vendored form, the triage file cannot be
 //	   read or lists a known decode failure without its variant, models, error

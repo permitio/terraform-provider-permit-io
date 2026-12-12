@@ -230,16 +230,37 @@ func TestCheck(t *testing.T) {
 		},
 		{
 			name:   "an entry for an operation the spec does not have",
-			triage: testTriage + "  gone_op: {status: excluded, reason: not-planned}\n",
+			triage: testTriage + "  gone_op: {status: excluded, reason: imperative}\n",
 			code:   exitFindings,
 			want:   []string{"stale: operations.yaml triages gone_op"},
 		},
 		{
 			name: "an entry with a reason for another status",
-			triage: strings.Replace(testTriage, "reason: list-variant", "reason: not-planned",
+			triage: strings.Replace(testTriage, "reason: list-variant", "reason: imperative",
 				1),
 			code: exitFindings,
-			want: []string{"list_things: reason not-planned does not explain a equivalent"},
+			want: []string{"list_things: reason imperative does not explain a equivalent"},
+		},
+		{
+			name: "an operation excluded as not-planned",
+			triage: strings.Replace(testTriage, listThings,
+				"list_things: {status: excluded, reason: not-planned}", 1),
+			code: exitFindings,
+			want: []string{`list_things: reason "not-planned" is not in the vocabulary`},
+		},
+		{
+			name: "a deferred operation without a note",
+			triage: strings.Replace(testTriage, listThings,
+				"list_things: {status: excluded, reason: deferred}", 1),
+			code: exitFindings,
+			want: []string{"list_things: a deferred operation needs a note that names what " +
+				"would bring it in"},
+		},
+		{
+			name: "a deferred operation with a note",
+			triage: strings.Replace(testTriage, listThings,
+				"list_things: {status: excluded, reason: deferred, note: A user asks for it.}", 1),
+			code: exitClean,
 		},
 		{
 			name: "an operation excluded as not-ga is GA",
@@ -257,14 +278,14 @@ func TestCheck(t *testing.T) {
 		{
 			name: "a deprecated operation excluded for another reason",
 			triage: strings.Replace(testTriage, "old_op: {status: excluded, reason: deprecated}",
-				"old_op: {status: excluded, reason: not-planned}", 1),
+				"old_op: {status: excluded, reason: imperative}", 1),
 			code: exitFindings,
 			want: []string{"old_op is deprecated in the spec; exclude it as deprecated"},
 		},
 		{
 			name: "an operation that is not GA excluded for another reason",
 			triage: strings.Replace(testTriage, "beta_op: {status: excluded, reason: not-ga}",
-				"beta_op: {status: excluded, reason: not-planned}", 1),
+				"beta_op: {status: excluded, reason: imperative}", 1),
 			code: exitFindings,
 			want: []string{"beta_op is not GA in the spec; exclude it as not-ga"},
 		},
@@ -682,6 +703,24 @@ func TestTriageEntryValidate(t *testing.T) {
 		{
 			entry: triageEntry{Status: "excluded", Reason: "because"},
 			want:  []string{`reason "because" is not in the vocabulary`},
+		},
+		{
+			entry: triageEntry{Status: "excluded", Reason: "not-planned", Note: "Later."},
+			want:  []string{`reason "not-planned" is not in the vocabulary`},
+		},
+		{
+			entry: triageEntry{Status: "excluded", Reason: "deferred"},
+			want:  []string{"a deferred operation needs a note that names what would bring it in"},
+		},
+		{
+			entry: triageEntry{Status: "excluded", Reason: "deferred", Note: " \n"},
+			want:  []string{"a deferred operation needs a note that names what would bring it in"},
+		},
+		{entry: triageEntry{Status: "excluded", Reason: "deferred", Note: "A user asks for it."}},
+		{
+			entry: triageEntry{Status: "equivalent", Surface: []string{"permitio_x"},
+				Reason: "deferred", Note: "A user asks for it."},
+			want: []string{"reason deferred does not explain a equivalent"},
 		},
 	}
 	for _, tt := range tests {
