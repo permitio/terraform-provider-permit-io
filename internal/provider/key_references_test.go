@@ -36,6 +36,7 @@ var keyOnlyArguments = map[string][]string{
 
 	"permitio_resource_instance_role_assignment":       {"role", "resource"},
 	"permitio_group_resource_instance_role_assignment": {"role", "resource"},
+	"permitio_resource_action_group":                   {"resource"},
 }
 
 // TestKeyOnlyArgumentsRejectIDs validates, through the provider's protocol server
@@ -98,9 +99,9 @@ func testKeyOnlyArgumentsRejectID(t *testing.T, id string) {
 	if rejected != wantRejected {
 		t.Errorf("%d key-only arguments rejected an ID, want %d", rejected, wantRejected)
 	}
-	// user, tenant, group, resource_instance, and the relation's and the instance's
-	// own key, name, description and attributes.
-	const minAccepted = 14
+	// user, tenant, group, resource_instance, and the relation's, the instance's and
+	// the action group's own key, name, description and attributes.
+	const minAccepted = 18
 	if accepted < minAccepted {
 		t.Errorf("DID NOT RUN: %d other arguments accepted an ID, want at least %d",
 			accepted, minAccepted)
@@ -238,6 +239,18 @@ resource "permitio_group_resource_instance_role_assignment" "readers_read_handbo
 }
 `,
 			expectError: idError("role"),
+		},
+		{
+			name: "permitio_resource_action_group",
+			config: `
+resource "permitio_resource_action_group" "editors" {
+  resource = "` + permitID + `"
+  key      = "editors"
+  name     = "Editors"
+  actions  = ["read"]
+}
+`,
+			expectError: idError("resource"),
 		},
 		{
 			name: "permitio_resource_instance without tenant",

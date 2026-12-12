@@ -137,6 +137,27 @@ resource "permitio_user_attribute" "this" {
 			base:    map[string]string{"key": "department"},
 			changes: []attributeChange{{"key", "team"}},
 		},
+		{
+			resourceType: "permitio_resource_action_group",
+			routes: []mockpermit.Routes{
+				mockpermit.Resources, mockpermit.ResourceActionGroups,
+			},
+			config: func(v map[string]string) string {
+				action := map[string]string{"document": "read", "folder": "list"}[v["resource"]]
+				return documentAndFolderConfig + fmt.Sprintf(`
+resource "permitio_resource_action_group" "this" {
+  resource = permitio_resource.%s.key
+  key      = %q
+  name     = "Editors"
+  actions  = [%q]
+}
+`, v["resource"], v["key"], action)
+			},
+			base: map[string]string{"key": "editors", "resource": "document"},
+			changes: []attributeChange{
+				{"key", "writers"}, {"resource", "folder"},
+			},
+		},
 	}
 }
 

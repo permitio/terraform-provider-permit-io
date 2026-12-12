@@ -22,21 +22,22 @@ import (
 // TestRouteSetsAreListed checks this list against the package source, so the
 // coverage tests below see every set.
 var routeSets = map[string]Routes{
-	"ConditionSetRules":  ConditionSetRules,
-	"ConditionSets":      ConditionSets,
-	"GroupRoles":         GroupRoles,
-	"ImplicitGrants":     ImplicitGrants,
-	"ProxyConfigs":       ProxyConfigs,
-	"ResourceAttributes": ResourceAttributes,
-	"ResourceInstances":  ResourceInstances,
-	"ResourceRelations":  ResourceRelations,
-	"ResourceRoles":      ResourceRoles,
-	"Resources":          Resources,
-	"RoleAssignments":    RoleAssignments,
-	"Roles":              Roles,
-	"TenantList":         TenantList,
-	"Tenants":            Tenants,
-	"Users":              Users,
+	"ConditionSetRules":    ConditionSetRules,
+	"ConditionSets":        ConditionSets,
+	"GroupRoles":           GroupRoles,
+	"ImplicitGrants":       ImplicitGrants,
+	"ProxyConfigs":         ProxyConfigs,
+	"ResourceActionGroups": ResourceActionGroups,
+	"ResourceAttributes":   ResourceAttributes,
+	"ResourceInstances":    ResourceInstances,
+	"ResourceRelations":    ResourceRelations,
+	"ResourceRoles":        ResourceRoles,
+	"Resources":            Resources,
+	"RoleAssignments":      RoleAssignments,
+	"Roles":                Roles,
+	"TenantList":           TenantList,
+	"Tenants":              Tenants,
+	"Users":                Users,
 }
 
 // providerDir is the provider's source, relative to this package.

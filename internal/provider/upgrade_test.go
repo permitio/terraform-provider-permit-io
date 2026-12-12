@@ -62,7 +62,8 @@ type upgradeExpectation struct {
 	// or the bug that excludes the object. It is empty for a no-op.
 	why string
 	// excluded marks an object left out of the configuration because v0.0.27
-	// cannot manage it against the mock; why names the bug.
+	// cannot manage it against the mock or does not have its resource type; why
+	// names the bug or the release that added the type.
 	excluded bool
 }
 
@@ -73,8 +74,9 @@ var noChange = upgradeExpectation{action: plancheck.ResourceActionNoop}
 // and at least one for every resource type of the provider. A change that makes an
 // upgrade from v0.0.27 plan something for an object replaces its noChange with the
 // action, the changed attributes and the upgrade guide entry that documents them.
-// An object v0.0.27 cannot manage against the mock is excluded with the bug in why,
-// never skipped.
+// An object v0.0.27 cannot manage against the mock, or of a resource type it does not
+// have, is excluded with the bug or the release that added the type in why, never
+// skipped.
 var upgradeExpectations = map[string]upgradeExpectation{
 	"permitio_condition_set_rule.reviewers_read_drafts":           noChange,
 	"permitio_group_resource_instance_role_assignment.developers": noChange,
@@ -88,20 +90,23 @@ var upgradeExpectations = map[string]upgradeExpectation{
 	"permitio_resource_instance.handbook":                         noChange,
 	"permitio_resource_instance.memo":                             noChange,
 	"permitio_resource_instance_role_assignment.bob":              noChange,
-	"permitio_resource_set.all_documents":                         noChange,
-	"permitio_resource_set.drafts":                                noChange,
-	"permitio_role.editor":                                        noChange,
-	"permitio_role.guest":                                         noChange,
-	"permitio_role.owner":                                         noChange,
-	"permitio_role.reader":                                        noChange,
-	"permitio_role.viewer":                                        noChange,
-	"permitio_role_assignment.alice":                              noChange,
-	"permitio_role_derivation.owner_edits_documents":              noChange,
-	"permitio_tenant.acme":                                        noChange,
-	"permitio_tenant.sandbox":                                     noChange,
-	"permitio_user_attribute.department":                          noChange,
-	"permitio_user_set.reviewers":                                 noChange,
-	"permitio_user_set.staff":                                     noChange,
+	"permitio_resource_action_group.editors": {
+		excluded: true, why: "added in 1.1.0: v0.0.27 has no permitio_resource_action_group",
+	},
+	"permitio_resource_set.all_documents":            noChange,
+	"permitio_resource_set.drafts":                   noChange,
+	"permitio_role.editor":                           noChange,
+	"permitio_role.guest":                            noChange,
+	"permitio_role.owner":                            noChange,
+	"permitio_role.reader":                           noChange,
+	"permitio_role.viewer":                           noChange,
+	"permitio_role_assignment.alice":                 noChange,
+	"permitio_role_derivation.owner_edits_documents": noChange,
+	"permitio_tenant.acme":                           noChange,
+	"permitio_tenant.sandbox":                        noChange,
+	"permitio_user_attribute.department":             noChange,
+	"permitio_user_set.reviewers":                    noChange,
+	"permitio_user_set.staff":                        noChange,
 }
 
 // TestUpgradeFromV0027 upgrades states that the published v0.0.27 wrote against the

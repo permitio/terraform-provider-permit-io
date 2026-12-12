@@ -558,6 +558,18 @@ resource "permitio_group_resource_instance_role_assignment" "readers" {
 			deletePath: mockSchemaPath + "/groups/readers/roles",
 			kept:       []string{"groups/readers"},
 		},
+		{
+			name: "resource action group",
+			routes: []mockpermit.Routes{
+				mockpermit.Resources, mockpermit.ResourceActionGroups,
+			},
+			setup:      noSetup,
+			config:     documentResourceConfig + editorsActionGroupConfig,
+			address:    "permitio_resource_action_group.editors",
+			readPath:   mockSchemaPath + "/resources/document/action_groups/editors",
+			stored:     "resource_action_groups/document:editors",
+			deletePath: mockSchemaPath + "/resources/document/action_groups/editors",
+		},
 	}
 }
 
@@ -631,6 +643,15 @@ resource "permitio_resource_instance" "handbook" {
   key      = "handbook"
   resource = permitio_resource.document.key
   tenant   = permitio_tenant.acme.key
+}
+`
+
+const editorsActionGroupConfig = `
+resource "permitio_resource_action_group" "editors" {
+  resource = permitio_resource.document.key
+  key      = "editors"
+  name     = "Editors"
+  actions  = ["read"]
 }
 `
 

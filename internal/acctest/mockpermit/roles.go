@@ -38,7 +38,7 @@ var Roles = Routes{
 // ResourceRoles serves the same operations as Roles for the roles of a resource,
 // which permitio_role manages when its resource is set. A resource role's
 // permissions name the resource's actions and action groups by key, and list the
-// groups after the actions; see AddActionGroup. The roles it extends are roles of
+// groups after the actions; see ResourceActionGroups. The roles it extends are roles of
 // the same resource. Its granted_to lists the derivations that grant it; see
 // ImplicitGrants.
 var ResourceRoles = Routes{
@@ -291,9 +291,8 @@ func (s *Server) permissionProblem(resource map[string]any, permission string) (
 		key = permission
 	}
 	actions, _ := resource["actions"].(blocks)
-	groups, _ := resource["action_groups"].(map[string]any)
 	_, isAction := actions[key]
-	_, isGroup := groups[key]
+	_, isGroup := s.actionGroupsOf(str(resource, "key"))[key]
 	if isAction || isGroup {
 		return "", false
 	}
@@ -403,7 +402,8 @@ func (s *Server) roleRead(resource, role map[string]any) map[string]any {
 		return role
 	}
 	read := maps.Clone(role)
-	read["permissions"] = actionsThenGroups(role["permissions"], resource["action_groups"])
+	read["permissions"] = actionsThenGroups(role["permissions"],
+		s.actionGroupsOf(str(resource, "key")))
 	read["granted_to"] = map[string]any{
 		"id":              role["id"],
 		"users_with_role": s.grantsTo(str(resource, "key"), str(role, "key")),
@@ -415,9 +415,8 @@ func (s *Server) roleRead(resource, role map[string]any) map[string]any {
 // actionsThenGroups returns a resource role's permissions in the order the API
 // lists them: the actions first, then the keys of the resource's action groups,
 // each part in the order the role was given them.
-func actionsThenGroups(permissions, actionGroups any) []any {
+func actionsThenGroups(permissions any, groups map[string]map[string]any) []any {
 	stored, _ := permissions.([]any)
-	groups, _ := actionGroups.(map[string]any)
 	ordered := []any{}
 	var granted []any
 	for _, permission := range stored {

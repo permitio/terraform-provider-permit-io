@@ -97,11 +97,11 @@ operations:
   delete_implicit_grant: {status: covered, surface: [permitio_role_derivation], calls: [ImplicitGrants.Delete]}
   update_implicit_grants_conditions: {status: excluded, reason: not-planned}
   # Resource Action Groups
-  list_resource_action_groups: {status: excluded, reason: not-planned}
-  create_resource_action_group: {status: excluded, reason: not-planned}
-  get_resource_action_group: {status: excluded, reason: not-planned}
-  delete_resource_action_group: {status: excluded, reason: not-planned}
-  update_resource_action_group: {status: excluded, reason: not-planned}
+  list_resource_action_groups: {status: equivalent, surface: [permitio_resource_action_group], reason: list-variant}
+  create_resource_action_group: {status: covered, surface: [permitio_resource_action_group], calls: ["resource_action_groups.create (HTTP)"]}
+  get_resource_action_group: {status: covered, surface: [permitio_resource_action_group], calls: ["resource_action_groups.read (HTTP)"]}
+  delete_resource_action_group: {status: covered, surface: [permitio_resource_action_group], calls: ["resource_action_groups.delete (HTTP)"]}
+  update_resource_action_group: {status: covered, surface: [permitio_resource_action_group], calls: ["resource_action_groups.update (HTTP)"]}
   # Resource Actions
   list_resource_actions: {status: inline, surface: [permitio_resource.actions]}
   create_resource_action: {status: inline, surface: [permitio_resource.actions]}

@@ -981,7 +981,7 @@ A role that sets `permissions` owns the full set: an apply removes every permiss
 
 **Who is affected.** Resource roles that set `permissions` while Permit holds an action group grant that the list doesn't have, and configurations that list an action group key.
 
-**What to do.** Add the key of every action group grant you want to keep to the role's `permissions`, or leave `permissions` out to keep what the role has in Permit ([KP1](#kp1-role-permissions-and-extends)). The provider doesn't manage action groups: create them in Permit before a role lists them.
+**What to do.** Add the key of every action group grant you want to keep to the role's `permissions`, or leave `permissions` out to keep what the role has in Permit ([KP1](#kp1-role-permissions-and-extends)). Version 1.0 doesn't manage action groups: create them in Permit before a role lists them. From 1.1.0, `permitio_resource_action_group` manages them.
 
 ```terraform
 resource "permitio_role" "reviewer" {

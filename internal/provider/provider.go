@@ -31,6 +31,7 @@ import (
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/providerdata"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/proxy_configs"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/relations"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/resource_action_groups"
 	resource_instance_role_assignments "github.com/permitio/terraform-provider-permit-io/internal/provider/resource_instance_role_assignments"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/resource_instances"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/resources"
@@ -489,6 +490,7 @@ func (p *PermitProvider) Resources(_ context.Context) []func() resource.Resource
 		resource_instances.NewResourceInstanceResource,
 		resource_instance_role_assignments.NewResourceInstanceRoleAssignmentResource,
 		group_resource_instance_role_assignments.NewGroupResourceInstanceRoleAssignmentResource,
+		resource_action_groups.NewActionGroupResource,
 	}
 }
 

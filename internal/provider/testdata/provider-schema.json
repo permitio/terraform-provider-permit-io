@@ -519,6 +519,96 @@
         }
       }
     },
+    "permitio_resource_action_group": {
+      "version": 0,
+      "description": "Manages an action group of a Permit.io resource: a named set of the resource's actions that a role grants as one permission. A role lists the group by its key in `permissions`, as it lists an action: `editors` on a role of the resource, `document:editors` on a top-level role. Permit does not delete a group that a role still grants, so set the role's permissions from the group's `key` attribute: Terraform then creates the group before the role and removes the grant before it deletes the group. See [the documentation](https://api.permit.io/v2/redoc#tag/Resource-Action-Groups) for more information.",
+      "import_state": true,
+      "attributes": {
+        "actions": {
+          "type": "set(string)",
+          "required": true,
+          "description": "The keys of the resource's actions that the group holds, such as `[\"read\", \"write\"]`. An apply replaces the group's actions in Permit with this set; `[]` leaves the group empty."
+        },
+        "attributes": {
+          "type": "string",
+          "custom_type": "jsontypes.NormalizedType",
+          "optional": true,
+          "description": "Arbitrary attributes of the group in JSON format. A JSON object, such as `jsonencode({ tier = \"gold\" })`. Differences in whitespace and key order from the object Permit returns do not show as changes. Removing it clears the attributes in Permit.",
+          "validators": [
+            "value must be a JSON object"
+          ]
+        },
+        "description": {
+          "type": "string",
+          "optional": true,
+          "description": "A description of the group. Removing it clears the description in Permit."
+        },
+        "environment_id": {
+          "type": "string",
+          "computed": true,
+          "description": "The ID of the environment the group is in.",
+          "plan_modifiers": [
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
+          ]
+        },
+        "id": {
+          "type": "string",
+          "computed": true,
+          "description": "The ID Permit assigns to the action group.",
+          "plan_modifiers": [
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
+          ]
+        },
+        "key": {
+          "type": "string",
+          "required": true,
+          "description": "The key that identifies the group in its resource, and that roles list in their permissions. It holds letters, digits, `-` and `_`, and cannot be the key of an action of the resource. Changing it replaces the group; when a role grants the group, set `create_before_destroy` in the group's `lifecycle` block, so that Terraform moves the grant to the new group before it deletes the old one.",
+          "plan_modifiers": [
+            "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
+          ]
+        },
+        "name": {
+          "type": "string",
+          "required": true,
+          "description": "The name of the group."
+        },
+        "organization_id": {
+          "type": "string",
+          "computed": true,
+          "description": "The ID of the organization the group is in.",
+          "plan_modifiers": [
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
+          ]
+        },
+        "project_id": {
+          "type": "string",
+          "computed": true,
+          "description": "The ID of the project the group is in.",
+          "plan_modifiers": [
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
+          ]
+        },
+        "resource": {
+          "type": "string",
+          "required": true,
+          "description": "The key of the resource the group belongs to, such as `document`. A value that has the form of an ID, a UUID with or without its dashes, fails validation. Changing it replaces the group.",
+          "plan_modifiers": [
+            "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
+          ],
+          "validators": [
+            "value must be the key of a permitio_resource, not its ID"
+          ]
+        },
+        "resource_id": {
+          "type": "string",
+          "computed": true,
+          "description": "The ID of the resource the group belongs to.",
+          "plan_modifiers": [
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
+          ]
+        }
+      }
+    },
     "permitio_resource_instance": {
       "version": 0,
       "description": "Manages a Permit.io resource instance. Resource instances represent specific objects of a resource type (e.g., a specific document, project, or folder). See [the documentation](https://api.permit.io/v2/redoc#tag/Resource-Instances) for more information.",
@@ -854,7 +944,7 @@
           "type": "set(string)",
           "optional": true,
           "computed": true,
-          "description": "The permissions the role grants: `resource_key:action_key` pairs for a top-level role, such as `document:read`, and action keys of `resource` for a resource role, such as `read`. An action group, which the provider doesn't manage, is listed by its key the same way: `document:editors` on a top-level role, `editors` on a resource role. When set, it is the role's full set of permissions: the apply removes any permission or action group the role has in Permit that it doesn't list, including one granted outside Terraform. Leaving it out keeps the permissions the role has; set it to `[]` to remove them all.",
+          "description": "The permissions the role grants: `resource_key:action_key` pairs for a top-level role, such as `document:read`, and action keys of `resource` for a resource role, such as `read`. An action group, such as a `permitio_resource_action_group`, is listed by its key the same way: `document:editors` on a top-level role, `editors` on a resource role. When set, it is the role's full set of permissions: the apply removes any permission or action group the role has in Permit that it doesn't list, including one granted outside Terraform. Leaving it out keeps the permissions the role has; set it to `[]` to remove them all.",
           "plan_modifiers": [
             "setplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
           ]

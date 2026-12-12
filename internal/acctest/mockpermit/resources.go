@@ -50,13 +50,13 @@ var attributeTypes = []string{
 }
 
 // Resources serves the resource operations permitio_resource calls: create, and
-// get, update and delete by key or ID. The fake keeps a resource's actions and
-// action groups in the resource and its attributes as resource attributes, and
-// returns them all in the resource the way the API does. The provider manages no
-// action groups, so a test adds them with AddActionGroup. A delete takes with it
-// the resource's attributes and roles, the relations and derivations that name it,
-// and the permissions of top-level roles on it, as the API does, so a resource
-// created again with the same key starts without them.
+// get, update and delete by key or ID. The fake keeps a resource's actions in the
+// resource, its attributes as resource attributes and its action groups as
+// ResourceActionGroups stores them, and returns them all in the resource the way
+// the API does. A delete takes with it the resource's attributes, action groups and
+// roles, the relations and derivations that name it, and the permissions of
+// top-level roles on it, as the API does, so a resource created again with the same
+// key starts without them.
 var Resources = Routes{
 	{"POST " + resourcesPattern, "Resources.Create", (*Server).createResource},
 	{"GET " + resourcePattern, "Resources.Get", (*Server).getResource},
@@ -198,12 +198,14 @@ func (s *Server) deleteResource(w http.ResponseWriter, r *http.Request) {
 }
 
 // deleteResourceData deletes a resource with what the API deletes with it: its
-// actions, attributes and roles, the relations and derivations that name it, and
+// actions, attributes, action groups and roles, the relations and derivations that
+// name it, and
 // the permissions of top-level roles on its actions and action groups. A resource
 // created again with the same key has none of them. The caller holds s.mu.
 func (s *Server) deleteResourceData(resource map[string]any) {
 	key := str(resource, "key")
 	s.deleteAttributes(resource)
+	s.deleteActionGroups(key)
 	maps.DeleteFunc(s.collection(resourceRoleCollection),
 		func(_ string, role map[string]any) bool { return role["resource"] == key })
 	maps.DeleteFunc(s.collection(relationCollection),
@@ -329,13 +331,13 @@ func (s *Server) parentResource(w http.ResponseWriter, keyOrID string) (map[stri
 }
 
 // AddActionGroup stores an action group of the resource with key resourceKey, made
-// of the resource's actions in actions, the way the API creates one. The provider
-// manages no action groups, so a test of a role that grants one adds it this way,
-// as a change made outside Terraform. The resource then lists the group in its
-// action_groups, and a resource role that grants it lists it after its actions, as
-// the API does. AddActionGroup fails the test when the resource does not exist,
-// when an action or another group of the resource has the key, or when actions
-// names an action the resource does not have.
+// of the resource's actions in actions, the way the API creates one, with its key
+// as its name. A test of a role that grants a group made outside Terraform adds it
+// this way. The resource then lists the group in its action_groups, a resource role
+// that grants it lists it after its actions, as the API does, and
+// ResourceActionGroups serves it. AddActionGroup fails the test when the resource
+// does not exist, when an action or another group of the resource has the key, or
+// when actions names an action the resource does not have.
 func (s *Server) AddActionGroup(resourceKey, key string, actions ...string) {
 	s.t.Helper()
 	s.mu.Lock()
@@ -346,38 +348,39 @@ func (s *Server) AddActionGroup(resourceKey, key string, actions ...string) {
 		return
 	}
 	resourceActions, _ := resource["actions"].(blocks)
-	groups, _ := resource["action_groups"].(map[string]any)
 	_, isAction := resourceActions[key]
-	_, isGroup := groups[key]
+	_, isGroup := s.actionGroupsOf(resourceKey)[key]
 	if key == "" || isAction || isGroup {
 		s.t.Errorf("mockpermit: AddActionGroup: %q is empty, or an action or group of %s "+
 			"already has it as its key", key, resourceKey)
 		return
 	}
-	members := []any{}
 	for _, action := range actions {
 		if _, ok := resourceActions[action]; !ok {
 			s.t.Errorf("mockpermit: AddActionGroup: %s has no action %s", resourceKey, action)
 			return
 		}
+	}
+	members := []any{}
+	for _, action := range slices.Sorted(slices.Values(actions)) {
 		members = append(members, action)
 	}
-	if groups == nil {
-		groups = map[string]any{}
-		resource["action_groups"] = groups
-	}
-	groups[key] = members
+	group := s.newObject()
+	group["resource_id"] = resource["id"]
+	group["key"] = key
+	group["name"] = key
+	group["description"] = nil
+	group["attributes"] = nil
+	group["actions"] = members
+	s.collection(actionGroupCollection)[childKey(resourceKey, key)] = group
 }
 
 // resourceRead returns a resource as the API returns it, with its attributes and
-// its action groups, which are none unless a test added some with AddActionGroup.
-// The caller holds s.mu.
+// its action groups. The caller holds s.mu.
 func (s *Server) resourceRead(resource map[string]any) map[string]any {
 	read := maps.Clone(resource)
 	read["attributes"] = s.attributeBlocks(resource)
-	if _, ok := read["action_groups"]; !ok {
-		read["action_groups"] = map[string]any{}
-	}
+	read["action_groups"] = s.actionGroupBlocks(str(resource, "key"))
 	return read
 }
 

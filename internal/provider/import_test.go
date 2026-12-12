@@ -49,6 +49,7 @@ func importCases() map[string]importCase {
 		"resource instance":                       {id: "document:handbook"},
 		"resource instance role assignment":       {id: "alice:reader:document:handbook:acme"},
 		"group resource instance role assignment": {id: "readers:reader:document:handbook:acme"},
+		"resource action group":                   {id: "document:editors"},
 	}
 }
 
@@ -136,6 +137,10 @@ func TestImportRejectsMalformedIDs(t *testing.T) {
 				"readers:reader::handbook:acme",
 			},
 			format: `"group:role:resource:resource_instance:tenant"`,
+		},
+		"permitio_resource_action_group": {
+			ids:    []string{"", "document", "document:editors:x", ":editors", "document:"},
+			format: `"resource:key"`,
 		},
 		// The IDs below are checked against the example of the format that the
 		// errors of these resource types give.

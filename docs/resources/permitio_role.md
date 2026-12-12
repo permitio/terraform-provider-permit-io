@@ -54,9 +54,9 @@ resource "permitio_role" "admin" {
 }
 
 # A resource role belongs to one resource and grants its action keys. It can also
-# grant an action group of the resource, made in Permit, by the group's key. The
-# list is the role's full set: an apply removes any permission or action group
-# granted outside Terraform that the list leaves out.
+# grant an action group of the resource, such as a permitio_resource_action_group,
+# by the group's key. The list is the role's full set: an apply removes any
+# permission or action group granted outside Terraform that the list leaves out.
 resource "permitio_role" "document_owner" {
   key         = "owner"
   name        = "Owner"
@@ -77,7 +77,7 @@ resource "permitio_role" "document_owner" {
 
 - `description` (String) A description of the object; leaving it out keeps the one in Permit.
 - `extends` (Set of String) list of role keys that define what roles this role extends. In other words: this role will automatically inherit all the permissions of the given roles in this list. Leaving it out keeps the roles it extends.
-- `permissions` (Set of String) The permissions the role grants: `resource_key:action_key` pairs for a top-level role, such as `document:read`, and action keys of `resource` for a resource role, such as `read`. An action group, which the provider doesn't manage, is listed by its key the same way: `document:editors` on a top-level role, `editors` on a resource role. When set, it is the role's full set of permissions: the apply removes any permission or action group the role has in Permit that it doesn't list, including one granted outside Terraform. Leaving it out keeps the permissions the role has; set it to `[]` to remove them all.
+- `permissions` (Set of String) The permissions the role grants: `resource_key:action_key` pairs for a top-level role, such as `document:read`, and action keys of `resource` for a resource role, such as `read`. An action group, such as a `permitio_resource_action_group`, is listed by its key the same way: `document:editors` on a top-level role, `editors` on a resource role. When set, it is the role's full set of permissions: the apply removes any permission or action group the role has in Permit that it doesn't list, including one granted outside Terraform. Leaving it out keeps the permissions the role has; set it to `[]` to remove them all.
 - `resource` (String) The key of the resource the role belongs to, for a resource role. Leave it out for a top-level role. Changing it replaces the role.
 
 ### Read-Only

@@ -320,8 +320,8 @@ func TestRoleReferenceErrors(t *testing.T) {
 		},
 		{
 			name: "extends naming the role by ID", method: http.MethodPost, path: rolesPath,
-			wantUnconfirmed: ObjectID(6),
-			body:            `{"key": "e", "name": "E", "extends": ["` + ObjectID(6) + `"]}`,
+			wantUnconfirmed: ObjectID(7),
+			body:            `{"key": "e", "name": "E", "extends": ["` + ObjectID(7) + `"]}`,
 		},
 		{
 			name: "role extending itself", method: http.MethodPatch, path: rolesPath + "/viewer",
@@ -373,7 +373,8 @@ func TestRoleReferenceErrors(t *testing.T) {
 			} else if got := rec.take(); len(got) != 0 {
 				t.Errorf("test errors = %q, want none for a request the API rejects", got)
 			}
-			wantStoredKeys(t, m, "resource_roles/document:reader", "resource_roles/folder:lister",
+			wantStoredKeys(t, m, "resource_action_groups/document:editors",
+				"resource_roles/document:reader", "resource_roles/folder:lister",
 				"resources/document", "resources/folder", "roles/editor", "roles/viewer")
 			for path, role := range before {
 				if after := send(t, m, http.MethodGet, path, "", http.StatusOK); !reflect.DeepEqual(

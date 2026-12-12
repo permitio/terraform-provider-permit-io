@@ -61,6 +61,17 @@ func OptionalJSONObjectValue(object map[string]any, prior jsontypes.Normalized) 
 	return JSONObjectValue(object, prior)
 }
 
+// OptionalJSONObject returns the object an optional JSON object attribute holds,
+// for a request that creates an object, with its numbers as written. It is nil
+// when value is null or unknown, so that a field with omitempty is left out. It
+// fails when value is not a JSON object.
+func OptionalJSONObject(value jsontypes.Normalized) (map[string]any, error) {
+	if value.IsNull() || value.IsUnknown() {
+		return nil, nil
+	}
+	return DecodeJSONObject(value.ValueString())
+}
+
 // holdsObject reports whether prior is a JSON object that decodes to object the way
 // the SDK decodes an API answer, with numbers as float64. An API answer without
 // the object and one with an empty object are the same.

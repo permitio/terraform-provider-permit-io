@@ -43,12 +43,24 @@ resource "permitio_role" "writer" {
   depends_on  = [permitio_resource.document]
 }
 
+# A group of the document's actions, which roles grant by its key.
+resource "permitio_resource_action_group" "reviewers" {
+  resource    = permitio_resource.document.key
+  key         = "reviewers"
+  name        = "Reviewers"
+  description = "Read and comment on documents"
+  actions     = ["read"]
+  attributes  = jsonencode({ team = "review" })
+}
+
 # A top-level role grants an action group as resource_key:group_key.
 resource "permitio_role" "auditor" {
-  key         = "auditor"
-  name        = "Auditor"
-  permissions = ["document:read", "document:reviewers"]
-  depends_on  = [permitio_resource.document]
+  key  = "auditor"
+  name = "Auditor"
+  permissions = [
+    "document:read",
+    "${permitio_resource.document.key}:${permitio_resource_action_group.reviewers.key}",
+  ]
 }
 
 resource "permitio_user_attribute" "department" {

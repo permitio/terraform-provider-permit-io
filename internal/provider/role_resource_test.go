@@ -538,9 +538,10 @@ func testAccCheckRoleGrantedTo(
 // TestAccRoleActionGroupPermissions checks against the Permit API that roles whose
 // permissions grant an action group apply and then plan no changes: a resource role
 // lists the group by its key, and a top-level role as resource_key:group_key. The
-// groups are made through the API, since the provider has no action group resource.
-// When Permit holds another group grant on the resource role, made outside
-// Terraform, the plan updates the role and the apply removes that grant.
+// roles refer to the key of a permitio_resource_action_group, so Terraform creates
+// the group before them and deletes it after them. When Permit holds another group
+// grant on the resource role, made outside Terraform, the plan updates the role and
+// the apply removes that grant.
 func TestAccRoleActionGroupPermissions(t *testing.T) {
 	testID := acctest.RandomWithPrefix(testAccKeyPrefix)
 	documentKey := testID + "-doc"
@@ -562,18 +563,24 @@ func TestAccRoleActionGroupPermissions(t *testing.T) {
 			}
 		}`, documentKey)
 	rolesConfig := documentConfig + fmt.Sprintf(`
+		resource "permitio_resource_action_group" "editors" {
+			resource = permitio_resource.doc.key
+			key      = %[3]q
+			name     = "Editors"
+			actions  = ["read", "write"]
+		}
 		resource "permitio_role" "editor" {
 			key         = %[1]q
 			name        = "Editor"
 			resource    = permitio_resource.doc.key
-			permissions = ["read", %[3]q]
+			permissions = ["read", permitio_resource_action_group.editors.key]
 		}
 		resource "permitio_role" "manager" {
 			key  = %[2]q
 			name = "Manager"
 			permissions = [
 				"${permitio_resource.doc.key}:read",
-				"${permitio_resource.doc.key}:%[3]s",
+				"${permitio_resource.doc.key}:${permitio_resource_action_group.editors.key}",
 			]
 		}`, editorKey, managerKey, editorsKey)
 	grantReadAndEditors := resource.ComposeAggregateTestCheckFunc(
@@ -599,9 +606,6 @@ func TestAccRoleActionGroupPermissions(t *testing.T) {
 				Config: documentConfig,
 			},
 			{
-				PreConfig: func() {
-					testAccCreateActionGroup(t, documentKey, editorsKey, "read", "write")
-				},
 				Config: rolesConfig,
 				Check:  grantReadAndEditors,
 			},
@@ -634,9 +638,8 @@ func TestAccRoleActionGroupPermissions(t *testing.T) {
 }
 
 // testAccCreateActionGroup creates an action group of a resource through the API,
-// since the provider has no action group resource. The group is deleted when the
-// test ends, even when it fails; one already deleted with its resource is not an
-// error.
+// as a change made outside Terraform. The group is deleted when the test ends, even
+// when it fails; one already deleted with its resource is not an error.
 func testAccCreateActionGroup(t *testing.T, resourceKey, key string, actions ...string) {
 	t.Helper()
 	client := testAccClient(t)

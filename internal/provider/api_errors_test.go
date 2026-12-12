@@ -307,5 +307,13 @@ func apiErrorCases() map[string]apiErrorCase {
 				`"readers:reader:document:handbook:acme"`,
 			createPath: mockSchemaPath + "/groups/readers/roles",
 		},
+		"resource action group": {
+			object:     `resource action group "document:editors"`,
+			createPath: mockSchemaPath + "/resources/document/action_groups",
+			update: &configUpdate{
+				path: mockSchemaPath + "/resources/document/action_groups/editors",
+				from: `name     = "Editors"`, to: `name     = "Document editors"`,
+			},
+		},
 	}
 }
