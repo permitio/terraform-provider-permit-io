@@ -148,13 +148,14 @@ func (model *proxyConfigModel) secret() any {
 	return nil
 }
 
-// proxyConfigPatch is the body of a proxy config update. The API rejects an update
-// without the secret, and takes a missing auth_mechanism as Bearer, so the body
-// always has both. The API merges the mapping rules of an update into the stored
-// ones by url and http_method, in the order sent: it removes the stored rule with
-// the pair of a removedMappingRule, replaces the stored rule with the pair of any
-// other rule in its place or adds that rule at the end, and keeps every stored
-// rule the update does not name.
+// proxyConfigPatch is the body of a proxy config update. It always has the secret
+// and the auth_mechanism: the API takes a missing auth_mechanism as Bearer, the
+// spec's default, and whether it accepts an update without the secret, which the
+// spec marks optional, is unconfirmed. The API merges the mapping rules of an
+// update into the stored ones by url and http_method, in the order sent: it
+// removes the stored rule with the pair of a removedMappingRule, replaces the
+// stored rule with the pair of any other rule in its place or adds that rule at
+// the end, and keeps every stored rule the update does not name.
 type proxyConfigPatch struct {
 	Name          string `json:"name"`
 	AuthMechanism string `json:"auth_mechanism"`

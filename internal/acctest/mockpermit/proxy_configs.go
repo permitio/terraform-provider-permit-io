@@ -31,9 +31,10 @@ const (
 // to any other key. A create stores the mapping rules
 // in the order sent, two with the same url and http_method included. An update
 // merges the rules it sends into the stored ones as the API does; see
-// mergeMappingRules. The API rejects an update without a secret, since it takes a
-// missing auth_mechanism as Bearer and requires a secret with it, and one whose
-// mapping_rules is null.
+// mergeMappingRules. It refuses an update whose mapping_rules is null, which the
+// spec does not allow, and one without a secret, which the provider never sends:
+// the spec marks the secret optional, and whether the API accepts an update
+// without it is unconfirmed.
 var ProxyConfigs = Routes{
 	{
 		"POST /v2/facts/{proj_id}/{env_id}/proxy_configs", "proxy_configs.create (HTTP)",
@@ -165,9 +166,9 @@ func (s *Server) writeProxyConfig(w http.ResponseWriter, config map[string]any) 
 	s.writeJSON(w, http.StatusOK, config)
 }
 
-// checkUpdate returns an error for a PATCH body the API rejects whatever config it
-// names: an empty name, no secret or one that does not fit the auth mechanism, which
-// is Bearer when the body has none, or null mapping rules.
+// checkUpdate returns an error for a PATCH body the fake refuses whatever config it
+// names: an empty name, no secret (see ProxyConfigs) or one that does not fit the
+// auth mechanism, which is Bearer when the body has none, or null mapping rules.
 func checkUpdate(body map[string]any) error {
 	if _, given := body["name"]; given && str(body, "name") == "" {
 		return errors.New("name must be a non-empty string")
