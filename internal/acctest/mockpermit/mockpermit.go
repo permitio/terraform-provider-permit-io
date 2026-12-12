@@ -26,12 +26,30 @@ import (
 
 // The API key the provider sends and the scope the fake reports for it, with IDs
 // in the API's form (see ObjectID). The SDK asks for the scope before its first
-// call and puts the project and environment IDs into every later path.
+// call and puts the project and environment IDs into every later path. The fake
+// keeps every object in this project and environment, whatever the key's level
+// (see SetKeyLevel), and takes them in a path by key or ID, as the API does.
 const (
 	APIKey         = "mockpermit-test-key"
 	OrganizationID = "0000000000004000a000000000000001"
 	ProjectID      = "0000000000004000a000000000000002"
 	EnvironmentID  = "0000000000004000a000000000000003"
+	ProjectKey     = "mockpermit-project"
+	EnvironmentKey = "mockpermit-environment"
+)
+
+// KeyLevel is the level of the API key whose scope the fake reports: the
+// environment, the project or the organization it belongs to.
+type KeyLevel int
+
+const (
+	// EnvironmentLevel is the level of a key of the environment EnvironmentID, the
+	// level of the fake's key unless SetKeyLevel changes it.
+	EnvironmentLevel KeyLevel = iota
+	// ProjectLevel is the level of a key of the project ProjectID.
+	ProjectLevel
+	// OrganizationLevel is the level of a key of the organization OrganizationID.
+	OrganizationLevel
 )
 
 // timestamp is the creation, update and last-action time of every object, so
@@ -132,13 +150,17 @@ type Server struct {
 	maskProxySecrets bool
 	// muxes route the requests to the routes the fake serves, which handle adds.
 	muxes []*http.ServeMux
+	// keyLevel is the level of the API key whose scope the fake reports.
+	keyLevel KeyLevel
 }
 
 // New starts a fake Permit API that serves the API key scope and the given route
 // sets, and points the provider at it by setting PERMITIO_API_URL and
-// PERMITIO_API_KEY for the rest of the test. Because it sets environment
-// variables, a test that calls New cannot run in parallel. The server stops when
-// the test ends.
+// PERMITIO_API_KEY for the rest of the test. It sets PERMITIO_PROJECT and
+// PERMITIO_ENVIRONMENT to "", which the provider takes as unset, so that the
+// shell's values do not reach the provider. Because it sets environment variables,
+// a test that calls New cannot run in parallel. The server stops when the test
+// ends.
 func New(t testing.TB, sets ...Routes) *Server {
 	t.Helper()
 	s := &Server{
@@ -158,6 +180,8 @@ func New(t testing.TB, sets ...Routes) *Server {
 	s.URL = srv.URL
 	t.Setenv("PERMITIO_API_URL", srv.URL)
 	t.Setenv("PERMITIO_API_KEY", APIKey)
+	t.Setenv("PERMITIO_PROJECT", "")
+	t.Setenv("PERMITIO_ENVIRONMENT", "")
 	return s
 }
 
@@ -169,6 +193,20 @@ func (s *Server) Requests(method, urlPath string) []Request {
 	var matching []Request
 	for _, r := range s.requests {
 		if r.Method == method && r.Path == urlPath {
+			matching = append(matching, r)
+		}
+	}
+	return matching
+}
+
+// RequestsUnder returns the requests received so far with this method and a path
+// that starts with prefix, oldest first.
+func (s *Server) RequestsUnder(method, prefix string) []Request {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var matching []Request
+	for _, r := range s.requests {
+		if r.Method == method && strings.HasPrefix(r.Path, prefix) {
 			matching = append(matching, r)
 		}
 	}
@@ -403,12 +441,14 @@ func (s *Server) unknownRoute(w http.ResponseWriter, r *http.Request) {
 }
 
 // inScope fails the test when a path names a project or environment other than the
-// one the API key scope reported.
+// one the fake keeps its objects in, by its ID or key.
 func (s *Server) inScope(w http.ResponseWriter, r *http.Request) bool {
-	for name, want := range map[string]string{"proj_id": ProjectID, "env_id": EnvironmentID} {
-		if got := r.PathValue(name); got != "" && got != want {
-			s.t.Errorf("mockpermit: %s %s: %s = %q, want %q from the API key scope",
-				r.Method, r.URL.Path, name, got, want)
+	for name, want := range map[string][2]string{
+		"proj_id": {ProjectID, ProjectKey}, "env_id": {EnvironmentID, EnvironmentKey},
+	} {
+		if got := r.PathValue(name); got != "" && got != want[0] && got != want[1] {
+			s.t.Errorf("mockpermit: %s %s: %s = %q, want %q or %q",
+				r.Method, r.URL.Path, name, got, want[0], want[1])
 			s.writeError(w, http.StatusNotFound, "NOT_FOUND", name+" not found")
 			return false
 		}
@@ -416,12 +456,34 @@ func (s *Server) inScope(w http.ResponseWriter, r *http.Request) bool {
 	return true
 }
 
+// SetKeyLevel makes the fake report the scope of an API key of level from now on.
+// The scope of a project-level key has no environment, and that of an
+// organization-level key neither a project nor an environment, as the API sends
+// them: null. The objects stay in ProjectID and EnvironmentID, so a provider with
+// such a key must name them in its project and environment arguments, and the test
+// must serve ScopeLookups.
+func (s *Server) SetKeyLevel(level KeyLevel) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.keyLevel = level
+}
+
 func (s *Server) getAPIKeyScope(w http.ResponseWriter, _ *http.Request) {
-	s.writeJSON(w, http.StatusOK, map[string]string{
+	s.mu.Lock()
+	level := s.keyLevel
+	s.mu.Unlock()
+	scope := map[string]any{
 		"organization_id": OrganizationID,
 		"project_id":      ProjectID,
 		"environment_id":  EnvironmentID,
-	})
+	}
+	if level != EnvironmentLevel {
+		scope["environment_id"] = nil
+	}
+	if level == OrganizationLevel {
+		scope["project_id"] = nil
+	}
+	s.writeJSON(w, http.StatusOK, scope)
 }
 
 // decodeObject reads the request body as a JSON object. It keeps each number as

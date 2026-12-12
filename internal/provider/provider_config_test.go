@@ -23,7 +23,8 @@ import (
 // the test, and unsets the ones env leaves out. An empty value in env stays set.
 func setProviderEnv(t *testing.T, env map[string]string) {
 	t.Helper()
-	for _, name := range []string{"PERMITIO_API_KEY", "PERMITIO_API_URL", "PERMITIO_TIMEOUT"} {
+	for _, name := range []string{"PERMITIO_API_KEY", "PERMITIO_API_URL", "PERMITIO_TIMEOUT",
+		"PERMITIO_PROJECT", "PERMITIO_ENVIRONMENT"} {
 		value, ok := env[name]
 		if !ok {
 			setOrUnsetEnv(t, name, "")
@@ -45,9 +46,11 @@ func TestProviderSettingsPrecedence(t *testing.T) {
 		envURL   = "http://env.example.com:8080"
 	)
 	block := PermitProviderModel{
-		ApiKey:  types.StringValue(blockKey),
-		ApiUrl:  types.StringValue(blockURL),
-		Timeout: types.Int64Value(30),
+		ApiKey:      types.StringValue(blockKey),
+		ApiUrl:      types.StringValue(blockURL),
+		Timeout:     types.Int64Value(30),
+		Project:     types.StringValue("block-project"),
+		Environment: types.StringValue("block-environment"),
 	}
 	keyOnly := PermitProviderModel{
 		ApiKey:  types.StringValue(blockKey),
@@ -60,12 +63,18 @@ func TestProviderSettingsPrecedence(t *testing.T) {
 		Timeout: types.Int64Null(),
 	}
 	fromEnv := map[string]string{
-		"PERMITIO_API_KEY": envKey,
-		"PERMITIO_API_URL": envURL,
-		"PERMITIO_TIMEOUT": "45",
+		"PERMITIO_API_KEY":     envKey,
+		"PERMITIO_API_URL":     envURL,
+		"PERMITIO_TIMEOUT":     "45",
+		"PERMITIO_PROJECT":     "env-project",
+		"PERMITIO_ENVIRONMENT": "env-environment",
 	}
+	emptyEnv := map[string]string{"PERMITIO_API_KEY": "", "PERMITIO_API_URL": "",
+		"PERMITIO_TIMEOUT": "", "PERMITIO_PROJECT": "", "PERMITIO_ENVIRONMENT": ""}
 	blockSettings := providerSettings{apiKey: blockKey, apiURL: blockURL,
-		timeout: 30 * time.Second}
+		timeout:     30 * time.Second,
+		project:     setting{value: "block-project", source: "project"},
+		environment: setting{value: "block-environment", source: "environment"}}
 	tests := []struct {
 		name  string
 		block PermitProviderModel
@@ -78,8 +87,10 @@ func TestProviderSettingsPrecedence(t *testing.T) {
 		},
 		{
 			name: "environment when the block leaves the settings out", block: empty,
-			env:  fromEnv,
-			want: providerSettings{apiKey: envKey, apiURL: envURL, timeout: 45 * time.Second},
+			env: fromEnv,
+			want: providerSettings{apiKey: envKey, apiURL: envURL, timeout: 45 * time.Second,
+				project:     setting{value: "env-project", source: "PERMITIO_PROJECT"},
+				environment: setting{value: "env-environment", source: "PERMITIO_ENVIRONMENT"}},
 		},
 		{
 			name: "defaults when neither sets them", block: keyOnly,
@@ -87,16 +98,12 @@ func TestProviderSettingsPrecedence(t *testing.T) {
 				timeout: DefaultTimeout},
 		},
 		{
-			name: "empty environment variables count as unset", block: keyOnly,
-			env: map[string]string{"PERMITIO_API_KEY": "", "PERMITIO_API_URL": "",
-				"PERMITIO_TIMEOUT": ""},
+			name: "empty environment variables count as unset", block: keyOnly, env: emptyEnv,
 			want: providerSettings{apiKey: blockKey, apiURL: DefaultApiUrl,
 				timeout: DefaultTimeout},
 		},
 		{
-			name: "block wins over empty environment variables", block: block,
-			env: map[string]string{"PERMITIO_API_KEY": "", "PERMITIO_API_URL": "",
-				"PERMITIO_TIMEOUT": ""},
+			name: "block wins over empty environment variables", block: block, env: emptyEnv,
 			want: blockSettings,
 		},
 		{
@@ -487,13 +494,17 @@ func TestConfigureRejectsUnknownSettings(t *testing.T) {
 		{"api_url", "PERMITIO_API_URL", tftypes.String},
 		{"api_key", "PERMITIO_API_KEY", tftypes.String},
 		{"timeout", "PERMITIO_TIMEOUT", tftypes.Number},
+		{"project", "PERMITIO_PROJECT", tftypes.String},
+		{"environment", "PERMITIO_ENVIRONMENT", tftypes.String},
 	}
 	for _, tt := range tests {
 		t.Run(tt.attribute, func(t *testing.T) {
 			setProviderEnv(t, map[string]string{
-				"PERMITIO_API_KEY": "env-key",
-				"PERMITIO_API_URL": unusedAPI(t),
-				"PERMITIO_TIMEOUT": "5",
+				"PERMITIO_API_KEY":     "env-key",
+				"PERMITIO_API_URL":     unusedAPI(t),
+				"PERMITIO_TIMEOUT":     "5",
+				"PERMITIO_PROJECT":     "proj",
+				"PERMITIO_ENVIRONMENT": "env",
 			})
 
 			resp := configureBlock(t, map[string]tftypes.Value{
@@ -599,6 +610,15 @@ resource "permitio_tenant" "test" {
 			want: regexp.MustCompile(`(?s)Invalid Permit\.io API URL.*has\s+a\s+fragment`),
 		},
 		{name: "timeout of 0", argument: `timeout = 0`, want: badTimeout},
+		{
+			name: "empty project", argument: `project = ""`,
+			want: regexp.MustCompile(`project\s+string\s+length\s+must\s+be\s+at\s+least\s+1`),
+		},
+		{
+			name: "empty environment", argument: `environment = ""`,
+			want: regexp.MustCompile(
+				`environment\s+string\s+length\s+must\s+be\s+at\s+least\s+1`),
+		},
 		{
 			name: "timeout too large for a time.Duration", argument: `timeout = 9223372037`,
 			want: badTimeout,

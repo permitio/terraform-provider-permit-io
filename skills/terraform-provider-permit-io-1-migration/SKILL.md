@@ -205,7 +205,8 @@ terraform plan -input=false -no-color -detailed-exitcode -out=<scratch dir>/perm
    (S10), `Condition set of another type` (ST4),
    `Invalid PERMITIO_TIMEOUT environment variable` or
    `Invalid PERMITIO_API_URL environment variable` (S11), an API key the API rejects, and
-   `Permit.io API key is not environment-level` (B3).
+   `Permit.io API key is not environment-level` (B3), which 1.1.0 and later report
+   instead as a wrong or missing `project` or `environment`.
 3. `plan` exits 0 when nothing changes, 2 when there are changes, and 1 on an error.
 4. With exit status 2, account for every change in the plan text:
 

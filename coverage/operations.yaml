@@ -68,14 +68,14 @@ operations:
   # Projects
   list_projects: {status: excluded, reason: not-planned}
   create_project: {status: excluded, reason: not-planned}
-  get_project: {status: excluded, reason: not-planned}
+  get_project: {status: covered, surface: [provider], calls: ["provider.readProject (HTTP)"]}
   delete_project: {status: excluded, reason: not-planned}
   update_project: {status: excluded, reason: not-planned}
   # Environments
   stats_environments: {status: excluded, reason: read-only}
   list_environments: {status: excluded, reason: not-planned}
   create_environment: {status: excluded, reason: not-planned}
-  get_environment: {status: excluded, reason: not-planned}
+  get_environment: {status: covered, surface: [provider], calls: ["provider.readEnvironment (HTTP)"]}
   delete_environment: {status: excluded, reason: not-planned}
   update_environment: {status: excluded, reason: not-planned}
   copy_environment: {status: excluded, reason: imperative}

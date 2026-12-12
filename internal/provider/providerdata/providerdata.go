@@ -5,6 +5,7 @@ package providerdata
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
@@ -22,25 +23,33 @@ type Data struct {
 	API    *apiclient.Client
 }
 
-// Configure returns the provider data of a resource's Configure, or nil before the
-// provider is configured, when Terraform validates a configuration.
+// Configure returns the provider data of a resource that manages objects of an
+// environment, or nil before the provider is configured, when Terraform validates a
+// configuration. It adds an error and returns nil when the provider has no
+// environment.
 func Configure(
 	_ context.Context, request resource.ConfigureRequest, response *resource.ConfigureResponse,
 ) *Data {
-	return providerData(request.ProviderData, "Resource", &response.Diagnostics)
+	return environmentData(request.ProviderData, "Resource", &response.Diagnostics)
 }
 
-// ConfigureDataSource returns the provider data of a data source's Configure, or nil
-// before the provider is configured, when Terraform validates a configuration.
+// ConfigureDataSource returns the provider data of a data source that reads objects
+// of an environment, or nil before the provider is configured, when Terraform
+// validates a configuration. It adds an error and returns nil when the provider has
+// no environment.
 func ConfigureDataSource(
 	_ context.Context, request datasource.ConfigureRequest, response *datasource.ConfigureResponse,
 ) *Data {
-	return providerData(request.ProviderData, "Data Source", &response.Diagnostics)
+	return environmentData(request.ProviderData, "Data Source", &response.Diagnostics)
 }
 
-// providerData returns data as the provider data, or nil when data is nil. It adds
-// an error to diags for any other type, which only a bug in the provider can give.
-func providerData(data any, kind string, diags *diag.Diagnostics) *Data {
+// environmentData returns data as the provider data, or nil when data is nil. It
+// adds an error to diags for any other type, which only a bug in the provider can
+// give, and for provider data without an environment, which a project-level or
+// organization-level API key gives when no environment is set. Without one, every
+// request would have an empty environment in its path, which the API answers 404,
+// so every object would look deleted.
+func environmentData(data any, kind string, diags *diag.Diagnostics) *Data {
 	if data == nil {
 		return nil
 	}
@@ -49,6 +58,15 @@ func providerData(data any, kind string, diags *diag.Diagnostics) *Data {
 		diags.AddError("Unexpected "+kind+" Configure Type",
 			fmt.Sprintf("Expected *providerdata.Data, got: %T. Please report this issue "+
 				"to the provider developers.", data))
+		return nil
+	}
+	if providerData.API.EnvironmentID() == "" {
+		diags.AddError("Missing Permit.io environment",
+			"This "+strings.ToLower(kind)+" works in a Permit.io environment, but the "+
+				"provider has none: its API key is a project-level or organization-level "+
+				"key, and neither the environment argument nor the PERMITIO_ENVIRONMENT "+
+				"environment variable is set. Set one of them to the key or ID of the "+
+				"environment to manage.")
 		return nil
 	}
 	return providerData

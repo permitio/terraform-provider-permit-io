@@ -44,10 +44,13 @@ terraform {
 
 ```hcl
 # Set the API key in api_key or in the PERMITIO_API_KEY environment variable.
-# api_url (default https://api.permit.io) and timeout (seconds, default 10) can
-# also be set with PERMITIO_API_URL and PERMITIO_TIMEOUT. A value set in this
-# block takes precedence over its environment variable, so leave an argument out
-# to use the environment variable.
+# With an environment-level key, the provider manages the key's environment. With
+# a project-level or organization-level key, set environment, and with an
+# organization-level key project too, to a key or ID (PERMITIO_ENVIRONMENT and
+# PERMITIO_PROJECT). api_url (default https://api.permit.io) and timeout (seconds,
+# default 10) can also be set with PERMITIO_API_URL and PERMITIO_TIMEOUT. A value
+# set in this block takes precedence over its environment variable, so leave an
+# argument out to use the environment variable.
 provider "permitio" {}
 ```
 
@@ -177,7 +180,8 @@ GOTOOLCHAIN=auto go test -count=1 -skip '^TestAcc[A-Z]' ./...
 
 To run the full test suite, acceptance tests included, set `PERMITIO_API_KEY` to the API key
 of a Permit.io environment kept for testing and run `make testacc`; the acceptance tests fail
-without it.
+without it. The `TestAccProjectKey` tests also need `PERMITIO_PROJECT_API_KEY`, a project-level
+key of a project kept for testing: they work in its first environment.
 
 _Note:_ Acceptance tests create and delete real objects in that Permit.io environment.
 

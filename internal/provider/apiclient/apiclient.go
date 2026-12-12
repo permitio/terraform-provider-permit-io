@@ -30,7 +30,9 @@ type Config struct {
 	// Key is the API key, which every request carries and every error redacts.
 	Key string
 	// ProjectID and EnvironmentID are the IDs of the project and environment that
-	// the API key's scope names.
+	// the provider manages: those of the API key's scope, or those its project and
+	// environment arguments name. Each is empty when the provider has none, which a
+	// project-level or organization-level key allows.
 	ProjectID     string
 	EnvironmentID string
 }
@@ -45,19 +47,25 @@ func New(config Config) *Client {
 	return &Client{config: config}
 }
 
-// SchemaURL returns the URL of segments under /v2/schema in the API key's project
+// EnvironmentID returns the ID of the environment that the client's requests work
+// in, or "" when the provider has none.
+func (c *Client) EnvironmentID() string {
+	return c.config.EnvironmentID
+}
+
+// SchemaURL returns the URL of segments under /v2/schema in the provider's project
 // and environment, with each segment escaped as one path segment.
 func (c *Client) SchemaURL(segments ...string) string {
 	return c.scopedURL("schema", segments)
 }
 
-// FactsURL returns the URL of segments under /v2/facts in the API key's project and
-// environment, with each segment escaped as one path segment.
+// FactsURL returns the URL of segments under /v2/facts in the provider's project
+// and environment, with each segment escaped as one path segment.
 func (c *Client) FactsURL(segments ...string) string {
 	return c.scopedURL("facts", segments)
 }
 
-// ElementsURL returns the URL of segments under /v2/elements in the API key's
+// ElementsURL returns the URL of segments under /v2/elements in the provider's
 // project and environment, with each segment escaped as one path segment.
 func (c *Client) ElementsURL(segments ...string) string {
 	return c.scopedURL("elements", segments)

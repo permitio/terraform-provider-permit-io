@@ -1,13 +1,13 @@
 {
   "provider": {
     "version": 0,
-    "description": "Manages the authorization policy of the Permit.io environment that the API key belongs to.",
+    "description": "Manages the authorization policy of a Permit.io environment: the one an environment-level API key belongs to, or the one that `project` and `environment` name.",
     "attributes": {
       "api_key": {
         "type": "string",
         "optional": true,
         "sensitive": true,
-        "description": "An environment-level API key for the Permit.io API; the provider manages the environment the key belongs to, and fails with a project-level or organization-level key. Can also be set with the `PERMITIO_API_KEY` environment variable; a value set here takes precedence. The provider needs a key from one of the two."
+        "description": "An API key for the Permit.io API: an environment-level, project-level or organization-level key. With an environment-level key, the provider manages the key's environment. With a project-level key, it manages the environment that `environment` names in the key's project. With an organization-level key, it manages the environment that `project` and `environment` name. Can also be set with the `PERMITIO_API_KEY` environment variable; a value set here takes precedence. The provider needs a key from one of the two."
       },
       "api_url": {
         "type": "string",
@@ -15,6 +15,22 @@
         "description": "The base URL of the Permit.io API: an `http` or `https` URL with a host, an optional port and nothing after them but an optional trailing `/`. With an `http` URL of a host other than `localhost` or a loopback address, the provider warns that it sends the API key unencrypted. Defaults to `https://api.permit.io`. Can also be set with the `PERMITIO_API_URL` environment variable; a value set here takes precedence.",
         "validators": [
           "value must be an http or https URL with a host and nothing after the host but an optional trailing /"
+        ]
+      },
+      "environment": {
+        "type": "string",
+        "optional": true,
+        "description": "The key or ID of the Permit.io environment to manage, in the project of a project-level API key, or in `project` with an organization-level key. With either key, the resources and data sources of the provider fail without it. With an environment-level key, it is optional and must name the key's environment, or the provider fails. Can also be set with the `PERMITIO_ENVIRONMENT` environment variable; a value set here takes precedence. Must not be empty.",
+        "validators": [
+          "string length must be at least 1"
+        ]
+      },
+      "project": {
+        "type": "string",
+        "optional": true,
+        "description": "The key or ID of the Permit.io project of the environment to manage. With an organization-level API key, `environment` needs it. With a project-level or environment-level key, it is optional and must name the key's project, or the provider fails. Can also be set with the `PERMITIO_PROJECT` environment variable; a value set here takes precedence. Must not be empty.",
+        "validators": [
+          "string length must be at least 1"
         ]
       },
       "timeout": {

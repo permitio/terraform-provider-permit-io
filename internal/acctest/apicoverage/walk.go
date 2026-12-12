@@ -613,7 +613,7 @@ func walkPackage(pkg *packages.Package, root string, resolver *sdkResolver,
 					site.sdk = true
 					operations = sdk.operations
 				case isHTTPRequest(callee) || isAPIClientRequest(callee):
-					site.call = dir + "." + function + httpSuffix
+					site.call = httpCallPackage(dir) + "." + function + httpSuffix
 				default:
 					return true
 				}
@@ -654,6 +654,16 @@ func walkPackage(pkg *packages.Package, root string, resolver *sdkResolver,
 		})
 	}
 	return sites, problems
+}
+
+// httpCallPackage returns the package name that starts the name of a request built
+// in the provider package in dir, as mockpermit names it: the directory, or
+// provider for internal/provider itself.
+func httpCallPackage(dir string) string {
+	if dir == "." {
+		return "provider"
+	}
+	return dir
 }
 
 // relativePosition returns file:line:column with the file relative to root.

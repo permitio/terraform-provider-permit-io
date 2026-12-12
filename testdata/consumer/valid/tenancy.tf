@@ -39,3 +39,9 @@ resource "permitio_group_resource_instance_role_assignment" "writers_own_policie
   resource_instance = permitio_resource_instance.policies.key
   tenant            = permitio_tenant.main.key
 }
+
+resource "permitio_tenant" "billing_staging" {
+  provider = permitio.billing_staging
+  key      = "main"
+  name     = "Main"
+}

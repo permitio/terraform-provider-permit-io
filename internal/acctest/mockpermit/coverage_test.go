@@ -35,6 +35,7 @@ var routeSets = map[string]Routes{
 	"Resources":            Resources,
 	"RoleAssignments":      RoleAssignments,
 	"Roles":                Roles,
+	"ScopeLookups":         ScopeLookups,
 	"TenantList":           TenantList,
 	"Tenants":              Tenants,
 	"Users":                Users,
@@ -211,7 +212,8 @@ func sdkCall(ctx context.Context, url, operation string) (func(), error) {
 // callSite is a place in the provider's source that sends a request to the API.
 type callSite struct {
 	position string
-	// pkg is the directory of the file, relative to the provider's source.
+	// pkg is the directory of the file, relative to the provider's source, or
+	// provider for the provider's source itself.
 	pkg string
 	// operation is Group.Method for a call through the SDK's Api, or
 	// "<pkg>.<function> (HTTP)" for a request the provider builds itself.
@@ -317,6 +319,11 @@ func walkProvider(t *testing.T) ([]callSite, providerTests) {
 		pkg, err := filepath.Rel(providerDir, filepath.Dir(path))
 		if err != nil {
 			return err
+		}
+		// The operations of the requests that internal/provider builds itself start
+		// with its package name.
+		if pkg == "." {
+			pkg = scopePackage
 		}
 		if strings.HasSuffix(path, "_test.go") {
 			if callsMock(file, "New") {

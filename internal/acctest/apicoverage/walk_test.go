@@ -73,6 +73,10 @@ func TestGatherFacts(t *testing.T) {
 			},
 		},
 		{
+			call: "provider.readProject (HTTP)", pkg: ".",
+			routes: []route{{"GET", "/v2/projects/{project}"}},
+		},
+		{
 			call: "proxy_configs.update (HTTP)", pkg: "proxy_configs",
 			routes: []route{
 				{"PATCH", "/v2/facts/{proj_id}/{env_id}/proxy_configs/{proxy_config_id}"},

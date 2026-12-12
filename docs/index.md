@@ -8,7 +8,19 @@ description: |-
 
 # permit-io Provider
 
-[Permit.io](https://www.permit.io) is an authorization service. This provider manages the authorization policy of one Permit.io environment as Terraform configuration: resources with their actions and attributes, roles, relations and role derivations, condition sets and their rules, user attributes, tenants, resource instances, role assignments and proxy configs. Its data sources read existing resources, roles, condition sets, user attributes and users. The provider works on the environment its API key belongs to, so it needs an environment-level API key, set in `api_key` or in the `PERMITIO_API_KEY` environment variable.
+[Permit.io](https://www.permit.io) is an authorization service. This provider manages the authorization policy of one Permit.io environment as Terraform configuration: resources with their actions and attributes, roles, relations and role derivations, condition sets and their rules, user attributes, tenants, resource instances, role assignments and proxy configs. Its data sources read existing resources, roles, condition sets, user attributes and users.
+
+## API keys and environments
+
+The provider manages one environment. Which one depends on the level of its API key, set in `api_key` or in the `PERMITIO_API_KEY` environment variable, and on `project` and `environment`, or the `PERMITIO_PROJECT` and `PERMITIO_ENVIRONMENT` environment variables, each the key or ID of a project or an environment:
+
+| API key | `project` | `environment` | Environment the provider manages |
+|---------|-----------|---------------|----------------------------------|
+| Environment-level | Optional; must name the key's project | Optional; must name the key's environment | The key's environment |
+| Project-level | Optional; must name the key's project | Needed by every resource and data source | `environment`, in the key's project |
+| Organization-level | Needed with `environment` | Needed by every resource and data source | `environment`, in `project` |
+
+When the provider starts, it reads the key's scope and checks each project and environment that these arguments name. It reads each one, except the ID of the key's own project or environment. With an environment-level key, it checks `project` by reading the key's environment in that project, and never reads a project. A project or environment that doesn't exist, that the key can't read, or that isn't the key's fails there, before the provider reads or changes any object. With a project-level or organization-level key and no environment, every resource and data source fails with `Missing Permit.io environment`. Before 1.1.0, the provider took environment-level keys only.
 
 To upgrade from 0.0.x, follow the [version 1 upgrade guide](https://registry.terraform.io/providers/permitio/permit-io/latest/docs/guides/version-1-upgrade).
 
@@ -34,12 +46,14 @@ terraform {
 }
 
 variable "permitio_api_key" {
-  description = "An environment-level Permit.io API key."
+  description = "A Permit.io API key."
   type        = string
   sensitive   = true
 }
 
 # api_key can be left out when the PERMITIO_API_KEY environment variable is set.
+# With a project-level or organization-level key, set project and environment too, or
+# the PERMITIO_PROJECT and PERMITIO_ENVIRONMENT environment variables.
 provider "permitio" {
   api_key = var.permitio_api_key
 }
@@ -50,6 +64,8 @@ provider "permitio" {
 
 ### Optional
 
-- `api_key` (String, Sensitive) An environment-level API key for the Permit.io API; the provider manages the environment the key belongs to, and fails with a project-level or organization-level key. Can also be set with the `PERMITIO_API_KEY` environment variable; a value set here takes precedence. The provider needs a key from one of the two.
+- `api_key` (String, Sensitive) An API key for the Permit.io API: an environment-level, project-level or organization-level key. With an environment-level key, the provider manages the key's environment. With a project-level key, it manages the environment that `environment` names in the key's project. With an organization-level key, it manages the environment that `project` and `environment` name. Can also be set with the `PERMITIO_API_KEY` environment variable; a value set here takes precedence. The provider needs a key from one of the two.
 - `api_url` (String) The base URL of the Permit.io API: an `http` or `https` URL with a host, an optional port and nothing after them but an optional trailing `/`. With an `http` URL of a host other than `localhost` or a loopback address, the provider warns that it sends the API key unencrypted. Defaults to `https://api.permit.io`. Can also be set with the `PERMITIO_API_URL` environment variable; a value set here takes precedence.
+- `environment` (String) The key or ID of the Permit.io environment to manage, in the project of a project-level API key, or in `project` with an organization-level key. With either key, the resources and data sources of the provider fail without it. With an environment-level key, it is optional and must name the key's environment, or the provider fails. Can also be set with the `PERMITIO_ENVIRONMENT` environment variable; a value set here takes precedence. Must not be empty.
+- `project` (String) The key or ID of the Permit.io project of the environment to manage. With an organization-level API key, `environment` needs it. With a project-level or environment-level key, it is optional and must name the key's project, or the provider fails. Can also be set with the `PERMITIO_PROJECT` environment variable; a value set here takes precedence. Must not be empty.
 - `timeout` (Number) The time limit, in seconds, for each request to the Permit.io API, its retries included. The provider sends a request again after a 429 response; after a 502, 503 or 504 response or a connection that broke before the response, for GET, HEAD, OPTIONS, PUT and DELETE requests; and after a connection that could not be opened, unless the host name does not resolve. Before each retry it waits for the response's `Retry-After`, or else 1 second, doubled for each later retry; a wait is at most 16 seconds, plus up to a quarter more so that parallel requests do not retry in step. It starts a retry only when the time limit leaves room for the wait and another attempt of at least 1 second, and it sends a request at most 6 times. Must be greater than 0. Defaults to `10`. Can also be set with the `PERMITIO_TIMEOUT` environment variable; a value set here takes precedence.
