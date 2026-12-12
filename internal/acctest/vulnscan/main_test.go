@@ -650,6 +650,32 @@ func TestSlackMessageLinksAndCapsFindings(t *testing.T) {
 	}
 }
 
+func TestSlackMessageEscapesVulnerabilityText(t *testing.T) {
+	r := &report{
+		opts: options{mode: modeSource, targets: []string{"./..."}},
+		code: exitFindings,
+		unaccepted: []*vuln{{
+			id:      "GO-2026-0001",
+			module:  "example.com/m&n",
+			version: "v1.0.0",
+			fixed:   "v1.0.1<",
+			summary: "<!channel> a & b <https://example.invalid|pkg.go.dev>",
+		}},
+		stale:    []string{"GO-2026-<0002>"},
+		problems: []string{"govulncheck: <!here> & failed"},
+	}
+	slack := r.slack()
+	assertContains(t, slack,
+		"example.com/m&amp;n v1.0.0, fixed in v1.0.1&lt;: "+
+			"&lt;!channel&gt; a &amp; b &lt;https://example.invalid|pkg.go.dev&gt; "+
+			"<https://pkg.go.dev/vuln/GO-2026-0001|GO-2026-0001>",
+		"stale accept entry: GO-2026-&lt;0002&gt;",
+		"govulncheck: &lt;!here&gt; &amp; failed")
+	if strings.Contains(slack, "<!") {
+		t.Errorf("the Slack message has an unescaped mention:\n%s", slack)
+	}
+}
+
 // TestMessageFileNotWritableExits2 gives -slack and then -comment a file in a
 // directory that does not exist, and checks that the scan exits 2 and names the
 // message it could not write.

@@ -618,6 +618,11 @@ func fixedText(v *vuln) string {
 	return "fixed in " + v.fixed
 }
 
+// slackEscaper escapes the three characters that Slack reads as markup in a message's
+// text, so text from the vulnerability database prints as written, mentions nobody and
+// makes no link.
+var slackEscaper = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
+
 // slack returns the Slack message for this scan: its verdict, then up to
 // slackMaxFindings findings, each with its advisory link, and the reasons a scan
 // did not complete.
@@ -641,14 +646,16 @@ func (r *report) slack() string {
 			_, _ = fmt.Fprintf(&b, "\n  and %d more; see the run.", len(r.unaccepted)-i)
 			break
 		}
+		id := slackEscaper.Replace(v.id)
 		_, _ = fmt.Fprintf(&b, "\n  %s %s %s, %s: %s <https://pkg.go.dev/vuln/%s|%s>",
-			v.id, v.module, v.version, fixedText(v), v.summary, v.id, v.id)
+			id, slackEscaper.Replace(v.module), slackEscaper.Replace(v.version),
+			slackEscaper.Replace(fixedText(v)), slackEscaper.Replace(v.summary), id, id)
 	}
 	for _, id := range r.stale {
-		_, _ = fmt.Fprintf(&b, "\n  stale accept entry: %s", id)
+		_, _ = fmt.Fprintf(&b, "\n  stale accept entry: %s", slackEscaper.Replace(id))
 	}
 	for _, problem := range r.problems {
-		_, _ = fmt.Fprintf(&b, "\n  %s", problem)
+		_, _ = fmt.Fprintf(&b, "\n  %s", slackEscaper.Replace(problem))
 	}
 	return b.String()
 }
