@@ -14,13 +14,9 @@ type tenantClient struct {
 }
 
 func (c *tenantClient) Create(ctx context.Context, plan tenantModel) (tenantModel, error) {
-	var attributes map[string]any
-	if !plan.Attributes.IsNull() {
-		var err error
-		attributes, err = common.DecodeJSONObject(plan.Attributes.ValueString())
-		if err != nil {
-			return tenantModel{}, fmt.Errorf("attributes: %w", err)
-		}
+	attributes, err := common.OptionalJSONObject(plan.Attributes)
+	if err != nil {
+		return tenantModel{}, fmt.Errorf("attributes: %w", err)
 	}
 
 	tenantCreate := models.TenantCreate{
@@ -58,13 +54,12 @@ func (c *tenantClient) Read(ctx context.Context, prior tenantModel) (tenantModel
 // them when the request leaves them out, so attributes left out of the
 // configuration are sent as {} to clear them.
 func (c *tenantClient) Update(ctx context.Context, plan tenantModel) (tenantModel, error) {
-	attributes := map[string]any{}
-	if !plan.Attributes.IsNull() {
-		var err error
-		attributes, err = common.DecodeJSONObject(plan.Attributes.ValueString())
-		if err != nil {
-			return tenantModel{}, fmt.Errorf("attributes: %w", err)
-		}
+	attributes, err := common.OptionalJSONObject(plan.Attributes)
+	if err != nil {
+		return tenantModel{}, fmt.Errorf("attributes: %w", err)
+	}
+	if attributes == nil {
+		attributes = map[string]any{}
 	}
 
 	tenantUpdate := models.TenantUpdate{
