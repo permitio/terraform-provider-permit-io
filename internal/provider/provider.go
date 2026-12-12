@@ -28,6 +28,7 @@ import (
 	conditionsetrules "github.com/permitio/terraform-provider-permit-io/internal/provider/conditionset_rules"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/conditionsets"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/elements_configs"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/environments"
 	group_resource_instance_role_assignments "github.com/permitio/terraform-provider-permit-io/internal/provider/group_resource_instance_role_assignments"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/groups"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/httpclient"
@@ -210,15 +211,20 @@ func (p *PermitProvider) Configure(ctx context.Context, req provider.ConfigureRe
 	if resp.Diagnostics.HasError() {
 		return
 	}
+	// Error descriptions redact this key, those of the project and environment
+	// reads below included.
+	common.AddRedactedAPIKey(settings.apiKey)
 
-	// An API key put in the API URL's host by mistake is not logged, as it is not
-	// shown in errors.
+	// An API key put in the API URL's host, the project or the environment by
+	// mistake is not logged, as it is not shown in errors.
 	ctx = tflog.SetField(ctx, "permitio_api_url",
 		common.RedactCredentials(settings.apiURL, settings.apiKey))
 	ctx = tflog.SetField(ctx, "permitio_api_key", settings.apiKey)
 	ctx = tflog.SetField(ctx, "permitio_timeout", settings.timeout.String())
-	ctx = tflog.SetField(ctx, "permitio_project", settings.project.value)
-	ctx = tflog.SetField(ctx, "permitio_environment", settings.environment.value)
+	ctx = tflog.SetField(ctx, "permitio_project",
+		common.RedactCredentials(settings.project.value, settings.apiKey))
+	ctx = tflog.SetField(ctx, "permitio_environment",
+		common.RedactCredentials(settings.environment.value, settings.apiKey))
 	ctx = tflog.MaskFieldValuesWithFieldKeys(ctx, "permitio_api_key")
 
 	tflog.Debug(ctx, "Instantiating Permit.io client")
@@ -249,8 +255,6 @@ func (p *PermitProvider) Configure(ctx context.Context, req provider.ConfigureRe
 	connection.ProjectID = permitContext.GetProject()
 	connection.EnvironmentID = permitContext.GetEnvironment()
 	data := &providerdata.Data{Client: permitClient, API: apiclient.New(connection)}
-	// Error descriptions redact this key.
-	common.AddRedactedAPIKey(clientConfig.GetToken())
 
 	resp.DataSourceData = data
 	resp.ResourceData = data
@@ -275,6 +279,8 @@ type setting struct {
 	// source is the argument's name when the provider block sets it, the
 	// environment variable's name when that sets it, and "" when neither does.
 	source string
+	// attribute is the argument's name, or "" when neither sets it.
+	attribute string
 }
 
 // resolveSetting returns the value of the argument attribute: from value, its
@@ -282,10 +288,10 @@ type setting struct {
 // none. An empty environment variable counts as unset.
 func resolveSetting(value types.String, attribute, envVar string) setting {
 	if !value.IsNull() {
-		return setting{value: value.ValueString(), source: attribute}
+		return setting{value: value.ValueString(), source: attribute, attribute: attribute}
 	}
 	if fromEnv := os.Getenv(envVar); fromEnv != "" {
-		return setting{value: fromEnv, source: envVar}
+		return setting{value: fromEnv, source: envVar, attribute: attribute}
 	}
 	return setting{}
 }
@@ -552,6 +558,7 @@ func (p *PermitProvider) Resources(_ context.Context) []func() resource.Resource
 		groups.NewGroupResource,
 		role_derivations.NewRoleDerivationConditionsResource,
 		elements_configs.NewElementsConfigResource,
+		environments.NewEnvironmentResource,
 	}
 }
 

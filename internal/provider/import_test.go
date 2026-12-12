@@ -56,6 +56,7 @@ func importCases() map[string]importCase {
 		// The conditions have no ID of their own in the API, and no id attribute.
 		"role derivation conditions": {id: "file:editor", identifier: "role"},
 		"Elements config":            {id: "users"},
+		"environment":                {id: "staging"},
 	}
 }
 
@@ -164,6 +165,10 @@ func TestImportRejectsMalformedIDs(t *testing.T) {
 		"permitio_role_derivation_conditions": {
 			ids:    []string{"", "file", "file:editor:x", ":editor", "file:"},
 			format: `"resource:role"`,
+		},
+		"permitio_environment": {
+			ids:    []string{"", "billing:staging:x", ":staging", "billing:"},
+			format: `"project:environment" or "environment"`,
 		},
 		// The IDs below are checked against the example of the format that the
 		// errors of these resource types give.

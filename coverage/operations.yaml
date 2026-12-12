@@ -68,16 +68,16 @@ operations:
   # Projects
   list_projects: {status: excluded, reason: not-planned}
   create_project: {status: excluded, reason: not-planned}
-  get_project: {status: covered, surface: [provider], calls: ["provider.readProject (HTTP)"]}
+  get_project: {status: covered, surface: [provider, permitio_environment], calls: ["provider.readProject (HTTP)", "environments.readProject (HTTP)"]}
   delete_project: {status: excluded, reason: not-planned}
   update_project: {status: excluded, reason: not-planned}
   # Environments
   stats_environments: {status: excluded, reason: read-only}
-  list_environments: {status: excluded, reason: not-planned}
-  create_environment: {status: excluded, reason: not-planned}
-  get_environment: {status: covered, surface: [provider], calls: ["provider.readEnvironment (HTTP)"]}
-  delete_environment: {status: excluded, reason: not-planned}
-  update_environment: {status: excluded, reason: not-planned}
+  list_environments: {status: equivalent, surface: [permitio_environment], reason: list-variant}
+  create_environment: {status: covered, surface: [permitio_environment], calls: ["environments.create (HTTP)"]}
+  get_environment: {status: covered, surface: [provider, permitio_environment], calls: ["environments.read (HTTP)", "provider.readEnvironment (HTTP)"]}
+  delete_environment: {status: covered, surface: [permitio_environment], calls: ["environments.delete (HTTP)"]}
+  update_environment: {status: covered, surface: [permitio_environment], calls: ["environments.update (HTTP)"]}
   copy_environment: {status: excluded, reason: imperative}
   copy_environment_async: {status: excluded, reason: imperative}
   get_copy_environment_async_result: {status: excluded, reason: imperative}

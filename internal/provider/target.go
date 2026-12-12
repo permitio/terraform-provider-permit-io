@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"strings"
 
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
@@ -33,7 +32,6 @@ import (
 // project that the project setting names, and never a project, since the API does
 // not document that such a key may read its project. The context holds the IDs,
 // which the API answers with, so that every later request has them in its path.
-// Errors redact apiKey.
 func resolveTarget(ctx context.Context, api *apiclient.Client,
 	scope *permitConfig.PermitContext, settings providerSettings,
 ) (*permitConfig.PermitContext, diag.Diagnostics) {
@@ -44,7 +42,7 @@ func resolveTarget(ctx context.Context, api *apiclient.Client,
 
 	if level == permitConfig.OrganizationAPIKeyLevel && project.value == "" &&
 		environment.value != "" {
-		addSettingError(&diags, "environment", environment, "Missing Permit.io project",
+		addSettingError(&diags, environment, "Missing Permit.io project",
 			fmt.Sprintf("%s is %q, but project is not set. The API key is an "+
 				"organization-level key, so the provider needs the project of the "+
 				"environment too. Set project in the provider block, or the %s "+
@@ -68,12 +66,22 @@ func resolveTarget(ctx context.Context, api *apiclient.Client,
 	if environment.value != "" && !inScope(environment.value, environmentID) {
 		read, err := readEnvironment(ctx, api, projectID, environment.value)
 		if err != nil {
-			addLookupError(&diags, "environment", environment, "environment of the project "+
-				projectID, err, settings.apiKey)
+			addLookupError(&diags, environment, "environment of the project "+projectID, err,
+				scope)
 			return nil, diags
 		}
-		if environmentID != "" && !sameID(read.ID, environmentID) {
-			addSettingError(&diags, "environment", environment, "Wrong Permit.io environment",
+		// The API finds an environment only in its own project. This keeps the
+		// provider from working in an environment of another project if it did not.
+		if read.ProjectID != "" && !common.SameID(read.ProjectID, projectID) {
+			addSettingError(&diags, environment, "Wrong Permit.io environment",
+				fmt.Sprintf("%s is %q, which the Permit.io API found in the project %s, but "+
+					"it is an environment of the project %s. Set %s to the key or ID of an "+
+					"environment of the project %s.", environment.source, environment.value,
+					projectID, read.ProjectID, environment.source, projectID))
+			return nil, diags
+		}
+		if environmentID != "" && !common.SameID(read.ID, environmentID) {
+			addSettingError(&diags, environment, "Wrong Permit.io environment",
 				fmt.Sprintf("%s is %q, the environment %s, but the API key is %s key of "+
 					"the environment %s. Leave %s out, set it to the key's environment, or "+
 					"use a key of the environment to manage.", environment.source,
@@ -96,10 +104,10 @@ func resolveProject(ctx context.Context, api *apiclient.Client, diags *diag.Diag
 	project, projectID := settings.project, scope.GetProject()
 	read, err := readProject(ctx, api, project.value)
 	if err != nil {
-		addLookupError(diags, "project", project, "project", err, settings.apiKey)
+		addLookupError(diags, project, "project", err, scope)
 		return "", false
 	}
-	if projectID != "" && !sameID(read.ID, projectID) {
+	if projectID != "" && !common.SameID(read.ID, projectID) {
 		addWrongProjectError(diags, project, fmt.Sprintf("%s is %q, the project %s",
 			project.source, project.value, read.ID), scope)
 		return "", false
@@ -117,7 +125,7 @@ func checkKeyProject(ctx context.Context, api *apiclient.Client, diags *diag.Dia
 	project := settings.project
 	read, err := readEnvironment(ctx, api, project.value, scope.GetEnvironment())
 	if errors.Is(err, common.ErrNotFound) {
-		addSettingError(diags, "project", project, "Wrong Permit.io project",
+		addSettingError(diags, project, "Wrong Permit.io project",
 			fmt.Sprintf("%s is %q, but the API key is an environment-level key of the "+
 				"environment %s in the project %s, and the Permit.io API has no such "+
 				"environment in a project with this key or ID. Leave %s out, set it to the "+
@@ -126,10 +134,10 @@ func checkKeyProject(ctx context.Context, api *apiclient.Client, diags *diag.Dia
 		return false
 	}
 	if err != nil {
-		addLookupError(diags, "project", project, "project", err, settings.apiKey)
+		addLookupError(diags, project, "project", err, scope)
 		return false
 	}
-	if !sameID(read.ProjectID, scope.GetProject()) {
+	if !common.SameID(read.ProjectID, scope.GetProject()) {
 		addWrongProjectError(diags, project, fmt.Sprintf("%s is %q, the project %s",
 			project.source, project.value, read.ProjectID), scope)
 		return false
@@ -142,7 +150,7 @@ func checkKeyProject(ctx context.Context, api *apiclient.Client, diags *diag.Dia
 func addWrongProjectError(diags *diag.Diagnostics, project setting, found string,
 	scope *permitConfig.PermitContext,
 ) {
-	addSettingError(diags, "project", project, "Wrong Permit.io project",
+	addSettingError(diags, project, "Wrong Permit.io project",
 		fmt.Sprintf("%s, but the API key is %s key of the project %s. Leave %s out, set "+
 			"it to the key's project, or use a key of the project to manage.", found,
 			keyLevelName(scope.APIKeyLevel), scope.GetProject(), project.source))
@@ -176,13 +184,7 @@ func readEnvironment(
 // inScope reports whether value, a project or environment setting, is the ID
 // scopeID of the API key's own project or environment.
 func inScope(value, scopeID string) bool {
-	return scopeID != "" && sameID(value, scopeID)
-}
-
-// sameID reports whether a and b are the same Permit ID. The API sends IDs as 32
-// lower-case hex digits, and takes them with the dashes of a UUID too, in any case.
-func sameID(a, b string) bool {
-	return strings.EqualFold(strings.ReplaceAll(a, "-", ""), strings.ReplaceAll(b, "-", ""))
+	return scopeID != "" && common.SameID(value, scopeID)
 }
 
 // keyLevelName returns the level of an API key with its article, such as "a
@@ -198,43 +200,50 @@ func keyLevelName(level permitConfig.APIKeyLevel) string {
 	}
 }
 
-// addSettingError adds an error about s, the setting of the argument attribute: on
-// the argument when the provider block sets it, else without a path, since an
-// environment variable sets it.
-func addSettingError(diags *diag.Diagnostics, attribute string, s setting,
-	summary, detail string,
-) {
-	if s.source == attribute {
-		diags.AddAttributeError(path.Root(attribute), summary, detail)
+// addSettingError adds an error about s: on its argument when the provider block
+// sets it, else without a path, since an environment variable sets it. The detail
+// quotes the setting, so every value that starts with permit_key_ is redacted from
+// it, in case an API key was put in the setting by mistake.
+func addSettingError(diags *diag.Diagnostics, s setting, summary, detail string) {
+	detail = common.RedactCredentials(detail, "")
+	if s.source == s.attribute {
+		diags.AddAttributeError(path.Root(s.attribute), summary, detail)
 		return
 	}
 	diags.AddError(summary, detail)
 }
 
-// addLookupError adds the error of reading the object, such as "project", that s,
-// the setting of the argument attribute, names, which failed with err. The API
-// answers 404 for an object that does not exist or that the API key cannot read.
-// apiKey is redacted.
-func addLookupError(diags *diag.Diagnostics, attribute string, s setting, object string,
-	err error, apiKey string,
+// addLookupError adds the error of reading the object, such as "project", that s
+// names, which failed with err. A 404 can mean that the object does not exist or
+// that the API key, of scope, cannot read it. When the API does not let the key
+// read its own project or environment, setting it by ID needs no read.
+func addLookupError(diags *diag.Diagnostics, s setting, object string, err error,
+	scope *permitConfig.PermitContext,
 ) {
 	if errors.Is(err, common.ErrNotFound) {
-		addSettingError(diags, attribute, s, "Permit.io "+attribute+" not found",
+		addSettingError(diags, s, "Permit.io "+s.attribute+" not found",
 			fmt.Sprintf("%s is %q, but the Permit.io API has no %s with this key or ID "+
 				"that the API key can read. Set %s to the key or ID of the %s to manage.",
-				s.source, s.value, object, s.source, attribute))
+				s.source, s.value, object, s.source, s.attribute))
 		return
 	}
 	hint := scopeErrorHint(err)
 	var statusErr *common.APIStatusError
 	if errors.As(err, &statusErr) && (statusErr.StatusCode() == http.StatusUnauthorized ||
 		statusErr.StatusCode() == http.StatusForbidden) {
-		hint = "The Permit.io API did not let the API key read the " + attribute + ". Check " +
-			s.source + ": an API key reads only its own organization, project or " +
-			"environment and what is in it."
+		hint = "The Permit.io API did not let the API key read the " + s.attribute +
+			". Check " + s.source + ": an API key reads only its own organization, " +
+			"project or environment and what is in it."
+		ownID := scope.GetProject()
+		if s.attribute == "environment" {
+			ownID = scope.GetEnvironment()
+		}
+		if ownID != "" {
+			hint += " The provider takes the ID of the API key's own " + s.attribute + ", " +
+				ownID + ", without reading it: set " + s.source + " to that ID, or leave " +
+				s.source + " out."
+		}
 	}
-	addSettingError(diags, attribute, s, "Unable to read the Permit.io "+attribute,
-		common.RedactCredentials(
-			common.APIErrorDetail("read", "the Permit.io "+object, s.value, err), apiKey)+
-			"\n\n"+hint)
+	addSettingError(diags, s, "Unable to read the Permit.io "+s.attribute,
+		common.APIErrorDetail("read", "the Permit.io "+object, s.value, err)+"\n\n"+hint)
 }

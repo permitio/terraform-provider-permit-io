@@ -225,6 +225,86 @@
         }
       }
     },
+    "permitio_environment": {
+      "version": 0,
+      "description": "Manages an environment of a Permit.io project, such as one for each stage of a deployment. Permit adds a default tenant, the built-in resources and a PDP API key to each environment it creates. Destroying the environment, or replacing it, deletes it in Permit with everything in it, such as its policy, tenants, users and role assignments. To keep Terraform from doing so, set `prevent_destroy` in the resource's `lifecycle` block, as the example does. After an environment is deleted, wait an hour before you create another with its key in the same project, such as when you destroy a configuration and apply it again.\n\nCreating an environment needs a project-level or organization-level API key of its project. An environment-level key can import, update and delete its own environment, but not create one. The environment's settings and JWKS are not arguments: Terraform leaves them as they are in Permit. See [the documentation](https://api.permit.io/v2/redoc#tag/Environments) for more information.",
+      "modify_plan": true,
+      "import_state": true,
+      "attributes": {
+        "created_at": {
+          "type": "string",
+          "computed": true,
+          "description": "When Permit created the environment, as an RFC 3339 timestamp.",
+          "plan_modifiers": [
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
+          ]
+        },
+        "custom_branch_name": {
+          "type": "string",
+          "optional": true,
+          "description": "The Git branch that holds the environment's policy when the project keeps its policy in a Git repository, in place of the branch Permit names. Removing it clears it in Permit."
+        },
+        "description": {
+          "type": "string",
+          "optional": true,
+          "description": "A description of the environment. Removing it clears the description in Permit."
+        },
+        "id": {
+          "type": "string",
+          "computed": true,
+          "description": "The ID Permit assigns to the environment.",
+          "plan_modifiers": [
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
+          ]
+        },
+        "key": {
+          "type": "string",
+          "required": true,
+          "description": "The key that identifies the environment in its project, such as `staging`. It holds letters, digits, `-` and `_`. Changing it replaces the environment.",
+          "plan_modifiers": [
+            "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
+          ],
+          "validators": [
+            "must hold only letters, digits, - and _"
+          ]
+        },
+        "name": {
+          "type": "string",
+          "required": true,
+          "description": "The name of the environment, such as `Staging`."
+        },
+        "organization_id": {
+          "type": "string",
+          "computed": true,
+          "description": "The ID of the organization the environment is in.",
+          "plan_modifiers": [
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
+          ]
+        },
+        "project": {
+          "type": "string",
+          "optional": true,
+          "computed": true,
+          "description": "The key or ID of the project the environment is in. Defaults to the provider's project: the project of its API key, or the one its `project` argument names. With an organization-level API key and no `project` in the provider, it is required. Changing it to another project replaces the environment; changing it between the key and the ID of the same project does not. When its value is known only during the apply, such as another resource's attribute, Terraform plans an update. If it then names another project, Terraform fails the apply with \"Provider produced inconsistent final plan\" without changing the environment, and the next plan shows the replacement. When it is left out, a change of the provider's project replaces the environment. Must not be empty.",
+          "validators": [
+            "string length must be at least 1"
+          ]
+        },
+        "project_id": {
+          "type": "string",
+          "computed": true,
+          "description": "The ID of the project the environment is in.",
+          "plan_modifiers": [
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
+          ]
+        },
+        "updated_at": {
+          "type": "string",
+          "computed": true,
+          "description": "When Permit last updated the environment, as an RFC 3339 timestamp."
+        }
+      }
+    },
     "permitio_group": {
       "version": 0,
       "description": "Manages a Permit.io group: a resource instance of a group resource type, whose members hold the type's `member` role. Assign roles to the group with `permitio_group_resource_instance_role_assignment`, setting its `group` from this resource's `key`; that resource takes only groups of the resource type `group`. Permit cannot change a group, so a change to any argument replaces it, destroying the old group before it creates the new one. Destroying or replacing a group also removes its members and its links to parent and child groups in Permit.\n\nPermit creates the group's resource type, and the type's `member` role, when they do not exist, and deletes the `member` role when the last resource instance of the type is deleted. When the configuration manages the type, set `resource_type` from the `permitio_resource`'s key, so that Terraform creates the type first. Leave the `member` role to Permit: when a `permitio_role` manages it, destroying or replacing the last group of the type deletes that role in Permit, and the next plan creates it again, or, when a new group has added the role back without its permissions, updates it. See [the documentation](https://api.permit.io/v2/redoc#tag/Groups) for more information.",

@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"net/http"
@@ -11,14 +12,18 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	fwprovider "github.com/hashicorp/terraform-plugin-framework/provider"
+	fwresource "github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-go/tftypes"
+	"github.com/hashicorp/terraform-plugin-log/tflogtest"
 	"github.com/hashicorp/terraform-plugin-testing/helper/acctest"
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
 	"github.com/hashicorp/terraform-plugin-testing/terraform"
 	permitConfig "github.com/permitio/permit-golang/pkg/config"
 	"github.com/permitio/permit-golang/pkg/models"
+	"github.com/permitio/permit-golang/pkg/permit"
 	"github.com/permitio/terraform-provider-permit-io/internal/acctest/mockpermit"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/apiclient"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/httpclient"
@@ -398,7 +403,10 @@ func TestConfigureFailsWhenALookupFails(t *testing.T) {
 			block:  map[string]string{"project": mockpermit.ProjectKey},
 			want: []string{"Unable to read the Permit.io project " +
 				`"` + mockpermit.ProjectKey + `": 403 Forbidden`,
-				"did not let the API key read the project. Check project"},
+				"did not let the API key read the project. Check project",
+				"The provider takes the ID of the API key's own project, " +
+					mockpermit.ProjectID + ", without reading it: set project to that ID, " +
+					"or leave project out."},
 			wantPath: "project",
 		},
 		{
@@ -408,7 +416,42 @@ func TestConfigureFailsWhenALookupFails(t *testing.T) {
 			block:  map[string]string{"project": mockpermit.ProjectKey},
 			want: []string{"Unable to read the Permit.io project " +
 				`"` + mockpermit.ProjectKey + `": 403 Forbidden`,
-				"did not let the API key read the project. Check project"},
+				"did not let the API key read the project. Check project",
+				"The provider takes the ID of the API key's own project, " +
+					mockpermit.ProjectID + ", without reading it: set project to that ID, " +
+					"or leave project out."},
+			wantPath: "project",
+		},
+		{
+			name:   "key's own environment read forbidden",
+			path:   "/v2/projects/" + mockpermit.ProjectID + "/envs/" + mockpermit.EnvironmentKey,
+			status: http.StatusForbidden,
+			block:  map[string]string{"environment": mockpermit.EnvironmentKey},
+			want: []string{"did not let the API key read the environment. Check environment",
+				"The provider takes the ID of the API key's own environment, " +
+					mockpermit.EnvironmentID + ", without reading it: set environment to " +
+					"that ID, or leave environment out."},
+			wantPath: "environment",
+		},
+		{
+			name:  "environment read forbidden with a project-level key",
+			level: mockpermit.ProjectLevel,
+			path: "/v2/projects/" + mockpermit.ProjectID + "/envs/" +
+				mockpermit.EnvironmentKey,
+			status:   http.StatusForbidden,
+			block:    map[string]string{"environment": mockpermit.EnvironmentKey},
+			want:     []string{"did not let the API key read the environment"},
+			notWant:  []string{"without reading it"},
+			wantPath: "environment",
+		},
+		{
+			name:     "project read forbidden with an organization-level key",
+			level:    mockpermit.OrganizationLevel,
+			path:     "/v2/projects/" + mockpermit.ProjectKey,
+			status:   http.StatusUnauthorized,
+			block:    map[string]string{"project": mockpermit.ProjectKey},
+			want:     []string{"401 Unauthorized", "did not let the API key read the project"},
+			notWant:  []string{"without reading it"},
 			wantPath: "project",
 		},
 		{
@@ -445,6 +488,124 @@ func TestConfigureFailsWhenALookupFails(t *testing.T) {
 	}
 }
 
+// TestConfigureRedactsAKeyInAProjectOrEnvironment puts an API key in a project or
+// environment setting by mistake and checks that neither the error, which quotes
+// the setting, nor the log shows it.
+func TestConfigureRedactsAKeyInAProjectOrEnvironment(t *testing.T) {
+	const misplaced = "permit_key_FAKEmisplaced0123"
+	tests := []struct {
+		keyLevelCase
+		wantSummary string
+	}{
+		{
+			keyLevelCase: keyLevelCase{
+				name: "project with an environment-level key",
+				env:  map[string]string{"PERMITIO_PROJECT": misplaced},
+			},
+			wantSummary: "Wrong Permit.io project",
+		},
+		{
+			keyLevelCase: keyLevelCase{
+				name:  "environment with an environment-level key",
+				block: map[string]string{"environment": misplaced},
+			},
+			wantSummary: "Permit.io environment not found",
+		},
+		{
+			keyLevelCase: keyLevelCase{
+				name: "project with a project-level key", level: mockpermit.ProjectLevel,
+				block: map[string]string{"project": misplaced},
+			},
+			wantSummary: "Permit.io project not found",
+		},
+		{
+			keyLevelCase: keyLevelCase{
+				name:  "project with an organization-level key",
+				level: mockpermit.OrganizationLevel,
+				env:   map[string]string{"PERMITIO_PROJECT": misplaced},
+			},
+			wantSummary: "Permit.io project not found",
+		},
+		{
+			keyLevelCase: keyLevelCase{
+				name:  "environment without a project with an organization-level key",
+				level: mockpermit.OrganizationLevel,
+				env:   map[string]string{"PERMITIO_ENVIRONMENT": misplaced},
+			},
+			wantSummary: "Missing Permit.io project",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := mockpermit.New(t, mockpermit.ScopeLookups)
+			m.SetKeyLevel(tt.level)
+			for name, value := range tt.env {
+				t.Setenv(name, value)
+			}
+			var logs bytes.Buffer
+
+			resp := configureInContext(tflogtest.RootLogger(t.Context(), &logs), t,
+				stringBlock(tt.block))
+
+			errs := resp.Diagnostics.Errors()
+			if len(errs) != 1 || errs[0].Summary() != tt.wantSummary {
+				t.Fatalf("Configure() errors = %v, want one %q", errs, tt.wantSummary)
+			}
+			if detail := errs[0].Detail(); strings.Contains(detail, misplaced) ||
+				!strings.Contains(detail, "[REDACTED]") {
+				t.Errorf("error detail = %q, want the setting redacted", detail)
+			}
+			entry := logEntry(t, &logs, "Instantiating Permit.io client")
+			if strings.Contains(entry, misplaced) {
+				t.Errorf("log entry = %s, want it without %q", entry, misplaced)
+			}
+		})
+	}
+}
+
+// TestResolveTargetComparesTheEnvironmentsProject checks that an environment
+// setting fails when the API answers the environment's read in the provider's
+// project with an environment of another project.
+func TestResolveTargetComparesTheEnvironmentsProject(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,
+		_ *http.Request,
+	) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprintf(w, `{"id": %q, "project_id": %q}`, mockpermit.OtherEnvironmentID,
+			mockpermit.OtherProjectID)
+	}))
+	t.Cleanup(server.Close)
+	api := apiclient.New(apiclient.Config{
+		HTTPClient: server.Client(), URL: server.URL, Key: mockpermit.APIKey,
+	})
+	scope := permitConfig.NewPermitContext(permitConfig.ProjectAPIKeyLevel,
+		mockpermit.ProjectID, "")
+	settings := providerSettings{
+		apiKey: mockpermit.APIKey,
+		environment: setting{
+			value: mockpermit.OtherEnvironmentID, source: "environment",
+			attribute: "environment",
+		},
+	}
+
+	target, diags := resolveTarget(t.Context(), api, scope, settings)
+
+	if target != nil {
+		t.Errorf("resolveTarget() = %+v, want none", target)
+	}
+	errs := diags.Errors()
+	if len(errs) != 1 || errs[0].Summary() != "Wrong Permit.io environment" {
+		t.Fatalf("diagnostics = %v, want one Wrong Permit.io environment error", diags)
+	}
+	want := `environment is "` + mockpermit.OtherEnvironmentID + `", which the Permit.io ` +
+		`API found in the project ` + mockpermit.ProjectID + `, but it is an environment ` +
+		`of the project ` + mockpermit.OtherProjectID + `. Set environment to the key or ` +
+		`ID of an environment of the project ` + mockpermit.ProjectID + `.`
+	if errs[0].Detail() != want {
+		t.Errorf("error detail = %q, want %q", errs[0].Detail(), want)
+	}
+}
+
 // TestCheckKeyProjectComparesTheProjectID checks that, with an environment-level
 // key, a project setting fails when the API finds the key's environment under it
 // but answers with another project.
@@ -463,8 +624,10 @@ func TestCheckKeyProjectComparesTheProjectID(t *testing.T) {
 	scope := permitConfig.NewPermitContext(permitConfig.EnvironmentAPIKeyLevel,
 		mockpermit.ProjectID, mockpermit.EnvironmentID)
 	settings := providerSettings{
-		apiKey:  mockpermit.APIKey,
-		project: setting{value: mockpermit.OtherProjectKey, source: "PERMITIO_PROJECT"},
+		apiKey: mockpermit.APIKey,
+		project: setting{
+			value: mockpermit.OtherProjectKey, source: "PERMITIO_PROJECT", attribute: "project",
+		},
 	}
 
 	var diags diag.Diagnostics
@@ -590,6 +753,71 @@ data "permitio_role" "admin" {
 				t.Error("API key scope requests = 0, want the provider configured")
 			}
 		})
+	}
+}
+
+// TestConfigureWithoutEnvironment configures every resource type and data source
+// with provider data that has a project and no environment, as a project-level key
+// without an environment gives, and checks that those that manage objects outside
+// an environment take it, and that every other one fails with the error that the
+// provider has no environment.
+func TestConfigureWithoutEnvironment(t *testing.T) {
+	withoutEnvironment := []string{
+		"permitio_api_key", "permitio_environment", "permitio_policy_repo",
+		"permitio_project", "data.permitio_environment_api_key",
+	}
+	data := &providerdata.Data{
+		Client: permit.NewPermit(permitConfig.NewConfigBuilder(mockpermit.APIKey).Build()),
+		API:    apiclient.New(apiclient.Config{ProjectID: mockpermit.ProjectID}),
+	}
+	ctx := t.Context()
+	p := New("test")()
+	configured := map[string]diag.Diagnostics{}
+	for _, newResource := range p.Resources(ctx) {
+		r := newResource()
+		var metadata fwresource.MetadataResponse
+		r.Metadata(ctx, fwresource.MetadataRequest{ProviderTypeName: "permitio"}, &metadata)
+		withConfigure, ok := r.(fwresource.ResourceWithConfigure)
+		if !ok {
+			t.Errorf("%s has no Configure", metadata.TypeName)
+			continue
+		}
+		var resp fwresource.ConfigureResponse
+		withConfigure.Configure(ctx, fwresource.ConfigureRequest{ProviderData: data}, &resp)
+		configured[metadata.TypeName] = resp.Diagnostics
+	}
+	for _, newDataSource := range p.DataSources(ctx) {
+		d := newDataSource()
+		var metadata datasource.MetadataResponse
+		d.Metadata(ctx, datasource.MetadataRequest{ProviderTypeName: "permitio"}, &metadata)
+		withConfigure, ok := d.(datasource.DataSourceWithConfigure)
+		if !ok {
+			t.Errorf("data.%s has no Configure", metadata.TypeName)
+			continue
+		}
+		var resp datasource.ConfigureResponse
+		withConfigure.Configure(ctx, datasource.ConfigureRequest{ProviderData: data}, &resp)
+		configured["data."+metadata.TypeName] = resp.Diagnostics
+	}
+
+	for _, name := range withoutEnvironment {
+		if _, ok := configured[name]; !ok {
+			t.Errorf("the provider has no %s", name)
+		}
+	}
+	for name, diags := range configured {
+		if slices.Contains(withoutEnvironment, name) {
+			if len(diags) != 0 {
+				t.Errorf("%s Configure() diagnostics = %v, want none", name, diags)
+			}
+			continue
+		}
+		errs := diags.Errors()
+		if len(diags) != 1 || len(errs) != 1 ||
+			errs[0].Summary() != "Missing Permit.io environment" {
+			t.Errorf("%s Configure() diagnostics = %v, want one Missing Permit.io "+
+				"environment error", name, diags)
+		}
 	}
 }
 
@@ -724,8 +952,11 @@ func testAccKeyScope(t *testing.T) (*permitConfig.PermitContext, *apiclient.Clie
 	})
 }
 
-// testAccProjectEnvironment returns the key of the first environment of the
-// project that PERMITIO_API_KEY, a project-level key, belongs to.
+// testAccProjectEnvironment returns the key of an environment of the project that
+// PERMITIO_API_KEY, a project-level key, belongs to: the run's scratch
+// environment, whose ID CI sets in TF_ACC_ENVIRONMENT_ID, or else the first one
+// whose key does not start with tf-acc-. Those are the scratch environments of
+// other runs, which can be deleted while the test runs.
 func testAccProjectEnvironment(t *testing.T) string {
 	t.Helper()
 	scope, api := testAccKeyScope(t)
@@ -733,17 +964,30 @@ func testAccProjectEnvironment(t *testing.T) string {
 		t.Fatalf("PERMITIO_PROJECT_API_KEY is %s key, want a project-level key",
 			keyLevelName(scope.APIKeyLevel))
 	}
-	var environments []struct {
+	type environment struct {
 		Key string `json:"key"`
 	}
+	if scratch := os.Getenv("TF_ACC_ENVIRONMENT_ID"); scratch != "" {
+		var read environment
+		err := api.Do(t.Context(), http.MethodGet,
+			api.ProjectsURL(scope.GetProject(), "envs", scratch), nil, &read)
+		if err != nil {
+			t.Fatalf("reading the environment %s of TF_ACC_ENVIRONMENT_ID: %v", scratch, err)
+		}
+		return read.Key
+	}
+	var environments []environment
 	err := api.Do(t.Context(), http.MethodGet, api.ProjectsURL(scope.GetProject(), "envs"), nil,
 		&environments)
 	if err != nil {
 		t.Fatalf("listing the environments of the project %s: %v", scope.GetProject(), err)
 	}
-	if len(environments) == 0 {
-		t.Fatalf("the project %s of PERMITIO_PROJECT_API_KEY has no environment",
-			scope.GetProject())
+	for _, listed := range environments {
+		if !strings.HasPrefix(listed.Key, "tf-acc-") {
+			return listed.Key
+		}
 	}
-	return environments[0].Key
+	t.Fatalf("the project %s of PERMITIO_PROJECT_API_KEY has no environment besides the "+
+		"tf-acc- scratch environments", scope.GetProject())
+	return ""
 }

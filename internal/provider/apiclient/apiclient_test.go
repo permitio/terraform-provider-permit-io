@@ -399,3 +399,20 @@ func TestURLs(t *testing.T) {
 		}
 	}
 }
+
+// TestScopeIDs checks that the client returns the project and environment IDs of
+// its configuration, and "" for each it has none of.
+func TestScopeIDs(t *testing.T) {
+	client := New(Config{ProjectID: "proj", EnvironmentID: "env"})
+	project, environment := client.ProjectID(), client.EnvironmentID()
+	if project != "proj" || environment != "env" {
+		t.Errorf("ProjectID(), EnvironmentID() = %q, %q, want \"proj\", \"env\"", project,
+			environment)
+	}
+	client = New(Config{})
+	if project, environment = client.ProjectID(), client.EnvironmentID(); project != "" ||
+		environment != "" {
+		t.Errorf("ProjectID(), EnvironmentID() without a scope = %q, %q, want none",
+			project, environment)
+	}
+}

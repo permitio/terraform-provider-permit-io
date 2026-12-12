@@ -368,5 +368,13 @@ func apiErrorCases() map[string]apiErrorCase {
 				from: `name            = "Users"`, to: `name            = "People"`,
 			},
 		},
+		"environment": {
+			object:     `environment "staging"`,
+			createPath: mockEnvironmentsPath,
+			update: &configUpdate{
+				path: mockEnvironmentsPath + "/staging",
+				from: `name = "Staging"`, to: `name = "Stage"`,
+			},
+		},
 	}
 }

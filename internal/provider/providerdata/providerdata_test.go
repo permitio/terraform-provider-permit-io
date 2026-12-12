@@ -62,6 +62,43 @@ func TestConfigure(t *testing.T) {
 	}
 }
 
+// TestConfigureWithoutEnvironment checks the provider data that
+// ConfigureWithoutEnvironment returns: none before the provider is configured, the
+// provider's data after, with an environment or without one, and none with an
+// error that names the type for anything else.
+func TestConfigureWithoutEnvironment(t *testing.T) {
+	data := &Data{API: apiclient.New(apiclient.Config{Key: "key", ProjectID: "proj",
+		EnvironmentID: "env"})}
+	withoutEnvironment := &Data{API: apiclient.New(apiclient.Config{Key: "key"})}
+	tests := []struct {
+		name         string
+		providerData any
+		want         *Data
+		wantError    string
+	}{
+		{name: "before the provider is configured"},
+		{name: "provider data", providerData: data, want: data},
+		{
+			name: "provider data without an environment", providerData: withoutEnvironment,
+			want: withoutEnvironment,
+		},
+		{
+			name: "another type", providerData: 1,
+			wantError: "Expected *providerdata.Data, got: int. Please report this issue " +
+				"to the provider developers.",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var resp resource.ConfigureResponse
+			got := ConfigureWithoutEnvironment(t.Context(),
+				resource.ConfigureRequest{ProviderData: tt.providerData}, &resp)
+			checkConfigure(t, "ConfigureWithoutEnvironment", got, resp.Diagnostics, tt.want,
+				"Unexpected Resource Configure Type", tt.wantError)
+		})
+	}
+}
+
 // summary returns want, after "Unexpected " and kind when it starts with a space.
 func summary(want, kind string) string {
 	if strings.HasPrefix(want, " ") {

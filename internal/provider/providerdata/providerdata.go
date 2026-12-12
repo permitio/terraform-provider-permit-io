@@ -43,24 +43,27 @@ func ConfigureDataSource(
 	return environmentData(request.ProviderData, "Data Source", &response.Diagnostics)
 }
 
-// environmentData returns data as the provider data, or nil when data is nil. It
-// adds an error to diags for any other type, which only a bug in the provider can
-// give, and for provider data without an environment, which a project-level or
-// organization-level API key gives when no environment is set. Without one, every
-// request would have an empty environment in its path, which the API answers 404,
-// so every object would look deleted.
+// ConfigureWithoutEnvironment returns the provider data of a resource that
+// manages objects outside an environment, such as an environment itself, or nil
+// before the provider is configured, when Terraform validates a configuration.
+// Unlike Configure, it takes provider data without an environment.
+func ConfigureWithoutEnvironment(
+	_ context.Context, request resource.ConfigureRequest, response *resource.ConfigureResponse,
+) *Data {
+	return providerData(request.ProviderData, "Resource", &response.Diagnostics)
+}
+
+// environmentData returns data as the provider data, as providerData does. It adds
+// an error to diags and returns nil for provider data without an environment,
+// which a project-level or organization-level API key gives when no environment is
+// set. Without one, every request would have an empty environment in its path,
+// which the API answers 404, so every object would look deleted.
 func environmentData(data any, kind string, diags *diag.Diagnostics) *Data {
-	if data == nil {
+	typed := providerData(data, kind, diags)
+	if typed == nil {
 		return nil
 	}
-	providerData, ok := data.(*Data)
-	if !ok {
-		diags.AddError("Unexpected "+kind+" Configure Type",
-			fmt.Sprintf("Expected *providerdata.Data, got: %T. Please report this issue "+
-				"to the provider developers.", data))
-		return nil
-	}
-	if providerData.API.EnvironmentID() == "" {
+	if typed.API.EnvironmentID() == "" {
 		diags.AddError("Missing Permit.io environment",
 			"This "+strings.ToLower(kind)+" works in a Permit.io environment, but the "+
 				"provider has none: its API key is a project-level or organization-level "+
@@ -69,5 +72,22 @@ func environmentData(data any, kind string, diags *diag.Diagnostics) *Data {
 				"environment to manage.")
 		return nil
 	}
-	return providerData
+	return typed
+}
+
+// providerData returns data as the provider data of a resource or data source of
+// kind, such as "Resource", or nil when data is nil. It adds an error to diags for
+// any other type, which only a bug in the provider can give.
+func providerData(data any, kind string, diags *diag.Diagnostics) *Data {
+	if data == nil {
+		return nil
+	}
+	typed, ok := data.(*Data)
+	if !ok {
+		diags.AddError("Unexpected "+kind+" Configure Type",
+			fmt.Sprintf("Expected *providerdata.Data, got: %T. Please report this issue "+
+				"to the provider developers.", data))
+		return nil
+	}
+	return typed
 }

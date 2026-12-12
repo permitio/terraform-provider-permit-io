@@ -72,9 +72,10 @@ func TestProviderSettingsPrecedence(t *testing.T) {
 	emptyEnv := map[string]string{"PERMITIO_API_KEY": "", "PERMITIO_API_URL": "",
 		"PERMITIO_TIMEOUT": "", "PERMITIO_PROJECT": "", "PERMITIO_ENVIRONMENT": ""}
 	blockSettings := providerSettings{apiKey: blockKey, apiURL: blockURL,
-		timeout:     30 * time.Second,
-		project:     setting{value: "block-project", source: "project"},
-		environment: setting{value: "block-environment", source: "environment"}}
+		timeout: 30 * time.Second,
+		project: setting{value: "block-project", source: "project", attribute: "project"},
+		environment: setting{value: "block-environment", source: "environment",
+			attribute: "environment"}}
 	tests := []struct {
 		name  string
 		block PermitProviderModel
@@ -89,8 +90,10 @@ func TestProviderSettingsPrecedence(t *testing.T) {
 			name: "environment when the block leaves the settings out", block: empty,
 			env: fromEnv,
 			want: providerSettings{apiKey: envKey, apiURL: envURL, timeout: 45 * time.Second,
-				project:     setting{value: "env-project", source: "PERMITIO_PROJECT"},
-				environment: setting{value: "env-environment", source: "PERMITIO_ENVIRONMENT"}},
+				project: setting{value: "env-project", source: "PERMITIO_PROJECT",
+					attribute: "project"},
+				environment: setting{value: "env-environment",
+					source: "PERMITIO_ENVIRONMENT", attribute: "environment"}},
 		},
 		{
 			name: "defaults when neither sets them", block: keyOnly,

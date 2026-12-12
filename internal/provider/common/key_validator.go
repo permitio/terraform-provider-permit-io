@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"regexp"
+	"strings"
 
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 )
@@ -18,6 +19,12 @@ var idShape = regexp.MustCompile(`^(?:[0-9a-fA-F]{32}|` +
 // without its dashes, in any case.
 func HasIDForm(value string) bool {
 	return idShape.MatchString(value)
+}
+
+// SameID reports whether a and b are the same Permit ID. The API sends IDs as 32
+// lower-case hex digits, and takes them with the dashes of a UUID too, in any case.
+func SameID(a, b string) bool {
+	return strings.EqualFold(strings.ReplaceAll(a, "-", ""), strings.ReplaceAll(b, "-", ""))
 }
 
 // KeyNotID returns a validator for an argument that names an object of

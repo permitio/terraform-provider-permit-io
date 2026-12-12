@@ -22,6 +22,8 @@ const (
 	mockFactsPath  = "/v2/facts/" + mockpermit.ProjectID + "/" + mockpermit.EnvironmentID
 	// mockElementsPath is where the mock serves the Elements configs.
 	mockElementsPath = "/v2/elements/" + mockpermit.ProjectID + "/" + mockpermit.EnvironmentID
+	// mockEnvironmentsPath is where the environments of the mock's project are.
+	mockEnvironmentsPath = "/v2/projects/" + mockpermit.ProjectID + "/envs"
 )
 
 // deletedObjectCase is one resource type in the tests of objects deleted outside
@@ -639,6 +641,16 @@ resource "permitio_group_resource_instance_role_assignment" "readers" {
 			stored:     "elements_configs/users",
 			deletePath: mockElementsPath + "/users",
 		},
+		{
+			name:       "environment",
+			routes:     []mockpermit.Routes{mockpermit.Environments},
+			setup:      noSetup,
+			config:     stagingEnvironmentConfig,
+			address:    "permitio_environment.staging",
+			readPath:   mockEnvironmentsPath + "/staging",
+			stored:     "environments/" + mockpermit.ProjectKey + ":staging",
+			deletePath: mockEnvironmentsPath + "/staging",
+		},
 	}
 }
 
@@ -846,5 +858,13 @@ resource "permitio_role" "reader" {
   resource    = permitio_resource.document.key
   permissions = ["read"]
   extends     = []
+}
+`
+
+// stagingEnvironmentConfig is an environment in the provider's project.
+const stagingEnvironmentConfig = `
+resource "permitio_environment" "staging" {
+  key  = "staging"
+  name = "Staging"
 }
 `

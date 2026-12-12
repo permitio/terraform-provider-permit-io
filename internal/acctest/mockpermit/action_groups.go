@@ -11,7 +11,7 @@ import (
 
 const actionGroupCollection = "resource_action_groups"
 
-// apiKeyForm is the spec's pattern for the key of an action group.
+// apiKeyForm is the spec's pattern for the key of an action group or an environment.
 var apiKeyForm = regexp.MustCompile(`^[A-Za-z0-9\-_]+$`)
 
 // ResourceActionGroups serves the action group operations that

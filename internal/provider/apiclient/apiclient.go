@@ -47,6 +47,12 @@ func New(config Config) *Client {
 	return &Client{config: config}
 }
 
+// ProjectID returns the ID of the project that the provider manages, or "" when
+// the provider has none.
+func (c *Client) ProjectID() string {
+	return c.config.ProjectID
+}
+
 // EnvironmentID returns the ID of the environment that the client's requests work
 // in, or "" when the provider has none.
 func (c *Client) EnvironmentID() string {

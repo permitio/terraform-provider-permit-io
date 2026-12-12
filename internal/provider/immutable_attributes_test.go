@@ -202,6 +202,25 @@ resource "permitio_elements_config" "this" {
 				{"key", "people"}, {"elements_type", "audit_log"},
 			},
 		},
+		{
+			// ModifyPlan, not a plan modifier in the schema, replaces an environment
+			// whose project changes.
+			resourceType: "permitio_environment",
+			routes:       []mockpermit.Routes{mockpermit.Environments},
+			config: func(v map[string]string) string {
+				return fmt.Sprintf(`
+resource "permitio_environment" "this" {
+  project = %q
+  key     = %q
+  name    = "Staging"
+}
+`, v["project"], v["key"])
+			},
+			base: map[string]string{"project": mockpermit.ProjectKey, "key": "staging"},
+			changes: []attributeChange{
+				{"key", "stage"}, {"project", mockpermit.OtherProjectKey},
+			},
+		},
 	}
 }
 

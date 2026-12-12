@@ -26,9 +26,9 @@ const (
 
 // ScopeLookups serves the reads with which the provider's Configure finds the
 // project and environment that its project and environment arguments name: a
-// project by key or ID, ProjectID or OtherProjectID, and an environment of
-// ProjectID by key or ID, EnvironmentID or OtherEnvironmentID. OtherProjectID has
-// no environments.
+// project by key or ID, ProjectID or OtherProjectID, and an environment of one by
+// key or ID: EnvironmentID or OtherEnvironmentID of ProjectID, or one that
+// Environments created.
 var ScopeLookups = Routes{
 	{"GET " + projectPattern, scopePackage + ".readProject (HTTP)", (*Server).getProject},
 	{
@@ -39,12 +39,6 @@ var ScopeLookups = Routes{
 
 // projects are the projects the fake reads, by ID, with their keys.
 var projects = map[string]string{ProjectID: ProjectKey, OtherProjectID: OtherProjectKey}
-
-// environments are the environments of ProjectID the fake reads, by ID, with their
-// keys.
-var environments = map[string]string{
-	EnvironmentID: EnvironmentKey, OtherEnvironmentID: OtherEnvironmentKey,
-}
 
 // lookup returns the ID and key of the object in objects, a map of keys by ID,
 // whose key or ID is keyOrID.
@@ -66,22 +60,5 @@ func (s *Server) getProject(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, http.StatusOK, map[string]any{
 		"key": key, "id": id, "organization_id": OrganizationID, "name": key,
 		"created_at": timestamp, "updated_at": timestamp,
-	})
-}
-
-func (s *Server) getEnvironment(w http.ResponseWriter, r *http.Request) {
-	projectID, _, found := lookup(projects, r.PathValue("project"))
-	if !found {
-		s.writeError(w, http.StatusNotFound, "NOT_FOUND", "project not found")
-		return
-	}
-	id, key, found := lookup(environments, r.PathValue("environment"))
-	if !found || projectID != ProjectID {
-		s.writeError(w, http.StatusNotFound, "NOT_FOUND", "environment not found")
-		return
-	}
-	s.writeJSON(w, http.StatusOK, map[string]any{
-		"key": key, "id": id, "organization_id": OrganizationID, "project_id": ProjectID,
-		"name": key, "created_at": timestamp, "updated_at": timestamp,
 	})
 }

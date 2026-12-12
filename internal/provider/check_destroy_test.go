@@ -99,6 +99,8 @@ func testAccObjectExists(
 		return testAccDerivationConditionsSet(ctx, client, attrs)
 	case "permitio_elements_config":
 		return testAccElementsConfigExists(ctx, attrs["key"])
+	case "permitio_environment":
+		return testAccEnvironmentExists(ctx, attrs["project_id"], attrs["key"])
 	default:
 		return false, fmt.Errorf("no destroy check for resource type %s", rs.Type)
 	}
@@ -294,6 +296,17 @@ func testAccGroupExists(ctx context.Context, resourceType, key string) (bool, er
 	return testAccExistsFromErr(err)
 }
 
+// testAccEnvironmentExists reads the environment with key key in the project with
+// ID projectID.
+func testAccEnvironmentExists(ctx context.Context, projectID, key string) (bool, error) {
+	api, err := testAccAPIClient(ctx)
+	if err != nil {
+		return false, err
+	}
+	err = api.Do(ctx, http.MethodGet, api.ProjectsURL(projectID, "envs", key), nil, nil)
+	return testAccExistsFromErr(err)
+}
+
 func testAccExistsFromErr(err error) (bool, error) {
 	if err == nil {
 		return true, nil
@@ -364,25 +377,26 @@ func testResourceState(resourceType string, attrs map[string]string) *terraform.
 
 func TestCheckDestroy(t *testing.T) {
 	const (
-		resourceGet   = "GET /v2/schema/proj/env/resources/tfacc-1-doc"
-		globalRoleGet = "GET /v2/schema/proj/env/roles/tfacc-1-admin"
-		fileRoleGet   = "GET /v2/schema/proj/env/resources/tfacc-1-file/roles/tfacc-1-reader"
-		userSetGet    = "GET /v2/schema/proj/env/condition_sets/tfacc-1-users"
-		resSetGet     = "GET /v2/schema/proj/env/condition_sets/tfacc-1-docs"
-		proxyGet      = "GET /v2/facts/proj/env/proxy_configs/tfacc-1-proxy"
-		relationGet   = "GET /v2/schema/proj/env/resources/tfacc-1-file/relations/tfacc-1-parent"
-		attributeGet  = "GET /v2/schema/proj/env/resources/__user/attributes/tfacc_1_attr"
-		tenantGet     = "GET /v2/facts/proj/env/tenants/tfacc-1-acme"
-		toRoleGet     = "GET /v2/schema/proj/env/resources/tfacc-1-file/roles/tfacc-1-admin"
-		instanceGet   = "GET /v2/facts/proj/env/resource_instances/tfacc-1-doc:tfacc-1-readme"
-		assignments   = "GET /v2/facts/proj/env/role_assignments"
-		groupRoles    = "GET /v2/schema/proj/env/groups/tfacc-1-team/roles"
-		actionGroup   = "GET /v2/schema/proj/env/resources/tfacc-1-doc/action_groups/tfacc-1-editors"
-		userGet       = "GET /v2/facts/proj/env/users/tfacc-1-alice"
-		tuples        = "GET /v2/facts/proj/env/relationship_tuples"
-		groupGet      = "GET /v2/schema/proj/env/groups/direct/tfacc-1-type:tfacc-1-team"
-		conditionsGet = "GET /v2/schema/proj/env/resources/tfacc-1-file/roles/tfacc-1-editor"
-		elementsGet   = "GET /v2/elements/proj/env/config/tfacc-1-users"
+		resourceGet    = "GET /v2/schema/proj/env/resources/tfacc-1-doc"
+		globalRoleGet  = "GET /v2/schema/proj/env/roles/tfacc-1-admin"
+		fileRoleGet    = "GET /v2/schema/proj/env/resources/tfacc-1-file/roles/tfacc-1-reader"
+		userSetGet     = "GET /v2/schema/proj/env/condition_sets/tfacc-1-users"
+		resSetGet      = "GET /v2/schema/proj/env/condition_sets/tfacc-1-docs"
+		proxyGet       = "GET /v2/facts/proj/env/proxy_configs/tfacc-1-proxy"
+		relationGet    = "GET /v2/schema/proj/env/resources/tfacc-1-file/relations/tfacc-1-parent"
+		attributeGet   = "GET /v2/schema/proj/env/resources/__user/attributes/tfacc_1_attr"
+		tenantGet      = "GET /v2/facts/proj/env/tenants/tfacc-1-acme"
+		toRoleGet      = "GET /v2/schema/proj/env/resources/tfacc-1-file/roles/tfacc-1-admin"
+		instanceGet    = "GET /v2/facts/proj/env/resource_instances/tfacc-1-doc:tfacc-1-readme"
+		assignments    = "GET /v2/facts/proj/env/role_assignments"
+		groupRoles     = "GET /v2/schema/proj/env/groups/tfacc-1-team/roles"
+		actionGroup    = "GET /v2/schema/proj/env/resources/tfacc-1-doc/action_groups/tfacc-1-editors"
+		userGet        = "GET /v2/facts/proj/env/users/tfacc-1-alice"
+		tuples         = "GET /v2/facts/proj/env/relationship_tuples"
+		groupGet       = "GET /v2/schema/proj/env/groups/direct/tfacc-1-type:tfacc-1-team"
+		conditionsGet  = "GET /v2/schema/proj/env/resources/tfacc-1-file/roles/tfacc-1-editor"
+		environmentGet = "GET /v2/projects/tfacc-1-project-id/envs/tfacc-1-staging"
+		elementsGet    = "GET /v2/elements/proj/env/config/tfacc-1-users"
 	)
 	state := testState(map[string]*terraform.ResourceState{
 		"permitio_resource.doc": testResourceState("permitio_resource",
@@ -446,6 +460,11 @@ func TestCheckDestroy(t *testing.T) {
 			map[string]string{"resource": "tfacc-1-file", "role": "tfacc-1-editor"}),
 		"permitio_elements_config.users": testResourceState("permitio_elements_config",
 			map[string]string{"key": "tfacc-1-users"}),
+		"permitio_environment.staging": testResourceState("permitio_environment",
+			map[string]string{
+				"key": "tfacc-1-staging", "project": "tfacc-1-project",
+				"project_id": "tfacc-1-project-id",
+			}),
 		"data.permitio_user_attribute.lookup": testResourceState("permitio_user_attribute",
 			map[string]string{"key": "tfacc_1_lookup"}),
 	})
@@ -706,6 +725,20 @@ func TestCheckDestroy(t *testing.T) {
 			},
 			wantErr: "checking that permitio_group.team was destroyed",
 		},
+		{
+			name: "an environment that still exists fails",
+			replies: map[string]fakeReply{
+				environmentGet: {http.StatusOK, `{"key":"tfacc-1-staging"}`},
+			},
+			wantErr: "permitio_environment.staging still exists",
+		},
+		{
+			name: "an error reading an environment is not a 404",
+			replies: map[string]fakeReply{
+				environmentGet: {http.StatusForbidden, `{}`},
+			},
+			wantErr: "checking that permitio_environment.staging was destroyed",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -727,7 +760,7 @@ func TestCheckDestroy(t *testing.T) {
 				resourceGet, globalRoleGet, fileRoleGet, userSetGet, resSetGet,
 				proxyGet, relationGet, attributeGet, tenantGet, toRoleGet, instanceGet,
 				assignments, assignments, groupRoles, actionGroup, userGet, tuples,
-				groupGet, conditionsGet,
+				groupGet, conditionsGet, environmentGet,
 				elementsGet,
 			}))
 			if got := requests(); !slices.Equal(got, want) {
