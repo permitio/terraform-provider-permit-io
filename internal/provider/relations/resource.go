@@ -33,8 +33,11 @@ func (c *RelationResource) Metadata(_ context.Context, request resource.Metadata
 }
 
 func (c *RelationResource) Configure(ctx context.Context, request resource.ConfigureRequest, response *resource.ConfigureResponse) {
-	permitClient := common.Configure(ctx, request, response)
-	c.client = relationClient{client: permitClient}
+	data := common.Configure(ctx, request, response)
+	if data == nil {
+		return
+	}
+	c.client = relationClient{client: data.Client}
 }
 
 func (c *RelationResource) Schema(_ context.Context, _ resource.SchemaRequest, response *resource.SchemaResponse) {

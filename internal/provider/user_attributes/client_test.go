@@ -15,7 +15,6 @@ import (
 	"github.com/permitio/permit-golang/pkg/permit"
 	"github.com/permitio/terraform-provider-permit-io/internal/acctest/mockpermit"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
-	"github.com/permitio/terraform-provider-permit-io/internal/provider/config"
 )
 
 // TestErrorsRedactCredentials answers each call of the client, which the resource
@@ -30,7 +29,8 @@ func TestErrorsRedactCredentials(t *testing.T) {
 		_, _ = io.WriteString(w, mockpermit.CredentialsBody)
 	}))
 	defer server.Close()
-	useProviderAPIKey(t, mockpermit.APIKey)
+	// As the provider's Configure does with its API key, until the test ends.
+	t.Cleanup(common.ReplaceRedactedAPIKeys(mockpermit.APIKey))
 	client := userAttributesClient{client: permit.NewPermit(
 		permitConfig.NewConfigBuilder(mockpermit.APIKey).
 			WithApiUrl(server.URL).
@@ -78,21 +78,6 @@ func TestErrorsRedactCredentials(t *testing.T) {
 			}
 		})
 	}
-}
-
-// useProviderAPIKey makes apiKey the API key of the provider's configuration until
-// the test ends, as the provider's Configure does.
-func useProviderAPIKey(t *testing.T, apiKey string) {
-	t.Helper()
-	previous := config.GetAPI()
-	config.SetAPI(config.API{Key: apiKey})
-	t.Cleanup(func() {
-		if previous == nil {
-			config.SetAPI(config.API{})
-			return
-		}
-		config.SetAPI(*previous)
-	})
 }
 
 // TestReadUnreadableType answers the client's Read with a user attribute and checks

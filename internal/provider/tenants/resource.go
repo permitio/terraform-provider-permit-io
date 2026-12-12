@@ -2,6 +2,7 @@ package tenants
 
 import (
 	"context"
+
 	"github.com/hashicorp/terraform-plugin-framework-jsontypes/jsontypes"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
@@ -25,8 +26,11 @@ type TenantResource struct {
 }
 
 func (r *TenantResource) Configure(ctx context.Context, request resource.ConfigureRequest, response *resource.ConfigureResponse) {
-	permitClient := common.Configure(ctx, request, response)
-	r.client = tenantClient{client: permitClient}
+	data := common.Configure(ctx, request, response)
+	if data == nil {
+		return
+	}
+	r.client = tenantClient{client: data.Client}
 }
 
 func (r *TenantResource) Metadata(_ context.Context, request resource.MetadataRequest, response *resource.MetadataResponse) {

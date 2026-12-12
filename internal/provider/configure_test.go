@@ -23,7 +23,7 @@ import (
 	"github.com/permitio/permit-golang/pkg/models"
 	"github.com/permitio/permit-golang/pkg/permit"
 	"github.com/permitio/terraform-provider-permit-io/internal/acctest/mockpermit"
-	globalconfig "github.com/permitio/terraform-provider-permit-io/internal/provider/config"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
 )
 
 // configure runs the provider's Configure with an empty provider block, so the
@@ -71,11 +71,15 @@ func configuredClient(t *testing.T) *permit.Client {
 	if resp.Diagnostics.HasError() {
 		t.Fatalf("Configure() diagnostics = %v, want none", resp.Diagnostics)
 	}
-	client, ok := resp.ResourceData.(*permit.Client)
+	data, ok := resp.ResourceData.(*common.ProviderData)
 	if !ok {
-		t.Fatalf("Configure() ResourceData is %T, want *permit.Client", resp.ResourceData)
+		t.Fatalf("Configure() ResourceData is %T, want *common.ProviderData", resp.ResourceData)
 	}
-	return client
+	if resp.DataSourceData != data {
+		t.Errorf("Configure() DataSourceData = %v, want the ResourceData, %v",
+			resp.DataSourceData, data)
+	}
+	return data.Client
 }
 
 // TestConfigureResolvesScopeOnce creates 50 tenants at once through the client
@@ -561,7 +565,12 @@ func TestConfigureNormalizesAPIURL(t *testing.T) {
 				if got := count.Load(); got != 1 {
 					t.Errorf("scope requests = %d, want 1", got)
 				}
-				if got := globalconfig.GetAPI().URL; got != serverURL {
+				data, ok := resp.ResourceData.(*common.ProviderData)
+				if !ok {
+					t.Fatalf("Configure() ResourceData is %T, want *common.ProviderData",
+						resp.ResourceData)
+				}
+				if got := data.API.URL; got != serverURL {
 					t.Errorf("API URL of the provider's own requests = %q, want %q", got, serverURL)
 				}
 			})

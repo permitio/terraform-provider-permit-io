@@ -73,10 +73,12 @@ func (s *Server) listTenants(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, http.StatusOK, page.of(tenants))
 }
 
+// getTenant returns the tenant in the path, found by key or ID, as the API finds
+// it.
 func (s *Server) getTenant(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	tenant, ok := s.collection(tenantCollection)[r.PathValue("tenant_id")]
+	tenant, ok := s.find(tenantCollection, r.PathValue("tenant_id"))
 	if !ok {
 		s.writeError(w, http.StatusNotFound, "NOT_FOUND", "tenant not found")
 		return

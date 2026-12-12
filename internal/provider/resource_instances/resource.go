@@ -2,6 +2,8 @@ package resource_instances
 
 import (
 	"context"
+	"strings"
+
 	"github.com/hashicorp/terraform-plugin-framework-jsontypes/jsontypes"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
@@ -10,7 +12,6 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
-	"strings"
 )
 
 // Ensure the implementation satisfies the expected interfaces.
@@ -29,8 +30,11 @@ type ResourceInstanceResource struct {
 }
 
 func (r *ResourceInstanceResource) Configure(ctx context.Context, request resource.ConfigureRequest, response *resource.ConfigureResponse) {
-	permitClient := common.Configure(ctx, request, response)
-	r.client = resourceInstanceClient{client: permitClient}
+	data := common.Configure(ctx, request, response)
+	if data == nil {
+		return
+	}
+	r.client = resourceInstanceClient{client: data.Client}
 }
 
 func (r *ResourceInstanceResource) Metadata(_ context.Context, request resource.MetadataRequest, response *resource.MetadataResponse) {

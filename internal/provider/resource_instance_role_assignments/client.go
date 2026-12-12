@@ -3,7 +3,6 @@ package resource_instance_role_assignments
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -27,14 +26,9 @@ type resourceInstanceRoleAssignmentClient struct {
 	// client assigns and unassigns the role.
 	client *permit.Client
 	// api is the provider's connection to the Permit API, which Read lists the
-	// assignment through. It is nil when the provider has not been configured.
-	api *config.API
+	// assignment through.
+	api config.API
 }
-
-// errNotConfigured is the error of a read made before the provider was configured,
-// when there is no API URL, API key or HTTP client to send it with.
-var errNotConfigured = errors.New("the Permit.io provider is not configured, so there is " +
-	"no API URL, API key or HTTP client to send the request with")
 
 func (c *resourceInstanceRoleAssignmentClient) Create(ctx context.Context, plan *ResourceInstanceRoleAssignmentModel) error {
 	resourceInstance := fmt.Sprintf("%s:%s", plan.Resource.ValueString(), plan.ResourceInstance.ValueString())
@@ -91,9 +85,6 @@ func (c *resourceInstanceRoleAssignmentClient) Read(ctx context.Context, data Re
 func (c *resourceInstanceRoleAssignmentClient) listAssignmentsPage(ctx context.Context,
 	data ResourceInstanceRoleAssignmentModel, resourceInstance string, page int,
 ) ([]models.RoleAssignmentRead, error) {
-	if c.api == nil || c.api.HTTPClient == nil {
-		return nil, errNotConfigured
-	}
 	query := url.Values{
 		"user":              {data.User.ValueString()},
 		"role":              {data.Role.ValueString()},

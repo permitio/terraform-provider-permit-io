@@ -168,19 +168,23 @@ func TestRoutesAreServedOnlyWhenRequested(t *testing.T) {
 }
 
 // TestAllRouteSetsTogether checks that every route set can be served by one mock,
-// which a test with every resource type needs: none of their patterns conflict.
+// which a test with every resource type needs, also where two patterns conflict in
+// one http.ServeMux, as the group roles list and the direct group read do.
 func TestAllRouteSetsTogether(t *testing.T) {
 	var sets []Routes
 	for _, name := range slices.Sorted(maps.Keys(routeSets)) {
 		sets = append(sets, routeSets[name])
 	}
 	m := New(t, sets...)
+	m.AddGroup("developers", "acme")
 
 	send(t, m, http.MethodPost, resourcesPath, `{"key": "file", "name": "File", "actions": {}}`,
 		http.StatusOK)
 	send(t, m, http.MethodPost, rolesPath, `{"key": "admin", "name": "Admin"}`, http.StatusOK)
+	send(t, m, http.MethodGet, developerRolesPath, "", http.StatusOK)
+	send(t, m, http.MethodGet, schemaPath+"/groups/direct/developers", "", http.StatusOK)
 
-	wantStoredKeys(t, m, "resources/file", "roles/admin")
+	wantStoredKeys(t, m, "groups/developers", "resources/file", "roles/admin")
 }
 
 func TestWrongAuthorizationFailsTheTest(t *testing.T) {
@@ -413,6 +417,7 @@ func TestTenantState(t *testing.T) {
 	check(http.MethodPost, tenantsPath, `{"key":"beta","name":"Beta"}`, http.StatusOK, other)
 	check(http.MethodGet, tenantsPath+"/acme", "", http.StatusOK, created)
 	check(http.MethodGet, tenantsPath+"/beta", "", http.StatusOK, other)
+	check(http.MethodGet, tenantsPath+"/"+ObjectID(2), "", http.StatusOK, other)
 	check(http.MethodGet, tenantsPath+"/missing", "", http.StatusNotFound, nil)
 	check(http.MethodPost, tenantsPath, `{"key":"acme","name":"Again"}`, http.StatusConflict, nil)
 	check(http.MethodPatch, tenantsPath+"/acme", `{"key":"acme2"}`,
@@ -557,5 +562,26 @@ func TestCheckJSONBody(t *testing.T) {
 				t.Errorf("CheckJSONBody() = %v, want an error containing %q", err, tt.wantError)
 			}
 		})
+	}
+}
+
+// TestRegisterReportsConflicts checks that register adds a pattern to a mux that
+// holds none it conflicts with, and reports a conflict instead of panicking.
+func TestRegisterReportsConflicts(t *testing.T) {
+	mux := http.NewServeMux()
+	noop := func(http.ResponseWriter, *http.Request) {}
+
+	if !register(mux, "GET "+groupRolesPattern, noop) {
+		t.Error("register(GET group roles) = false on an empty mux, want true")
+	}
+	if register(mux, "GET "+directGroupPattern, noop) {
+		t.Error("register(GET direct group) = true next to GET group roles, want false")
+	}
+	if !register(mux, "POST "+groupRolesPattern, noop) {
+		t.Error("register(POST group roles) = false, want true: it conflicts with no pattern")
+	}
+	if _, pattern := mux.Handler(httptest.NewRequestWithContext(t.Context(), http.MethodGet,
+		"/v2/schema/p/e/groups/direct/developers", nil)); pattern != "" {
+		t.Errorf("the mux routes the direct group read to %q, want no route", pattern)
 	}
 }

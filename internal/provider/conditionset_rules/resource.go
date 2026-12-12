@@ -3,14 +3,14 @@ package conditionsetrules
 import (
 	"context"
 	"fmt"
+	"strings"
+
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
-	"github.com/permitio/permit-golang/pkg/permit"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
-	"strings"
 )
 
 // Ensure the implementation satisfies the expected interfaces.
@@ -28,22 +28,12 @@ type ConditionSetRuleResource struct {
 	client ConditionSetRuleClient
 }
 
-func (c *ConditionSetRuleResource) Configure(_ context.Context, request resource.ConfigureRequest, response *resource.ConfigureResponse) {
-	if request.ProviderData == nil {
+func (c *ConditionSetRuleResource) Configure(ctx context.Context, request resource.ConfigureRequest, response *resource.ConfigureResponse) {
+	data := common.Configure(ctx, request, response)
+	if data == nil {
 		return
 	}
-
-	permitClient, ok := request.ProviderData.(*permit.Client)
-
-	if !ok {
-		response.Diagnostics.AddError(
-			"Unexpected Resource Configure Type",
-			fmt.Sprintf("Expected *permit.Client, got: %T. Please report this issue to the provider developers.", request.ProviderData),
-		)
-		return
-	}
-
-	c.client = ConditionSetRuleClient{client: permitClient}
+	c.client = ConditionSetRuleClient{client: data.Client}
 }
 
 func (c *ConditionSetRuleResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {

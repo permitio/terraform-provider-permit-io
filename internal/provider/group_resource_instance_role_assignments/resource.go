@@ -5,14 +5,14 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
-	"github.com/permitio/permit-golang/pkg/permit"
+	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
-	"github.com/permitio/terraform-provider-permit-io/internal/provider/config"
 )
 
 var (
@@ -29,22 +29,14 @@ type GroupResourceInstanceRoleAssignmentResource struct {
 	client groupResourceInstanceRoleAssignmentClient
 }
 
-func (r *GroupResourceInstanceRoleAssignmentResource) Configure(_ context.Context, request resource.ConfigureRequest, response *resource.ConfigureResponse) {
-	if request.ProviderData == nil {
+func (r *GroupResourceInstanceRoleAssignmentResource) Configure(ctx context.Context, request resource.ConfigureRequest, response *resource.ConfigureResponse) {
+	data := common.Configure(ctx, request, response)
+	if data == nil {
 		return
 	}
-
-	if _, ok := request.ProviderData.(*permit.Client); !ok {
-		response.Diagnostics.AddError(
-			"Unexpected Resource Configure Type",
-			fmt.Sprintf("Expected *permit.Client, got: %T.", request.ProviderData),
-		)
-		return
-	}
-
-	// The requests go through the connection the provider's Configure stored with
-	// the SDK client, not through the SDK.
-	r.client = groupResourceInstanceRoleAssignmentClient{api: config.GetAPI()}
+	// The requests go through the provider's own connection, not through the SDK,
+	// except the tenant read of an import.
+	r.client = groupResourceInstanceRoleAssignmentClient{api: data.API, client: data.Client}
 }
 
 func (r *GroupResourceInstanceRoleAssignmentResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -102,11 +94,13 @@ func (r *GroupResourceInstanceRoleAssignmentResource) Schema(_ context.Context, 
 			},
 			"tenant": schema.StringAttribute{
 				Required: true,
-				MarkdownDescription: "The key of the tenant the resource instance belongs to. " +
-					"Use the key, not the ID. Permit does not return the tenant of a group's " +
-					"role, so a refresh or an import cannot check it: an import with another " +
-					"tenant succeeds. When Permit answers the removal of the assignment with " +
-					"not found, the destroy fails if the group still has the role.",
+				MarkdownDescription: "The key of the group's tenant. Use the key, not the ID. " +
+					"Permit keeps a group's roles in the group's tenant, whatever tenant the " +
+					"assignment names. Permit does not return the tenant of a group's role, so " +
+					"a refresh cannot check it, but an import fails when it is not the group's " +
+					"tenant, and an import by the tenant's ID stores its key. When Permit " +
+					"answers the removal of the assignment with not found, the destroy fails " +
+					"if the group still has the role.",
 				PlanModifiers: []planmodifier.String{
 					stringplanmodifier.RequiresReplace(),
 				},
@@ -195,9 +189,52 @@ func assignmentID(model GroupResourceInstanceRoleAssignmentModel) string {
 }
 
 // ImportState imports an assignment by the keys of its group, role, resource,
-// resource instance and tenant.
+// resource instance and tenant. Permit keeps a group's roles in the group's tenant,
+// whatever tenant a request names, and does not return the tenant of a role, so
+// the import fails when the tenant is not the group's: Read cannot tell. An import
+// that names the group's tenant by ID stores its key, which the configuration
+// names, so the next plan does not replace the assignment. When the group does not
+// exist, Read finds no assignment and Terraform reports that there is nothing to
+// import.
 func (r *GroupResourceInstanceRoleAssignmentResource) ImportState(
 	ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse,
 ) {
 	common.ImportState(ctx, "group:role:resource:resource_instance:tenant", req, resp)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	var data GroupResourceInstanceRoleAssignmentModel
+	resp.Diagnostics.Append(resp.State.Get(ctx, &data)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	group, tenant := data.Group.ValueString(), data.Tenant.ValueString()
+
+	groupTenant, err := r.client.groupTenant(ctx, group)
+	if common.IsNotFoundErr(err) {
+		return
+	}
+	if err != nil {
+		resp.Diagnostics.AddError("Unable to import group resource instance role assignment",
+			common.APIErrorDetail("read", "group", group, err))
+		return
+	}
+	key, same, err := r.client.groupTenantKey(ctx, tenant, groupTenant)
+	if err != nil {
+		resp.Diagnostics.AddError("Unable to import group resource instance role assignment",
+			common.APIErrorDetail("read", "tenant", tenant, err))
+		return
+	}
+	if same {
+		resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("tenant"), key)...)
+		return
+	}
+	data.Tenant = types.StringValue(groupTenant)
+	resp.Diagnostics.AddAttributeError(path.Root("tenant"),
+		"Tenant is not the group's tenant",
+		fmt.Sprintf("The import ID %q names tenant %q, but group %q belongs to tenant "+
+			"%q. Permit keeps a group's roles in the group's tenant, whatever tenant the "+
+			"assignment names. Import the assignment as %q, and set tenant to %q in "+
+			"the configuration.", req.ID, tenant, group, groupTenant,
+			assignmentID(data), groupTenant))
 }

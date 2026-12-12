@@ -2,7 +2,6 @@ package proxy_configs
 
 import (
 	"context"
-	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -31,41 +30,13 @@ func TestHTTPRoutesMatchTheClient(t *testing.T) {
 	mockpermit.CheckHTTPRoutes(t, mockpermit.ProxyConfigs,
 		map[string]func(ctx context.Context, url string){
 			"proxy_configs.update (HTTP)": func(ctx context.Context, url string) {
-				client := proxyConfigClient{api: &config.API{
+				client := proxyConfigClient{api: config.API{
 					HTTPClient: httpclient.New("test"), URL: url, Key: mockpermit.APIKey,
 					ProjectID: mockpermit.ProjectID, EnvironmentID: mockpermit.EnvironmentID,
 				}}
 				_, _ = client.update(ctx, model, nil)
 			},
 		})
-}
-
-// TestUpdateNeedsTheProviderConfiguration checks that an update fails with a clear
-// error, and sends nothing, before the provider is configured.
-func TestUpdateNeedsTheProviderConfiguration(t *testing.T) {
-	tests := map[string]struct {
-		api  *config.API
-		want error
-	}{
-		"not configured": {api: nil, want: errNotConfigured},
-		"no HTTP client": {
-			api: &config.API{
-				URL: "http://127.0.0.1:1", ProjectID: "project", EnvironmentID: "env",
-			},
-			want: errNotConfigured,
-		},
-	}
-	for name, tt := range tests {
-		t.Run(name, func(t *testing.T) {
-			client := proxyConfigClient{api: tt.api}
-
-			_, err := client.update(t.Context(), proxyConfigModel{}, nil)
-
-			if !errors.Is(err, tt.want) {
-				t.Errorf("update error = %v, want %v", err, tt.want)
-			}
-		})
-	}
 }
 
 // TestUpdateErrorRedactsCredentials answers the update with a 422 that echoes the
@@ -89,7 +60,7 @@ func TestUpdateErrorRedactsCredentials(t *testing.T) {
 		_, _ = io.WriteString(w, mockpermit.CredentialsBody)
 	}))
 	defer server.Close()
-	client := proxyConfigClient{api: &config.API{
+	client := proxyConfigClient{api: config.API{
 		HTTPClient: httpclient.New("test"), URL: server.URL, Key: mockpermit.APIKey,
 		ProjectID: mockpermit.ProjectID, EnvironmentID: mockpermit.EnvironmentID,
 	}}
@@ -139,7 +110,7 @@ func TestUpdateUnexpectedSuccessHidesTheBody(t *testing.T) {
 					_, _ = io.WriteString(w, mockpermit.CredentialsBody)
 				}))
 			defer server.Close()
-			client := proxyConfigClient{api: &config.API{
+			client := proxyConfigClient{api: config.API{
 				HTTPClient: httpclient.New("test"), URL: server.URL, Key: mockpermit.APIKey,
 				ProjectID: mockpermit.ProjectID, EnvironmentID: mockpermit.EnvironmentID,
 			}}

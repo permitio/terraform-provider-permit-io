@@ -11,6 +11,7 @@ const (
 	groupCollection     = "groups"
 	groupRoleCollection = "group_roles"
 	groupRolesPattern   = "/v2/schema/{proj_id}/{env_id}/groups/{group_instance_key}/roles"
+	directGroupPattern  = "/v2/schema/{proj_id}/{env_id}/groups/direct/{group_instance_key}"
 	// groupRolesPackage is the provider package that sends the group role requests
 	// with net/http.
 	groupRolesPackage = "group_resource_instance_role_assignments"
@@ -18,8 +19,9 @@ const (
 
 // GroupRoles serves the group role requests that
 // permitio_group_resource_instance_role_assignment builds itself with net/http:
-// assign a role on a resource instance to a group, remove it, and list the group's
-// roles a page at a time. The group must have been added with AddGroup. A body
+// assign a role on a resource instance to a group, remove it, list the group's
+// roles a page at a time, and read the group, which an import does to check its
+// tenant. The group must have been added with AddGroup. A body
 // names the role, its resource, the resource instance and the tenant by key. The
 // API also creates a relation, relationships and a derivation for an assignment;
 // the fake does not model them, since the provider never reads them. It fails the
@@ -35,6 +37,10 @@ var GroupRoles = Routes{
 	{
 		"DELETE " + groupRolesPattern, groupRolesPackage + ".Delete (HTTP)",
 		(*Server).removeGroupRole,
+	},
+	{
+		"GET " + directGroupPattern, groupRolesPackage + ".groupTenant (HTTP)",
+		(*Server).getDirectGroup,
 	},
 }
 
@@ -178,4 +184,16 @@ func (s *Server) listGroupRoles(w http.ResponseWriter, r *http.Request) {
 		"total_count": len(roles),
 		"page_count":  page.count(roles),
 	})
+}
+
+// getDirectGroup returns the group in the path, found by key or ID.
+func (s *Server) getDirectGroup(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	group, ok := s.find(groupCollection, r.PathValue("group_instance_key"))
+	if !ok {
+		s.writeError(w, http.StatusNotFound, "NOT_FOUND", "group not found")
+		return
+	}
+	s.writeJSON(w, http.StatusOK, group)
 }

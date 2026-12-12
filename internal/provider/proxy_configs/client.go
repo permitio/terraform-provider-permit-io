@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -19,15 +18,9 @@ import (
 type proxyConfigClient struct {
 	client *permit.Client
 	// api is the provider's connection to the Permit API, which update sends its
-	// request through, since the SDK cannot send should_delete. It is nil when the
-	// provider has not been configured.
-	api *config.API
+	// request through, since the SDK cannot send should_delete.
+	api config.API
 }
-
-// errNotConfigured is the error of an update made before the provider was
-// configured, when there is no API URL, API key or HTTP client to send it with.
-var errNotConfigured = errors.New("the Permit.io provider is not configured, so there is " +
-	"no API URL, API key or HTTP client to send the request with")
 
 // create creates the planned proxy config and returns it as the API returned it,
 // with its mapping rules matched to the planned ones by orderMappingRules, and
@@ -93,9 +86,6 @@ func (c *proxyConfigClient) storedMappingRules(
 func (c *proxyConfigClient) update(
 	ctx context.Context, plan proxyConfigModel, stored []mappingRuleModel,
 ) (proxyConfigModel, error) {
-	if c.api == nil || c.api.HTTPClient == nil {
-		return proxyConfigModel{}, errNotConfigured
-	}
 	patch, err := plan.toProxyConfigPatch(ctx, stored)
 	if err != nil {
 		return proxyConfigModel{}, err

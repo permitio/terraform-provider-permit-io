@@ -3,6 +3,8 @@ package roles
 import (
 	"context"
 	"fmt"
+	"strings"
+
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
@@ -11,7 +13,6 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
-	"strings"
 )
 
 // Ensure the implementation satisfies the expected interfaces.
@@ -30,8 +31,11 @@ type RoleResource struct {
 }
 
 func (r *RoleResource) Configure(ctx context.Context, request resource.ConfigureRequest, response *resource.ConfigureResponse) {
-	permitClient := common.Configure(ctx, request, response)
-	r.client = roleClient{client: permitClient}
+	data := common.Configure(ctx, request, response)
+	if data == nil {
+		return
+	}
+	r.client = roleClient{client: data.Client}
 }
 
 func (r *RoleResource) Metadata(_ context.Context, request resource.MetadataRequest, response *resource.MetadataResponse) {

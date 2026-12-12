@@ -104,10 +104,11 @@ const maxMessageLength = 1000
 // response's HTTP status and the message in its body, or the body itself when it
 // has no message, cut to maxMessageLength bytes. For any other error, including one
 // about a successful response, such as a body the SDK cannot decode, the detail
-// ends with err's text. Both the body and the detail are redacted by
-// RedactCredentials with the provider's API key, whichever error they come from:
-// the SDK's, the generated client's that ResourceAttributes returns, or an
-// APIStatusError. Request headers are never read. An empty key is left out.
+// ends with err's text. Both the body and the detail are redacted as
+// RedactCredentials redacts them, of the API key of every provider configuration
+// that AddRedactedAPIKey added, whichever error they come from: the SDK's, the
+// generated client's that ResourceAttributes returns, or an APIStatusError.
+// Request headers are never read. An empty key is left out.
 func APIErrorDetail(operation, objectType, key string, err error) string {
 	object := objectType
 	if key != "" {
@@ -124,10 +125,10 @@ func describeError(err error) string {
 	if err == nil {
 		return "unknown error"
 	}
-	apiKey := providerAPIKey()
+	apiKeys := providerAPIKeys()
 	status, body, apiErrText := findAPIResponse(err)
 	if status < http.StatusMultipleChoices {
-		return RedactCredentials(err.Error(), apiKey)
+		return redactCredentials(err.Error(), apiKeys)
 	}
 	// Keep the context that the provider's own wrapping put in front of the API error.
 	prefix, wrapped := strings.CutSuffix(err.Error(), apiErrText)
@@ -137,10 +138,10 @@ func describeError(err error) string {
 	text := fmt.Sprintf("%s%d %s", prefix, status, http.StatusText(status))
 	// The body is redacted before its message is taken out of it, since the JSON
 	// keys that name credentials are gone from the message.
-	if message := apiMessage(RedactCredentials(body, apiKey)); message != "" {
+	if message := apiMessage(redactCredentials(body, apiKeys)); message != "" {
 		text += ": " + message
 	}
-	return RedactCredentials(text, apiKey)
+	return redactCredentials(text, apiKeys)
 }
 
 // findAPIResponse returns the HTTP status and body of the API response in err's

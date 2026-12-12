@@ -25,7 +25,7 @@ import (
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
 	conditionsetrules "github.com/permitio/terraform-provider-permit-io/internal/provider/conditionset_rules"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/conditionsets"
-	globalconfig "github.com/permitio/terraform-provider-permit-io/internal/provider/config"
+	apiconfig "github.com/permitio/terraform-provider-permit-io/internal/provider/config"
 	group_resource_instance_role_assignments "github.com/permitio/terraform-provider-permit-io/internal/provider/group_resource_instance_role_assignments"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/httpclient"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/proxy_configs"
@@ -205,18 +205,23 @@ func (p *PermitProvider) Configure(ctx context.Context, req provider.ConfigureRe
 	// The requests the provider sends with net/http instead of the SDK go through
 	// the SDK client's HTTP client, to the same URL with the same key, in the same
 	// project and environment: all of the group role assignment's, including the
-	// role list after a 404 on delete, a proxy config's update, and a resource
-	// instance role assignment's read. Error descriptions redact this key.
-	globalconfig.SetAPI(globalconfig.API{
-		HTTPClient:    clientConfig.GetHTTPClient(),
-		URL:           clientConfig.GetApiUrl(),
-		Key:           clientConfig.GetToken(),
-		ProjectID:     permitContext.GetProject(),
-		EnvironmentID: permitContext.GetEnvironment(),
-	})
+	// role list after a 404 on delete and the group read on import, a proxy
+	// config's update, and a resource instance role assignment's read.
+	data := &common.ProviderData{
+		Client: permitClient,
+		API: apiconfig.API{
+			HTTPClient:    clientConfig.GetHTTPClient(),
+			URL:           clientConfig.GetApiUrl(),
+			Key:           clientConfig.GetToken(),
+			ProjectID:     permitContext.GetProject(),
+			EnvironmentID: permitContext.GetEnvironment(),
+		},
+	}
+	// Error descriptions redact this key.
+	common.AddRedactedAPIKey(data.API.Key)
 
-	resp.DataSourceData = permitClient
-	resp.ResourceData = permitClient
+	resp.DataSourceData = data
+	resp.ResourceData = data
 
 	tflog.Info(ctx, "Permit.io client configured", map[string]any{"success": true})
 }

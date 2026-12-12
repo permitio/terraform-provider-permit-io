@@ -3,6 +3,9 @@ package proxy_configs
 import (
 	"context"
 	"fmt"
+	"math"
+	"strings"
+
 	"github.com/hashicorp/terraform-plugin-framework-validators/int64validator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/resourcevalidator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
@@ -14,11 +17,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/permitio/permit-golang/pkg/models"
-	"github.com/permitio/permit-golang/pkg/permit"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
-	"github.com/permitio/terraform-provider-permit-io/internal/provider/config"
-	"math"
-	"strings"
 )
 
 var (
@@ -39,24 +38,15 @@ func (c *proxyConfigResource) Metadata(_ context.Context, req resource.MetadataR
 	resp.TypeName = req.ProviderTypeName + "_proxy_config"
 }
 
-func (c *proxyConfigResource) Configure(_ context.Context, request resource.ConfigureRequest, response *resource.ConfigureResponse) {
-	if request.ProviderData == nil {
+func (c *proxyConfigResource) Configure(
+	ctx context.Context, request resource.ConfigureRequest, response *resource.ConfigureResponse,
+) {
+	data := common.Configure(ctx, request, response)
+	if data == nil {
 		return
 	}
-
-	permitClient, ok := request.ProviderData.(*permit.Client)
-
-	if !ok {
-		response.Diagnostics.AddError(
-			"Unexpected Resource Configure Type",
-			fmt.Sprintf("Expected *permit.Client, got: %T. Please report this issue to the provider developers.", request.ProviderData),
-		)
-		return
-	}
-
-	// The update goes through the connection the provider's Configure stored with
-	// the SDK client, not through the SDK.
-	c.client = proxyConfigClient{client: permitClient, api: config.GetAPI()}
+	// The update goes through the provider's own connection, not through the SDK.
+	c.client = proxyConfigClient{client: data.Client, api: data.API}
 }
 
 func (c *proxyConfigResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {

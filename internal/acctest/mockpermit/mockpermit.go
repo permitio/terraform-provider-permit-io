@@ -128,6 +128,8 @@ type Server struct {
 	lastID  int
 	// faults are the requests FailRequests answers with an error.
 	faults []*fault
+	// muxes route the requests to the routes the fake serves, which handle adds.
+	muxes []*http.ServeMux
 }
 
 // New starts a fake Permit API that serves the API key scope and the given route
@@ -142,16 +144,14 @@ func New(t testing.TB, sets ...Routes) *Server {
 		hits:    map[string]int{},
 		objects: map[string]map[string]map[string]any{},
 	}
-	mux := http.NewServeMux()
-	mux.HandleFunc("/", s.unknownRoute)
 	// The SDK asks for the scope on its own, so this route names no operation.
-	s.handle(mux, route{pattern: "GET " + scopePath, handle: (*Server).getAPIKeyScope})
+	s.handle(route{pattern: "GET " + scopePath, handle: (*Server).getAPIKeyScope})
 	for _, set := range sets {
 		for _, rt := range set {
-			s.handle(mux, rt)
+			s.handle(rt)
 		}
 	}
-	srv := httptest.NewServer(s.recordRequests(mux))
+	srv := httptest.NewServer(s.recordRequests(http.HandlerFunc(s.route)))
 	t.Cleanup(srv.Close)
 	s.URL = srv.URL
 	t.Setenv("PERMITIO_API_URL", srv.URL)
@@ -291,12 +291,17 @@ func (s *Server) SetStored(stored string, fields map[string]any) {
 	maps.Copy(object, fields)
 }
 
-func (s *Server) handle(mux *http.ServeMux, rt route) {
+// handle adds rt to the first of s.muxes that holds no pattern it conflicts with,
+// or else to a new mux. The API serves patterns that http.ServeMux does not take
+// together, such as GET .../groups/{group_instance_key}/roles and GET
+// .../groups/direct/{group_instance_key}: both match .../groups/direct/roles and
+// neither is more specific.
+func (s *Server) handle(rt route) {
 	if _, served := s.hits[rt.pattern]; served {
 		return
 	}
 	s.hits[rt.pattern] = 0
-	mux.HandleFunc(rt.pattern, func(w http.ResponseWriter, r *http.Request) {
+	handler := func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		s.hits[rt.pattern]++
 		s.mu.Unlock()
@@ -304,7 +309,38 @@ func (s *Server) handle(mux *http.ServeMux, rt route) {
 			return
 		}
 		rt.handle(s, w, r)
-	})
+	}
+	for _, mux := range s.muxes {
+		if register(mux, rt.pattern, handler) {
+			return
+		}
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc(rt.pattern, handler)
+	s.muxes = append(s.muxes, mux)
+}
+
+// register adds handler to mux for pattern, and reports false instead when mux
+// holds a pattern that pattern conflicts with, for which http.ServeMux panics.
+func register(mux *http.ServeMux, pattern string, handler http.HandlerFunc) (registered bool) {
+	defer func() {
+		if recover() != nil {
+			registered = false
+		}
+	}()
+	mux.HandleFunc(pattern, handler)
+	return true
+}
+
+// route serves r with the first of s.muxes that has a route for it.
+func (s *Server) route(w http.ResponseWriter, r *http.Request) {
+	for _, mux := range s.muxes {
+		if _, pattern := mux.Handler(r); pattern != "" {
+			mux.ServeHTTP(w, r)
+			return
+		}
+	}
+	s.unknownRoute(w, r)
 }
 
 // recordRequests records every request, then checks its API key and that its path

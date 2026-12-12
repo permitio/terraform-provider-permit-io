@@ -14,6 +14,12 @@ import (
 var idShape = regexp.MustCompile(`^(?:[0-9a-fA-F]{32}|` +
 	`[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$`)
 
+// HasIDForm reports whether value has the form of a Permit ID: a UUID, with or
+// without its dashes, in any case.
+func HasIDForm(value string) bool {
+	return idShape.MatchString(value)
+}
+
 // KeyNotID returns a validator for an argument that names an object of
 // objectType, such as permitio_resource, by its key. It rejects a value that has
 // the form of a Permit ID. Use it only where developers choose the keys, such as
@@ -42,7 +48,7 @@ func (v keyNotIDValidator) ValidateString(
 		return
 	}
 	value := request.ConfigValue.ValueString()
-	if !idShape.MatchString(value) {
+	if !HasIDForm(value) {
 		return
 	}
 	response.Diagnostics.AddAttributeError(request.Path, "Expected a key, got an ID",

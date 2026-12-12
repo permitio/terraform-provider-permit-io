@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -239,8 +240,9 @@ func TestAccResourceInstanceRoleAssignment(t *testing.T) {
 // TestAccGroupResourceInstanceRoleAssignment checks against the Permit API that
 // permitio_group_resource_instance_role_assignment assigns a resource role to a group
 // on a resource instance, keeps it through a refresh that plans nothing and an
-// import by group:role:resource:resource_instance:tenant, and removes it when it
-// leaves the configuration while the group, role and instance still exist. The
+// import by group:role:resource:resource_instance:tenant, with the tenant by key or
+// by ID, and removes it when it leaves the configuration while the group, role and
+// instance still exist. An import with a tenant that is not the group's fails. The
 // provider has no group resource, so the test makes the group through the API, in
 // the tenant Terraform made, before Terraform assigns it the role. The group has the
 // default group resource type, group, which the test neither makes nor removes. The
@@ -252,6 +254,7 @@ func TestAccGroupResourceInstanceRoleAssignment(t *testing.T) {
 	objects := newTestAccAssignmentObjects(testID)
 	group := testID + "-team"
 	var deleteGroup func()
+	var tenantID string
 	const address = "permitio_group_resource_instance_role_assignment.team"
 	withAssignment := objects.config(fmt.Sprintf(`
 		resource "permitio_group_resource_instance_role_assignment" "team" {
@@ -301,6 +304,31 @@ func TestAccGroupResourceInstanceRoleAssignment(t *testing.T) {
 					group, objects.role, objects.resource, objects.instance, objects.tenant,
 				}, ":"),
 				ImportStateVerify: true,
+			},
+			{
+				ResourceName: address,
+				ImportState:  true,
+				ImportStateIdFunc: func(s *terraform.State) (string, error) {
+					tenantID = s.RootModule().Resources["permitio_tenant.acme"].Primary.ID
+					return strings.Join([]string{
+						group, objects.role, objects.resource, objects.instance, tenantID,
+					}, ":"), nil
+				},
+				ImportStateCheck: func(states []*terraform.InstanceState) error {
+					if len(states) != 1 || states[0].Attributes["tenant"] != tenantID {
+						return fmt.Errorf("imported %v, want one assignment with tenant %s",
+							states, tenantID)
+					}
+					return nil
+				},
+			},
+			{
+				ResourceName: address,
+				ImportState:  true,
+				ImportStateId: strings.Join([]string{
+					group, objects.role, objects.resource, objects.instance, testID + "-other",
+				}, ":"),
+				ExpectError: regexp.MustCompile(`Tenant is not the group's tenant`),
 			},
 			{
 				Config: objects.config(""),

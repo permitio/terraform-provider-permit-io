@@ -3,6 +3,7 @@ package role_derivations
 import (
 	"context"
 	"fmt"
+
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
@@ -27,8 +28,11 @@ type RoleDerivationResource struct {
 }
 
 func (r *RoleDerivationResource) Configure(ctx context.Context, request resource.ConfigureRequest, response *resource.ConfigureResponse) {
-	permitClient := common.Configure(ctx, request, response)
-	r.client = apiClient{client: permitClient}
+	data := common.Configure(ctx, request, response)
+	if data == nil {
+		return
+	}
+	r.client = apiClient{client: data.Client}
 }
 
 func (r *RoleDerivationResource) Metadata(_ context.Context, request resource.MetadataRequest, response *resource.MetadataResponse) {

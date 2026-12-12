@@ -48,6 +48,31 @@ func wantObject(t *testing.T, got map[string]any, want string) {
 	}
 }
 
+// TestGetDirectGroup reads the developers group by key and by ID, and a group that
+// does not exist. GET .../groups/direct/{group_instance_key} and GET
+// .../groups/{group_instance_key}/roles conflict in one http.ServeMux, so the test
+// also lists the roles of developers, and of a group whose key is direct, whose
+// roles path both patterns match: the roles route serves it.
+func TestGetDirectGroup(t *testing.T) {
+	m := newGroupFixture(t, t)
+	m.AddGroup("direct", "beta")
+	developers := `{"id": "` + ObjectID(7) + `", "group_resource_type_key": "group",
+		"group_instance_key": "developers", "group_tenant": "acme"}`
+
+	wantObject(t, send(t, m, http.MethodGet, schemaPath+"/groups/direct/developers", "",
+		http.StatusOK), developers)
+	wantObject(t, send(t, m, http.MethodGet, schemaPath+"/groups/direct/"+ObjectID(7), "",
+		http.StatusOK), developers)
+	wantFields(t, send(t, m, http.MethodGet, schemaPath+"/groups/direct/missing", "",
+		http.StatusNotFound), `{"error_code": "NOT_FOUND", "message": "group not found"}`)
+
+	send(t, m, http.MethodPost, developerRolesPath, editorOfWS1, http.StatusOK)
+	wantFields(t, send(t, m, http.MethodGet, developerRolesPath, "", http.StatusOK),
+		`{"total_count": 1}`)
+	wantFields(t, send(t, m, http.MethodGet, schemaPath+"/groups/direct/roles", "",
+		http.StatusOK), `{"data": [], "total_count": 0}`)
+}
+
 func TestGroupRoleState(t *testing.T) {
 	m := newGroupFixture(t, t)
 

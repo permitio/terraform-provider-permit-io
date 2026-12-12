@@ -31,8 +31,11 @@ func (c *UserAttributeResource) Metadata(_ context.Context, request resource.Met
 }
 
 func (c *UserAttributeResource) Configure(ctx context.Context, request resource.ConfigureRequest, response *resource.ConfigureResponse) {
-	permitClient := common.Configure(ctx, request, response)
-	c.client = userAttributesClient{client: permitClient}
+	data := common.Configure(ctx, request, response)
+	if data == nil {
+		return
+	}
+	c.client = userAttributesClient{client: data.Client}
 }
 
 // Schema defines the schema for the user attribute resource.

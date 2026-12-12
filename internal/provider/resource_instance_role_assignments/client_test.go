@@ -3,7 +3,6 @@ package resource_instance_role_assignments
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -60,8 +59,8 @@ func otherInstances(n int) []string {
 
 // testAPI returns a connection to url through httpClient, with the API key "key",
 // in the project proj and the environment env.
-func testAPI(httpClient *http.Client, url string) *config.API {
-	return &config.API{
+func testAPI(httpClient *http.Client, url string) config.API {
+	return config.API{
 		HTTPClient: httpClient, URL: url, Key: "key", ProjectID: "proj", EnvironmentID: "env",
 	}
 }
@@ -97,7 +96,7 @@ func TestHTTPRoutesMatchTheClient(t *testing.T) {
 			"resource_instance_role_assignments.listAssignmentsPage (HTTP)": func(
 				ctx context.Context, url string,
 			) {
-				client := resourceInstanceRoleAssignmentClient{api: &config.API{
+				client := resourceInstanceRoleAssignmentClient{api: config.API{
 					HTTPClient: httpclient.New("test"), URL: url, Key: mockpermit.APIKey,
 					ProjectID: mockpermit.ProjectID, EnvironmentID: mockpermit.EnvironmentID,
 				}}
@@ -337,34 +336,6 @@ func TestReadStopsAtThePageLimit(t *testing.T) {
 	}
 }
 
-// TestReadNeedsTheProviderConfiguration checks that a client the provider has not
-// configured fails Read without sending a request, with an error that does not
-// count as not found.
-func TestReadNeedsTheProviderConfiguration(t *testing.T) {
-	tests := []struct {
-		name string
-		api  *config.API
-		want error
-	}{
-		{name: "not configured", want: errNotConfigured},
-		{
-			name: "no HTTP client",
-			api: &config.API{
-				URL: "https://api.example.com", Key: "key", ProjectID: "proj", EnvironmentID: "env",
-			},
-			want: errNotConfigured,
-		},
-	}
-	for _, tt := range tests {
-		client := resourceInstanceRoleAssignmentClient{api: tt.api}
-		_, err := client.Read(t.Context(), handbookReader)
-		if !errors.Is(err, tt.want) || common.IsNotFoundErr(err) {
-			t.Errorf("%s: Read() error = %v, want %v, not counted as not found", tt.name, err,
-				tt.want)
-		}
-	}
-}
-
 // TestReadFailsWhenTheRequestFails checks that Read fails, with an error that says
 // which step failed and does not count as not found, when the request cannot be
 // made, cannot be sent, or its answer cannot be read.
@@ -378,7 +349,7 @@ func TestReadFailsWhenTheRequestFails(t *testing.T) {
 	defer truncated.Close()
 	tests := []struct {
 		name string
-		api  *config.API
+		api  config.API
 		want string
 	}{
 		{"bad URL", testAPI(http.DefaultClient, "http://api.example.com\x7f"),

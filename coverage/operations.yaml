@@ -154,7 +154,7 @@ operations:
   update_user_attribute: {status: equivalent, surface: [permitio_user_attribute], reason: alternate-form}
   # Groups
   list_direct_group: {status: excluded, reason: not-planned}
-  get_direct_group: {status: excluded, reason: not-planned}
+  get_direct_group: {status: covered, surface: [permitio_group_resource_instance_role_assignment], calls: ["group_resource_instance_role_assignments.groupTenant (HTTP)"]}
   list_group_children: {status: excluded, reason: not-planned}
   list_group_parents: {status: excluded, reason: not-planned}
   list_group_users: {status: excluded, reason: not-planned}
@@ -183,7 +183,7 @@ operations:
   add_user_to_tenant: {status: excluded, reason: runtime-data}
   list_tenants: {status: equivalent, surface: [permitio_tenant], reason: list-variant}
   create_tenant: {status: covered, surface: [permitio_tenant], calls: [Tenants.Create]}
-  get_tenant: {status: covered, surface: [permitio_tenant], calls: [Tenants.Get]}
+  get_tenant: {status: covered, surface: [permitio_tenant, permitio_group_resource_instance_role_assignment], calls: [Tenants.Get]}
   delete_tenant: {status: covered, surface: [permitio_tenant], calls: [Tenants.Delete]}
   update_tenant: {status: covered, surface: [permitio_tenant], calls: [Tenants.Update]}
   delete_tenant_user: {status: excluded, reason: runtime-data}
