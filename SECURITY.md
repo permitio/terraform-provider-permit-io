@@ -25,7 +25,13 @@ about them as the [Permit.io Trust Center](https://www.permit.io/trust) describe
 
 ## Supported versions
 
-Security fixes go into the latest release. To get them, upgrade to the latest release.
+Security fixes go into the latest release only. To get them, upgrade to the latest release.
+
+| Version | Security fixes |
+|---------|----------------|
+| 1.1.x | Yes, in the latest 1.1.x release |
+| 1.0.x | No: upgrade to 1.1.x, which a `~> 1.0` constraint selects |
+| 0.0.x | No: upgrade with the [version 1 upgrade guide](docs/guides/version-1-upgrade.md) |
 
 ## Verifying a release
 
@@ -45,10 +51,10 @@ Releases up to v0.0.25 are signed with the key
 `2B15 774F 2440 B7C8 D20C  8EF6 CC8A 88C4 80E1 7D9B`, which the registry also lists for the
 namespace.
 
-To check a release you downloaded from GitHub, such as 0.0.27 for `linux_amd64`:
+To check a release you downloaded from GitHub, such as 1.0.1 for `linux_amd64`:
 
 ```shell
-VERSION=0.0.27
+VERSION=1.0.1
 NAME=terraform-provider-permit-io_$VERSION
 BASE=https://github.com/permitio/terraform-provider-permit-io/releases/download/v$VERSION
 curl -fsSLO "$BASE/${NAME}_SHA256SUMS"

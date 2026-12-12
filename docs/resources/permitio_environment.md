@@ -24,7 +24,10 @@ terraform {
   }
 }
 
-# Creating an environment needs a project-level or organization-level API key.
+# Creating an environment needs a project-level or organization-level API key,
+# set here or in the PERMITIO_API_KEY environment variable.
+provider "permitio" {}
+
 # Without project, the environment is in the provider's project: the project of a
 # project-level key, or the one the provider's project argument names.
 resource "permitio_environment" "staging" {
@@ -61,7 +64,7 @@ resource "permitio_environment" "billing_dev" {
 
 - `custom_branch_name` (String) The Git branch that holds the environment's policy when the project keeps its policy in a Git repository, in place of the branch Permit names. Removing it clears it in Permit.
 - `description` (String) A description of the environment. Removing it clears the description in Permit.
-- `project` (String) The key or ID of the project the environment is in. Defaults to the provider's project: the project of its API key, or the one its `project` argument names. With an organization-level API key and no `project` in the provider, it is required. Changing it to another project replaces the environment; changing it between the key and the ID of the same project does not. When its value is known only during the apply, such as another resource's attribute, Terraform plans an update. If it then names another project, Terraform fails the apply with "Provider produced inconsistent final plan" without changing the environment, and the next plan shows the replacement. When it is left out, a change of the provider's project replaces the environment. Must not be empty.
+- `project` (String) The key or ID of the project the environment is in. Defaults to the provider's project: the project of its API key, or the one its `project` argument names. With an organization-level API key and no `project` in the provider, it is required. Changing it to another project replaces the environment; changing it between the key and the ID of the same project does not. When its value is known only during the apply, such as another resource's attribute, Terraform plans an update. If it then names another project, Terraform fails the apply with "Provider produced inconsistent final plan" without changing the environment, and the next plan shows the replacement. The same happens when it names a project that does not exist at plan, such as one that the same apply creates or gives a new key: the plan warns and plans an update. If the project still does not exist during the apply, the apply fails without changing the environment. When it is left out, a change of the provider's project replaces the environment. Must not be empty.
 
 ### Read-Only
 

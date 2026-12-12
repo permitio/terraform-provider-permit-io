@@ -13,6 +13,8 @@ Version 1.0 of the `permitio/permit-io` provider follows the 0.0.x releases. It 
 
 Most configurations upgrade with an empty plan. The provider's upgrade test applies 26 objects, of all 14 resource types, with 0.0.27, then plans the same configuration with 1.0 and expects no changes. It also checks the plans that entries S3, S9, S10, S15 and B10 describe. The entries below cover the configurations that do change. Read the entries for the arguments you use.
 
+To upgrade from 1.0.x to 1.1.0, read [Upgrading from 1.0.x to 1.1.0](#upgrading-from-10x-to-110).
+
 Each entry has an ID, such as `S4`, that stays the same across versions of this guide. Each says what changed, who is affected, what to do, and the plan impact. Entries marked **Bug fix: this could never work** describe behaviour that always failed in 0.0.x, so no working configuration relied on it.
 
 ## Plan impact
@@ -38,6 +40,30 @@ Each entry has an ID, such as `S4`, that stays the same across versions of this 
    - Placeholder values, and empty strings from variables, in the provider block ([B4](#b4-the-provider-block-overrides-environment-variables)), and runs without a valid API key ([B3](#b3-the-provider-checks-the-api-key-on-every-run)).
 4. Run `terraform plan`. Compare every change with the plan impact of its entry below. Stop at any replacement (`-/+`) you didn't expect.
 5. Apply. If the state has user sets, run `terraform apply -refresh-only` too, so the state no longer holds their removed `resource` ([S4](#s4-permitio_user_setresource-is-removed)).
+
+## Upgrading from 1.0.x to 1.1.0
+
+1.1.0 adds resource types, data sources and arguments, and removes or renames none. A `~> 1.0` constraint selects it on the next `terraform init -upgrade`. A configuration that plans no change on 1.0.x plans none on 1.1.0 either. One entry can fail such a run:
+
+- [B3](#b3-the-provider-checks-the-api-key-on-every-run): a run whose `PERMITIO_PROJECT` or `PERMITIO_ENVIRONMENT` names another project or environment than the environment-level key's. 1.0.x ignores both variables; 1.1.0 fails the plan. Unset them or correct them.
+
+1.1.0 fixes these known issues of 1.0.x:
+
+| Entry | 1.0.x | From 1.1.0 |
+|-------|-------|------------|
+| [K1](#k1-object-and-object_array-attribute-types) | A resource or user attribute with an `object` or `object_array` attribute type fails to refresh, and so does a resource set on such a resource. The `type` arguments reject both types. | The provider reads and sends both types, and the `type` arguments accept them. |
+| [K2](#k2-headers-proxy-authentication), [S7](#s7-headers-proxy-authentication-is-rejected) | `auth_mechanism = "Headers"` fails at plan time. | Headers authentication works, with the headers in `auth_secret.headers`. |
+| [K3](#k3-clearing-some-descriptions) | Removing the `description` of an action or an attribute of a `permitio_resource` doesn't clear it in Permit, and the apply can fail with an inconsistent result. | Removing it clears it. A `permitio_tenant` still keeps its description when the argument is left out: set `description = ""` to clear it. |
+| [K4](#k4-removing-a-parent-from-a-condition-set), [S10](#s10-removing-parent_id-fails-at-plan-time) | Removing `parent_id` from a user set or resource set that has a parent fails at plan time. | Removing it updates the set in place and detaches it from its parent. |
+
+1.1.0 also changes:
+
+- [B3](#b3-the-provider-checks-the-api-key-on-every-run): the provider takes project-level and organization-level API keys, with the `project` and `environment` arguments or the `PERMITIO_PROJECT` and `PERMITIO_ENVIRONMENT` environment variables. With an environment-level key they are optional, and when set they must name the key's own project and environment. 1.0.x ignores both variables, so 1.1.0 reads them: unset them or correct them in a pipeline that sets them for something else.
+- [B7](#b7-role-assignment-reads-find-every-assignment) and [K6](#k6-name-other-objects-by-key): importing a `permitio_group_resource_instance_role_assignment` fails when its tenant isn't the group's tenant, and the error names the import ID to use.
+- [B15](#b15-role-permissions-lists-action-groups): `permitio_resource_action_group` manages the action groups that role `permissions` list.
+- New arguments of existing resource types: `attributes` on `permitio_role` and on the actions of `permitio_resource`, which keep the attributes Permit holds while the configuration leaves them out ([B16](#b16-role-and-action-attributes-left-out-of-the-configuration-are-kept)), and `is_role` and `is_resource` on `permitio_condition_set_rule`, whose import ID takes a fourth part for them ([ST1](#st1-import-works-on-every-resource)).
+
+A configuration that uses a fix or an addition of 1.1.0, such as Headers authentication, `object` attribute types or a resource type that 1.0.x lacks, needs 1.1.0 or later. Require it with `version = "~> 1.1"`, so that `terraform init` fails on a lock file that still selects 1.0.x, instead of the plan or the apply.
 
 ## Summary
 
@@ -84,7 +110,7 @@ Each entry has an ID, such as `S4`, that stays the same across versions of this 
 | [B13](#b13-proxy-mapping-rules-match-the-configuration-after-every-apply) | Proxy mapping rules match the configuration after every apply | In-place update |
 | [B14](#b14-role-derivation-role-and-to_role) | Role derivation `role` and `to_role` | Replacement, if you swap them |
 | [B15](#b15-role-permissions-lists-action-groups) | Role `permissions` lists action groups | None, or in-place update |
-| [B16](#b16-role-and-action-attributes-left-out-of-the-configuration-are-cleared) | From 1.1.0, role and action `attributes` left out of the configuration are cleared | None, or in-place update |
+| [B16](#b16-role-and-action-attributes-left-out-of-the-configuration-are-kept) | From 1.1.0, role and action `attributes` left out of the configuration are kept | None |
 | [D](#d-deprecations) | Deprecations | None in 1.0 |
 | [K1](#k1-object-and-object_array-attribute-types) to [K6](#k6-name-other-objects-by-key) | Known issues | |
 | [KP1](#kp1-role-permissions-and-extends) to [KP3](#kp3-the-provider-name-permitio-and-the-registry-name-permit-io) | Kept on purpose | |
@@ -659,7 +685,7 @@ resource "permitio_resource_instance" "handbook" {
 | `permitio_role_derivation` | `resource:to_role:on_resource:role:linked_by` | yes |
 | `permitio_role` | `role_key`, or `resource_key:role_key` for a resource role | no |
 | `permitio_resource_instance` | `resource_key:instance_key` | no |
-| `permitio_condition_set_rule` | `user_set,permission,resource_set` | no |
+| `permitio_condition_set_rule` | `user_set,permission,resource_set`, with an optional fourth part `is_role`, `is_resource` or `is_role+is_resource` from 1.1.0 | no |
 | `permitio_role_assignment` | `user:role:tenant` | no |
 | `permitio_resource_instance_role_assignment` | `user:role:resource:resource_instance:tenant` | no |
 | `permitio_group_resource_instance_role_assignment` | `group:role:resource:resource_instance:tenant` | no |
@@ -788,7 +814,7 @@ provider "permitio" {
 
 **What to do.** Give every run that plans or applies a valid API key (environment-level, or from 1.1.0 project-level or organization-level with `project` and `environment`) and access to the API.
 
-**Plan impact:** None with a valid environment-level key. Plan error with an invalid or missing key, or, before 1.1.0, a project-level or organization-level key. From 1.1.0, plan error when `project` or `environment` names a project or environment that doesn't exist or isn't the key's, and, for every resource and data source, with a project-level or organization-level key and no `environment`.
+**Plan impact:** None with a valid environment-level key. Plan error with an invalid or missing key, or, before 1.1.0, a project-level or organization-level key. From 1.1.0, plan error when `project` or `environment` names a project or environment that doesn't exist or isn't the key's, and, for every resource and data source that works in an environment, with a project-level or organization-level key and no `environment`.
 
 ### B4. The provider block overrides environment variables
 
@@ -859,9 +885,9 @@ provider "permitio" {
 
 An error on any page fails the read, except a 404, which counts as gone: the refresh removes the assignment from the state, and the plan creates it again ([B1](#b1-objects-deleted-outside-terraform-are-created-again)).
 
-**Who is affected.** Users and groups with many assignments, users with both tenant-level and instance-level assignments of a role with the same key, and group resource instance role assignments whose `tenant` isn't the resource instance's.
+**Who is affected.** Users and groups with many assignments, users with both tenant-level and instance-level assignments of a role with the same key, and group resource instance role assignments whose `tenant` isn't the group's tenant.
 
-**What to do.** Nothing, except that the `tenant` of a group resource instance role assignment must be the key of the resource instance's tenant. From 1.1.0, set it to the key of the group's tenant: an import fails with any other tenant.
+**What to do.** Nothing, except that the `tenant` of a group resource instance role assignment must be the key of the group's tenant: Permit keeps a group's roles there, whatever tenant the assignment names. 1.0.x can't check it; from 1.1.0, an import fails with any other tenant and names the import ID to use.
 
 **Plan impact:** None for assignments that exist. The create planned on every run for an assignment past the first page stops. Create, for a tenant-level assignment that was deleted outside Terraform and that 0.0.x read as present.
 
@@ -996,23 +1022,23 @@ resource "permitio_role" "reviewer" {
 
 **Plan impact:** In-place update that removes the action group grant, for each resource role whose `permissions` leaves out a group it has in Permit. None otherwise.
 
-### B16. Role and action `attributes` left out of the configuration are cleared
+### B16. Role and action `attributes` left out of the configuration are kept
 
-**What changed.** From 1.1.0, `permitio_role`, for top-level and resource roles, and each action in `permitio_resource.actions` have an optional `attributes` argument, a JSON object. Leaving it out means the role or action has no attributes. 1.0.x neither reads nor sends these attributes, so it keeps any that were set in the Permit UI or through the API.
+**What changed.** From 1.1.0, `permitio_role`, for top-level and resource roles, and each action in `permitio_resource.actions` have an optional `attributes` argument, a JSON object. Leaving it out keeps the attributes the role or action has in Permit, including ones set in the Permit UI or through the API: the refresh reads them into the state, and the plan changes nothing. Removing the argument from a configuration that set it keeps them too, as [B11](#b11-descriptions-left-out-of-the-configuration-are-kept) does for descriptions. 1.0.x neither reads nor sends these attributes.
 
-**Who is affected.** Roles and actions that have attributes in Permit while their configuration has no `attributes`. The first plan on 1.1.0 reads those attributes and plans to clear them.
+**Who is affected.** Configurations that clear the attributes of a role or an action.
 
-**What to do.** Before the first apply on 1.1.0, add `attributes` with the object Permit holds to each such role and action. The plan shows the object it would clear.
+**What to do.** To clear them, set `attributes = jsonencode({})`:
 
 ```terraform
 resource "permitio_role" "auditor" {
   key        = "auditor"
   name       = "Auditor"
-  attributes = jsonencode({ tier = "gold" })
+  attributes = jsonencode({})
 }
 ```
 
-**Plan impact:** None on 1.0.x. From 1.1.0, an in-place update that clears the attributes, for each role, and each resource with an action, that has attributes in Permit and none in the configuration. None otherwise.
+**Plan impact:** None on upgrade. An in-place update for each role, and each resource with an action, whose `attributes` the configuration sets to an object other than the one in Permit, `jsonencode({})` included.
 
 ## D: Deprecations
 

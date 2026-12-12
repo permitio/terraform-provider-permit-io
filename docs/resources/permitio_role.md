@@ -77,7 +77,7 @@ resource "permitio_role" "document_owner" {
 
 ### Optional
 
-- `attributes` (String) Arbitrary attributes of the role in JSON format. A JSON object, such as `jsonencode({ tier = "gold" })`. Differences in whitespace and key order from the object Permit returns do not show as changes. Leaving the argument out means the role has no attributes, so removing it clears them in Permit.
+- `attributes` (String) Arbitrary attributes of the role in JSON format. A JSON object, such as `jsonencode({ tier = "gold" })`. Differences in whitespace and key order from the object Permit returns do not show as changes. Leaving the argument out keeps the attributes the role has in Permit, including ones set outside Terraform; set it to `jsonencode({})` to clear them.
 - `description` (String) A description of the object; leaving it out keeps the one in Permit.
 - `extends` (Set of String) list of role keys that define what roles this role extends. In other words: this role will automatically inherit all the permissions of the given roles in this list. Leaving it out keeps the roles it extends.
 - `permissions` (Set of String) The permissions the role grants: `resource_key:action_key` pairs for a top-level role, such as `document:read`, and action keys of `resource` for a resource role, such as `read`. An action group, such as a `permitio_resource_action_group`, is listed by its key the same way: `document:editors` on a top-level role, `editors` on a resource role. When set, it is the role's full set of permissions: the apply removes any permission or action group the role has in Permit that it doesn't list, including one granted outside Terraform. Leaving it out keeps the permissions the role has; set it to `[]` to remove them all.
@@ -99,9 +99,9 @@ Import is supported using the following syntax:
 
 ```shell
 # Import a top-level role using the format: role_key
-terraform import permitio_role.example admin
+terraform import permitio_role.admin admin
 
 # Import a resource-level role using the format: resource_key:role_key
 # A key that contains ":" cannot be imported.
-terraform import permitio_role.example document:editor
+terraform import permitio_role.document_owner document:owner
 ```

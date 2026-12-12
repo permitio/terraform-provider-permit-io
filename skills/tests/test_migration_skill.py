@@ -167,10 +167,20 @@ def guide_entries() -> dict[str, str]:
     return entries
 
 
+def markdown_section(path: Path, heading: str) -> str:
+    """The text of the "## heading" section of the Markdown file at path."""
+    text = path.read_text(encoding="utf-8")
+    match = required(
+        re.search(rf"^## {re.escape(heading)}\n(.*?)(?=^## |\Z)", text, re.DOTALL | re.MULTILINE),
+        f"{path.name} has no '## {heading}' section",
+    )
+    return str(match.group(1))
+
+
 def guide_plan_impacts() -> dict[str, str]:
     """Maps each ID in the guide's summary table to its plan impact."""
     impacts: dict[str, str] = {}
-    for line in GUIDE.read_text(encoding="utf-8").splitlines():
+    for line in markdown_section(GUIDE, "Summary").splitlines():
         if not line.startswith("| ["):
             continue
         cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
@@ -730,8 +740,10 @@ class ReferenceSyncTest(unittest.TestCase):
         self.assertEqual(extra, [], "changes.md sections with no guide entry")
 
     def test_the_slug_matches_the_guides_own_links(self) -> None:
-        anchors = set(self.entries.values())
-        links = set(re.findall(r"\]\(#([^)]+)\)", GUIDE.read_text(encoding="utf-8")))
+        text = GUIDE.read_text(encoding="utf-8")
+        anchors = {slug(h) for h in re.findall(r"^#+ (.+)$", text, re.MULTILINE)}
+        self.assertLessEqual(set(self.entries.values()), anchors)
+        links = set(re.findall(r"\]\(#([^)]+)\)", text))
         self.assertTrue(links)
         self.assertEqual(sorted(links - anchors), [], "guide links the slug can't produce")
 
@@ -773,6 +785,85 @@ class ReferenceSyncTest(unittest.TestCase):
                 self.assertIn("1.1.0", edit)
         k3 = required(field_line(self.sections["K3"], "Edit"), "no '- Edit:' line")
         self.assertIn('set `description = ""`', k3)
+
+
+class Release110Test(unittest.TestCase):
+    """SKILL.md and changes.md say what 1.1.0 changes, as the guide's 1.1.0 section does."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.guide = markdown_section(GUIDE, "Upgrading from 1.0.x to 1.1.0")
+        cls.skill = markdown_section(SKILL_MD, "What 1.1.0 changes")
+        cls.fixed = {
+            entry
+            for line in cls.guide.splitlines()
+            if line.startswith("| [")
+            for entry in re.findall(r"\[([A-Z]+\d+)\]\(#", line.split("|")[1])
+        }
+
+    def test_the_guide_lists_the_known_issues_1_1_0_fixes(self) -> None:
+        self.assertEqual(self.fixed, {"K1", "K2", "K3", "K4", "S7", "S10"})
+
+    def test_the_skill_names_every_finding_1_1_0_removes(self) -> None:
+        fixed = self.fixed
+        removed = {
+            entry
+            for group in re.findall(r"^- \*\*([A-Z0-9, ]+)\*\*", self.skill, re.MULTILINE)
+            for entry in group.split(", ")
+        }
+        self.assertEqual(sorted(fixed - removed), [], "fixes the skill doesn't name")
+        self.assertEqual(sorted(removed - fixed - {"B3"}), [], "fixes the guide doesn't list")
+
+    def test_the_entry_1_1_0_adds_is_in_the_guide_the_skill_and_the_catalogue(self) -> None:
+        self.assertIn("[B16](#b16-", self.guide)
+        self.assertIn("**B16**", self.skill)
+        detect = required(field_line(changes_sections()["B16"], "Detect"), "no '- Detect:' line")
+        self.assertIn("1.1.0", detect)
+
+    def test_the_constraint_step_points_to_1_1(self) -> None:
+        step = markdown_section(SKILL_MD, "3. Update the version constraint")
+        self.assertIn('`version = "~> 1.1"`', step)
+        self.assertIn("(#what-110-changes)", step)
+
+    def test_a_constraint_that_requires_1_1_has_no_p1_finding(self) -> None:
+        cases = {
+            "~> 1.1": None,
+            "~> 1.1.0": None,
+            ">= 1.1, < 2.0": None,
+            "> 1.4.9, < 2.0": None,
+            ">= 1.0, != 1.0.0, < 2.0": None,
+            "= 1.1.0": None,
+            "1.0.3": None,
+            ">= 0.0.20, < 2.0": None,
+            ">= 1.1, < 1.1.1": None,
+            "~> 2.0": 'never selects a 1.x release: set version = "~> 1.0"',
+            ">= 1.0, != 1.0.0, < 1.0.1": "never selects a 1.x release",
+            "~> 0.0.1": "never selects a 1.x release",
+            ">= 0.0.27": 'also allows 2.0 and later: set version = "~> 1.0"',
+            ">= 1.1": 'also allows 2.0 and later: set version = "~> 1.1"',
+            ">= 1.1.0, < 3.0": 'also allows 2.0 and later: set version = "~> 1.1"',
+            ">= 1.1.3": 'also allows 2.0 and later: set version = ">= 1.1.3, < 2.0.0"',
+        }
+        for constraint, problem in cases.items():
+            with self.subTest(constraint=constraint), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                (root / "main.tf").write_text(
+                    "terraform {\n  required_providers {\n    permitio = {\n"
+                    '      source  = "permitio/permit-io"\n'
+                    f'      version = "{constraint}"\n'
+                    '    }\n  }\n}\nresource "permitio_tenant" "t" {\n'
+                    '  key  = "t"\n  name = "T"\n}\n',
+                    encoding="utf-8",
+                )
+                code, document = scan_json(root)
+                self.assertEqual(code, 0)
+                p1 = [f for f in document["findings"] if f["id"] == "P1"]
+                if problem is None:
+                    self.assertEqual(p1, [])
+                else:
+                    self.assertEqual(len(p1), 1, p1)
+                    self.assertIn(problem, p1[0]["message"])
+                    self.assertEqual((p1[0]["line"], p1[0]["safety"]), (5, "SAFE"))
 
 
 class SkillDocumentTest(unittest.TestCase):

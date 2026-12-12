@@ -3,13 +3,13 @@
 page_title: "permitio_project Resource - terraform-provider-permit-io"
 subcategory: ""
 description: |-
-  Manages a project of a Permit.io organization. The provider creates the project without environments: add each environment with a permitio_environment whose project is the project's key or ID, as the example does. Destroying the project, or replacing it, deletes it in Permit with every environment in it and everything in those environments, such as their policy, tenants, users and role assignments. To keep Terraform from doing so, set prevent_destroy in the resource's lifecycle block, as the example does. Terraform does not see that a replacement deleted the project's environments until it refreshes them: the next plan creates each permitio_environment of the project again, empty.
+  Manages a project of a Permit.io organization. The provider creates the project without environments: add each environment with a permitio_environment whose project is the project's key or ID, as the example does. Destroying the project, or replacing it, deletes it in Permit with every environment in it and everything in those environments, such as their policy, tenants, users and role assignments. To keep Terraform from doing so, set prevent_destroy in the resource's lifecycle block, as the example does. Terraform does not see that a replacement deleted the project's environments until it refreshes them: the next plan creates each permitio_environment that names the project by key again, empty. One that names it by ID fails the apply that replaces the project with "Provider produced inconsistent final plan", as does one that names it by a key the apply changes, and the next apply creates it again. To replace an environment in the same apply as its project, add replace_triggered_by = [permitio_project.<name>.id] to the lifecycle block of the permitio_environment.
   Creating a project needs an organization-level API key. A project-level key of the project can import, update and delete it, but not create one. The project's settings and active policy repository are not arguments: Terraform leaves them as they are in Permit. See the documentation https://api.permit.io/v2/redoc#tag/Projects for more information.
 ---
 
 # permitio_project (Resource)
 
-Manages a project of a Permit.io organization. The provider creates the project without environments: add each environment with a `permitio_environment` whose `project` is the project's key or ID, as the example does. Destroying the project, or replacing it, deletes it in Permit with every environment in it and everything in those environments, such as their policy, tenants, users and role assignments. To keep Terraform from doing so, set `prevent_destroy` in the resource's `lifecycle` block, as the example does. Terraform does not see that a replacement deleted the project's environments until it refreshes them: the next plan creates each `permitio_environment` of the project again, empty.
+Manages a project of a Permit.io organization. The provider creates the project without environments: add each environment with a `permitio_environment` whose `project` is the project's key or ID, as the example does. Destroying the project, or replacing it, deletes it in Permit with every environment in it and everything in those environments, such as their policy, tenants, users and role assignments. To keep Terraform from doing so, set `prevent_destroy` in the resource's `lifecycle` block, as the example does. Terraform does not see that a replacement deleted the project's environments until it refreshes them: the next plan creates each `permitio_environment` that names the project by key again, empty. One that names it by ID fails the apply that replaces the project with "Provider produced inconsistent final plan", as does one that names it by a key the apply changes, and the next apply creates it again. To replace an environment in the same apply as its project, add `replace_triggered_by = [permitio_project.<name>.id]` to the `lifecycle` block of the `permitio_environment`.
 
 Creating a project needs an organization-level API key. A project-level key of the project can import, update and delete it, but not create one. The project's settings and active policy repository are not arguments: Terraform leaves them as they are in Permit. See [the documentation](https://api.permit.io/v2/redoc#tag/Projects) for more information.
 
@@ -24,8 +24,11 @@ terraform {
   }
 }
 
-# Creating a project needs an organization-level API key. The provider creates the
-# project without environments.
+# Creating a project needs an organization-level API key, set here or in the
+# PERMITIO_API_KEY environment variable.
+provider "permitio" {}
+
+# The provider creates the project without environments.
 resource "permitio_project" "billing" {
   key           = "billing"
   name          = "Billing"

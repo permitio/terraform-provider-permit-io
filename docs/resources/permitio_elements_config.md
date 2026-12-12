@@ -4,17 +4,14 @@ page_title: "permitio_elements_config Resource - terraform-provider-permit-io"
 subcategory: ""
 description: |-
   Manages the configuration of a Permit Elements component, such as user management or an audit log, that an application embeds: its settings and the permission level each role has in it.
-  ~> Early access: Permit's Elements configuration API is in early access (EAP), so its behavior can change between Permit releases.
-  An operation_approval configuration also changes the resource that its resource setting names: Permit adds the actions operate, review, approve and deny, and two roles, to it. A permitio_resource that manages that resource plans to remove those actions unless its configuration lists them. See the documentation https://api.permit.io/v2/redoc#tag/Elements-Configs-(EAP) for more information.
+  ~> Early access: Permit's Elements configuration API is in early access (EAP), so its behavior can change between Permit releases. See the documentation https://api.permit.io/v2/redoc#tag/Elements-Configs-(EAP) for more information.
 ---
 
 # permitio_elements_config (Resource)
 
 Manages the configuration of a Permit Elements component, such as user management or an audit log, that an application embeds: its settings and the permission level each role has in it.
 
-~> **Early access:** Permit's Elements configuration API is in early access (EAP), so its behavior can change between Permit releases.
-
-An `operation_approval` configuration also changes the resource that its `resource` setting names: Permit adds the actions `operate`, `review`, `approve` and `deny`, and two roles, to it. A `permitio_resource` that manages that resource plans to remove those actions unless its configuration lists them. See [the documentation](https://api.permit.io/v2/redoc#tag/Elements-Configs-(EAP)) for more information.
+~> **Early access:** Permit's Elements configuration API is in early access (EAP), so its behavior can change between Permit releases. See [the documentation](https://api.permit.io/v2/redoc#tag/Elements-Configs-(EAP)) for more information.
 
 ## Example Usage
 
@@ -80,7 +77,7 @@ resource "permitio_elements_config" "audit_log" {
 
 ### Required
 
-- `elements_type` (String) The component the configuration is for: `user_management`, `audit_log`, `approval_flow`, `operation_approval` or `approval_management`. Changing it replaces the configuration.
+- `elements_type` (String) The component the configuration is for: `user_management`, `audit_log`, `approval_flow` or `approval_management`. `operation_approval` is not supported: Permit adds actions and roles to the resource that such a configuration names. Changing it replaces the configuration.
 - `key` (String) The key that identifies the configuration in the environment, and that an application embeds the component by. It holds letters, digits, `-` and `_`. Changing it replaces the configuration.
 - `name` (String) The name of the configuration.
 
@@ -88,7 +85,7 @@ resource "permitio_elements_config" "audit_log" {
 
 - `email_notifications` (Boolean) Whether Permit sends email notifications to the users of the component through the email provider set in Permit. Defaults to `false`.
 - `roles_to_levels` (Map of Set of String) The permission level each role has in the component: a map from a level, `LEVEL_1` to `LEVEL_4` or `HIDDEN`, to the keys of the roles at that level, such as `{ LEVEL_1 = ["admin"], LEVEL_2 = ["viewer"] }`. A role is at one level at most. A role removed from the map is taken off its level in Permit. A value that has the form of an ID, a UUID with or without its dashes, fails validation.
-- `settings` (String) The settings of the component in JSON format, such as `jsonencode({ configureType = "RBAC" })`, or, for `operation_approval`, `jsonencode({ resource = "document" })`. A JSON object whose values are strings, whole numbers or booleans. Permit stores `true` and `false` as `1` and `0`; the provider reads them back as the booleans of the configuration. A string of digits is rejected, because Permit stores it as a number. Differences in whitespace and key order from the object Permit returns do not show as changes. Removing it clears the settings in Permit. An import has no configuration to read them back as, so its state holds `1` and `0`, and the first plan after an import updates boolean settings in place.
+- `settings` (String) The settings of the component in JSON format, such as `jsonencode({ configureType = "RBAC" })`. A JSON object whose values are strings, whole numbers or booleans. Permit stores `true` and `false` as `1` and `0`; the provider reads them back as the booleans of the configuration. A string of digits is rejected, because Permit stores it as a number. Differences in whitespace and key order from the object Permit returns do not show as changes. Removing it clears the settings in Permit. An import has no configuration to read them back as, so its state holds `1` and `0`, and the first plan after an import updates boolean settings in place.
 - `webhook` (Attributes) The webhook Permit calls for the component. Permit cannot remove the webhook of a configuration, so removing this argument replaces the configuration, and so does a webhook that is known only at apply, such as a conditional on an attribute of a resource that the same apply creates, since it can turn out null. (see [below for nested schema](#nestedatt--webhook))
 
 ### Read-Only
@@ -108,7 +105,7 @@ Required:
 
 Optional:
 
-- `bearer_token` (String, Sensitive) The bearer token Permit sends with each call. Permit never returns it, so the state keeps the value of the configuration, and a change made outside Terraform does not show; an imported configuration has none until the next apply.
+- `bearer_token` (String, Sensitive) The bearer token Permit sends with each call. Permit never returns it, so the state keeps the value of the configuration, and a change made outside Terraform does not show; an imported configuration has none until the next apply. It is sensitive: Terraform hides it in plan output, but stores it in plain text in the state. Take it from a variable marked `sensitive = true` rather than writing it in the configuration.
 
 ## Import
 

@@ -50,6 +50,10 @@ resource "permitio_resource" "document" {
       type        = "object"
       description = "The user who reviewed the document, with their team and role"
     }
+    approvers = {
+      type        = "object_array"
+      description = "The users who approved the document, each with their role"
+    }
   }
 }
 ```
@@ -87,7 +91,7 @@ Required:
 
 Optional:
 
-- `attributes` (String) Arbitrary attributes of the action in JSON format. A JSON object, such as `jsonencode({ risk = "high" })`. Differences in whitespace and key order from the object Permit returns do not show as changes. Leaving the argument out means the action has no attributes, so removing it clears them in Permit.
+- `attributes` (String) Arbitrary attributes of the action in JSON format. A JSON object, such as `jsonencode({ risk = "high" })`. Differences in whitespace and key order from the object Permit returns do not show as changes. Leaving the argument out keeps the attributes the action has in Permit, including ones set outside Terraform; set it to `jsonencode({})` to clear them.
 - `description` (String) A description of the action. Removing it clears the description in Permit.
 
 Read-Only:

@@ -34,11 +34,14 @@ variable "policy_repo_private_key" {
 }
 
 # Managing a policy repository needs a project-level or organization-level API
-# key. Without project, the repository is in the provider's project: the project
+# key, set here or in the PERMITIO_API_KEY environment variable.
+provider "permitio" {}
+
+# Without project, the repository is in the provider's project: the project
 # of a project-level key, or the one the provider's project argument names.
 resource "permitio_policy_repo" "policies" {
   key                     = "policies"
-  url                     = "git@github.com:acme/permit-policies.git"
+  url                     = "git@git.example.com:acme/permit-policies.git"
   main_branch_name        = "main"
   activate_when_validated = true
 
@@ -68,7 +71,7 @@ output "policy_repo_status" {
 
 - `activate_when_validated` (Boolean) Whether Permit makes the repository the project's active policy repository once it finds the repository valid. Defaults to `false`. Changing it replaces the repository.
 - `main_branch_name` (String) The branch of the repository that Permit reads the policy from. Defaults to `main`. Changing it replaces the repository.
-- `project` (String) The key or ID of the project the repository is in. Defaults to the provider's project: the project of its API key, or the one its `project` argument names. With an organization-level API key and no `project` in the provider, it is required. Changing it to another project replaces the repository; changing it between the key and the ID of the same project does not. When its value is known only during the apply, such as another resource's attribute, Terraform plans an update. If it then names another project, Terraform fails the apply with "Provider produced inconsistent final plan" without changing the repository, and the next plan shows the replacement. When it is left out, a change of the provider's project replaces the repository. Must not be empty.
+- `project` (String) The key or ID of the project the repository is in. Defaults to the provider's project: the project of its API key, or the one its `project` argument names. With an organization-level API key and no `project` in the provider, it is required. Changing it to another project replaces the repository; changing it between the key and the ID of the same project does not. When its value is known only during the apply, such as another resource's attribute, Terraform plans an update. If it then names another project, Terraform fails the apply with "Provider produced inconsistent final plan" without changing the repository, and the next plan shows the replacement. The same happens when it names a project that the same apply creates, such as by its key. When it names a project that does not exist, the plan warns and the apply fails without changing the repository. When it is left out, a change of the provider's project replaces the repository. Must not be empty.
 
 ### Read-Only
 

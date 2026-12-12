@@ -89,9 +89,10 @@ func (p *PermitProvider) Metadata(ctx context.Context, req provider.MetadataRequ
 
 func (p *PermitProvider) Schema(ctx context.Context, req provider.SchemaRequest, resp *provider.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		MarkdownDescription: "Manages the authorization policy of a Permit.io environment: the " +
-			"one an environment-level API key belongs to, or the one that `project` and " +
-			"`environment` name.",
+		MarkdownDescription: "Manages the authorization policy, users, groups and tenants of " +
+			"a Permit.io environment: the one an environment-level API key belongs to, or the " +
+			"one that `project` and `environment` name. It also manages projects, " +
+			"environments, API keys and policy repositories.",
 		Attributes: map[string]schema.Attribute{
 			"api_url": schema.StringAttribute{
 				Optional: true,
@@ -148,8 +149,11 @@ func (p *PermitProvider) Schema(ctx context.Context, req provider.SchemaRequest,
 				Optional: true,
 				MarkdownDescription: "The key or ID of the Permit.io environment to manage, in " +
 					"the project of a project-level API key, or in `project` with an " +
-					"organization-level key. With either key, the resources and data sources " +
-					"of the provider fail without it. With an environment-level key, it is " +
+					"organization-level key. With either key, the resource types and data " +
+					"sources that work in an environment fail without it; " +
+					"`permitio_project`, `permitio_environment`, `permitio_api_key`, " +
+					"`permitio_policy_repo` and the `permitio_environment_api_key` data " +
+					"source work without it. With an environment-level key, it is " +
 					"optional and must name the key's environment, or the provider fails. " +
 					"Can also be set with the `" + environmentEnvVar + "` environment " +
 					"variable; a value set here takes precedence. Must not be empty.",

@@ -28,7 +28,12 @@ terraform {
 }
 
 # Creating an API key needs a provider API key with the admin access level whose
-# scope covers the new key. The secret is stored in plain text in the state.
+# scope covers the new key. The keys below include one of the organization, so
+# the provider needs an organization-level admin key, set here or in the
+# PERMITIO_API_KEY environment variable. The secret is stored in plain text in
+# the state.
+provider "permitio" {}
+
 resource "permitio_environment" "staging" {
   project = "billing"
   key     = "staging"

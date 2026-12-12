@@ -111,7 +111,11 @@ on a branch of this repository.
 A maintainer releases from `main`:
 
 1. Write the release notes. GoReleaser writes none (`changelog.disable` in `.goreleaser.yml`).
-2. Tag a commit of `main` with the version, such as `v1.2.3`, or `v1.2.3-rc.1` for a
+2. Run the provider harness on the commit to release, and go on only when all of it passes. The
+   harness is a Permit-internal suite that runs the build against a real Permit backend: the
+   lifecycle of every resource type, each API key level, and the upgrade from 0.0.27 and from
+   the previous release. Contributors outside Permit can't run it; a maintainer does.
+3. Tag a commit of `main` with the version, such as `v1.2.3`, or `v1.2.3-rc.1` for a
    prerelease, and push the tag:
 
    ```shell
@@ -121,14 +125,14 @@ A maintainer releases from `main`:
 
    Only a tag that starts with `v` and a digit (`v[0-9]*`) starts the release workflow.
 
-3. `.github/workflows/release.yml` checks that the tag is a version on a commit of `main`, runs
+4. `.github/workflows/release.yml` checks that the tag is a version on a commit of `main`, runs
    every test in `test.yml`, the acceptance tests included, builds the release, scans its
    binaries for vulnerabilities and checks its files.
-4. The Publish job runs in the `release` environment, which waits for a member of the R&D team to
+5. The Publish job runs in the `release` environment, which waits for a member of the R&D team to
    approve it (**Review deployments** on the run). It then builds the release again, signs its
    checksums, uploads it as a draft, and publishes the draft only when its files match the build
    that was scanned. A prerelease tag makes a GitHub prerelease.
-5. Add the release notes to the published release:
+6. Add the release notes to the published release:
 
    ```shell
    gh release edit v1.2.3 --notes-file <notes.md>

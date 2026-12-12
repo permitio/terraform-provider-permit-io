@@ -44,5 +44,5 @@ jobs:
       # or unittest reported no count, so a run that found no tests never passes.
       - name: Run the skill tests
         env:
-          MIN_TESTS: 35
+          MIN_TESTS: 46
         run: .github/scripts/ci-run-skill-tests.sh

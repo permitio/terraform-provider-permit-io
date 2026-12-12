@@ -63,7 +63,7 @@ resource "permitio_role_assignment" "deploy_bot_deployer" {
 ### Optional
 
 - `attributes` (String) Arbitrary attributes of the user in JSON format, which ABAC rules and user sets can match on. A JSON object, such as `jsonencode({ department = "finance" })`. Differences in whitespace and key order from the object Permit returns do not show as changes. An apply replaces the user's attributes in Permit with this object; removing it clears them.
-- `email` (String) The user's email address, such as `jane@example.com`. Write it as Permit stores it: the bare address, without a display name or spaces around it, with the domain in lowercase and in Unicode rather than its `xn--` form. Removing it clears the email in Permit.
+- `email` (String) The user's email address, such as `jane@example.com`. Write it as Permit stores it: the bare address, without a display name or spaces around it, with the domain in lowercase and in Unicode rather than its `xn--` form. The provider checks the form of the address only: Permit can still reject an address at apply, such as one with two dots in a row. Removing it clears the email in Permit.
 - `first_name` (String) The user's first name. Removing it clears the first name in Permit.
 - `last_name` (String) The user's last name. Removing it clears the last name in Permit.
 

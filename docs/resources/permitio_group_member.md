@@ -52,7 +52,7 @@ resource "permitio_group_member" "alice_in_engineering" {
 ### Required
 
 - `group` (String) The key of the group, such as `permitio_group.engineering.key`. Permit takes the key as that of a group of the resource type `group`, so the group must be of that type. Use the key, not the ID: Permit returns keys, so an ID can make the apply fail or show a change on every run. Changing it replaces the membership.
-- `user` (String) The key of the user, such as `permitio_user.alice.key`. Use the key, not the ID: Permit returns keys, so an ID can make the apply fail or show a change on every run. Changing it replaces the membership.
+- `user` (String) The key of the user, such as `permitio_user.alice.key`, which is not `.` or `..`. Use the key, not the ID: Permit returns keys, so an ID can make the apply fail or show a change on every run. Changing it replaces the membership.
 
 ### Read-Only
 
