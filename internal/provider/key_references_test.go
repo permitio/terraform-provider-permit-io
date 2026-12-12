@@ -55,6 +55,18 @@ var keyOnlyArguments = map[string][]string{
 	"permitio_api_key": {},
 	// A policy repository's project takes a key or an ID.
 	"permitio_policy_repo": {},
+	// These types took a key or an ID in 1.0, and a minor release cannot reject what
+	// 1.0 accepted: a role's and a resource set's resource still take either.
+	"permitio_resource":       {},
+	"permitio_role":           {},
+	"permitio_user_set":       {},
+	"permitio_resource_set":   {},
+	"permitio_proxy_config":   {},
+	"permitio_user_attribute": {},
+	"permitio_tenant":         {},
+	// user_set and resource_set reject an ID only when is_role or is_resource is
+	// true, which this test leaves null; TestKeyOnlyArgumentsFailThePlan checks it.
+	"permitio_condition_set_rule": {},
 }
 
 // TestKeyOnlyArgumentsRejectIDs validates, through the provider's protocol server
@@ -76,6 +88,12 @@ func testKeyOnlyArgumentsRejectID(t *testing.T, id string) {
 	schemas, err := server.GetProviderSchema(t.Context(), &tfprotov6.GetProviderSchemaRequest{})
 	if err != nil {
 		t.Fatalf("reading the provider schema: %v", err)
+	}
+
+	served := slices.Sorted(maps.Keys(schemas.ResourceSchemas))
+	if listed := slices.Sorted(maps.Keys(keyOnlyArguments)); !slices.Equal(listed, served) {
+		t.Errorf("keyOnlyArguments lists %q, want one entry for each resource type %q",
+			listed, served)
 	}
 
 	rejected, accepted := 0, 0
@@ -125,9 +143,11 @@ func testKeyOnlyArgumentsRejectID(t *testing.T, id string) {
 	// group member's group and user, a group nesting's two groups, the project's key,
 	// name, description and URN namespace, an API key's name, object type, project,
 	// environment and access level, and the policy repository's project, key, URL and
-	// main branch name. These do not raise "Expected a key, got an ID"; a tuple's
-	// subject and object still reject a bare ID, with "Invalid resource instance".
-	const minAccepted = 54
+	// main branch name, and the string arguments of the types that took an ID in 1.0
+	// and of the condition set rule. These do not raise "Expected a key, got an ID"; a
+	// tuple's subject and object still reject a bare ID, with "Invalid resource
+	// instance".
+	const minAccepted = 87
 	if accepted < minAccepted {
 		t.Errorf("DID NOT RUN: %d other arguments accepted an ID, want at least %d",
 			accepted, minAccepted)
