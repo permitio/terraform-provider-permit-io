@@ -107,6 +107,124 @@
         }
       }
     },
+    "permitio_elements_config": {
+      "version": 0,
+      "description": "Manages the configuration of a Permit Elements component, such as user management or an audit log, that an application embeds: its settings and the permission level each role has in it.\n\n~> **Early access:** Permit's Elements configuration API is in early access (EAP), so its behavior can change between Permit releases.\n\nAn `operation_approval` configuration also changes the resource that its `resource` setting names: Permit adds the actions `operate`, `review`, `approve` and `deny`, and two roles, to it. A `permitio_resource` that manages that resource plans to remove those actions unless its configuration lists them. See [the documentation](https://api.permit.io/v2/redoc#tag/Elements-Configs-(EAP)) for more information.",
+      "modify_plan": true,
+      "import_state": true,
+      "attributes": {
+        "elements_type": {
+          "type": "string",
+          "required": true,
+          "description": "The component the configuration is for: `user_management`, `audit_log`, `approval_flow`, `operation_approval` or `approval_management`. Changing it replaces the configuration.",
+          "plan_modifiers": [
+            "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
+          ],
+          "validators": [
+            "value must be one of: [\"user_management\" \"audit_log\" \"approval_flow\" \"operation_approval\" \"approval_management\"]"
+          ]
+        },
+        "email_notifications": {
+          "type": "bool",
+          "optional": true,
+          "computed": true,
+          "description": "Whether Permit sends email notifications to the users of the component through the email provider set in Permit. Defaults to `false`.",
+          "default": "value defaults to false"
+        },
+        "environment_id": {
+          "type": "string",
+          "computed": true,
+          "description": "The ID of the environment the configuration is in.",
+          "plan_modifiers": [
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
+          ]
+        },
+        "id": {
+          "type": "string",
+          "computed": true,
+          "description": "The ID Permit assigns to the configuration.",
+          "plan_modifiers": [
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
+          ]
+        },
+        "is_active": {
+          "type": "bool",
+          "computed": true,
+          "description": "Whether the component is in use: Permit sets it once an application loads the component.",
+          "plan_modifiers": [
+            "boolplanmodifier.useStateForUnknownModifier: Once set, the value of this attribute in state will not change."
+          ]
+        },
+        "key": {
+          "type": "string",
+          "required": true,
+          "description": "The key that identifies the configuration in the environment, and that an application embeds the component by. It holds letters, digits, `-` and `_`. Changing it replaces the configuration.",
+          "plan_modifiers": [
+            "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
+          ],
+          "validators": [
+            "must hold only letters, digits, - and _"
+          ]
+        },
+        "name": {
+          "type": "string",
+          "required": true,
+          "description": "The name of the configuration."
+        },
+        "organization_id": {
+          "type": "string",
+          "computed": true,
+          "description": "The ID of the organization the configuration is in.",
+          "plan_modifiers": [
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
+          ]
+        },
+        "project_id": {
+          "type": "string",
+          "computed": true,
+          "description": "The ID of the project the configuration is in.",
+          "plan_modifiers": [
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
+          ]
+        },
+        "roles_to_levels": {
+          "type": "map(set(string))",
+          "optional": true,
+          "description": "The permission level each role has in the component: a map from a level, `LEVEL_1` to `LEVEL_4` or `HIDDEN`, to the keys of the roles at that level, such as `{ LEVEL_1 = [\"admin\"], LEVEL_2 = [\"viewer\"] }`. A role is at one level at most. A role removed from the map is taken off its level in Permit. A value that has the form of an ID, a UUID with or without its dashes, fails validation.",
+          "validators": [
+            "each role must be at one level at most",
+            "element value must satisfy all validations: set must contain at least 1 elements + element value must satisfy all validations: value must be the key of a permitio_role, not its ID",
+            "key must satisfy all validations: value must be one of: [\"LEVEL_1\" \"LEVEL_2\" \"LEVEL_3\" \"LEVEL_4\" \"HIDDEN\"]"
+          ]
+        },
+        "settings": {
+          "type": "string",
+          "custom_type": "jsontypes.NormalizedType",
+          "optional": true,
+          "description": "The settings of the component in JSON format, such as `jsonencode({ configureType = \"RBAC\" })`, or, for `operation_approval`, `jsonencode({ resource = \"document\" })`. A JSON object whose values are strings, whole numbers or booleans. Permit stores `true` and `false` as `1` and `0`; the provider reads them back as the booleans of the configuration. A string of digits is rejected, because Permit stores it as a number. Differences in whitespace and key order from the object Permit returns do not show as changes. Removing it clears the settings in Permit. An import has no configuration to read them back as, so its state holds `1` and `0`, and the first plan after an import updates boolean settings in place.",
+          "validators": [
+            "each setting must be a string, a whole number or a boolean",
+            "value must be a JSON object"
+          ]
+        },
+        "webhook": {
+          "type": "single_nested",
+          "optional": true,
+          "description": "The webhook Permit calls for the component. Permit cannot remove the webhook of a configuration, so removing this argument replaces the configuration, and so does a webhook that is known only at apply, such as a conditional on an attribute of a resource that the same apply creates, since it can turn out null."
+        },
+        "webhook.bearer_token": {
+          "type": "string",
+          "optional": true,
+          "sensitive": true,
+          "description": "The bearer token Permit sends with each call. Permit never returns it, so the state keeps the value of the configuration, and a change made outside Terraform does not show; an imported configuration has none until the next apply."
+        },
+        "webhook.url": {
+          "type": "string",
+          "required": true,
+          "description": "The URL Permit calls."
+        }
+      }
+    },
     "permitio_group": {
       "version": 0,
       "description": "Manages a Permit.io group: a resource instance of a group resource type, whose members hold the type's `member` role. Assign roles to the group with `permitio_group_resource_instance_role_assignment`, setting its `group` from this resource's `key`; that resource takes only groups of the resource type `group`. Permit cannot change a group, so a change to any argument replaces it, destroying the old group before it creates the new one. Destroying or replacing a group also removes its members and its links to parent and child groups in Permit.\n\nPermit creates the group's resource type, and the type's `member` role, when they do not exist, and deletes the `member` role when the last resource instance of the type is deleted. When the configuration manages the type, set `resource_type` from the `permitio_resource`'s key, so that Terraform creates the type first. Leave the `member` role to Permit: when a `permitio_role` manages it, destroying or replacing the last group of the type deletes that role in Permit, and the next plan creates it again, or, when a new group has added the role back without its permissions, updates it. See [the documentation](https://api.permit.io/v2/redoc#tag/Groups) for more information.",

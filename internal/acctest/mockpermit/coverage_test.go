@@ -24,6 +24,7 @@ import (
 var routeSets = map[string]Routes{
 	"ConditionSetRules":        ConditionSetRules,
 	"ConditionSets":            ConditionSets,
+	"ElementsConfigs":          ElementsConfigs,
 	"GroupRoles":               GroupRoles,
 	"Groups":                   Groups,
 	"ImplicitGrants":           ImplicitGrants,

@@ -68,3 +68,19 @@ resource "permitio_user_attribute" "department" {
   type        = "string"
   description = "The department the user works in"
 }
+
+# An embedded user management component, with the level each role sees it at.
+resource "permitio_elements_config" "user_management" {
+  key           = "user-management"
+  name          = "User management"
+  elements_type = "user_management"
+  settings      = jsonencode({ configureType = "RBAC", showUserEmail = true })
+  roles_to_levels = {
+    LEVEL_1 = [permitio_role.auditor.key]
+    HIDDEN  = [permitio_role.viewer.key]
+  }
+  webhook = {
+    url          = "https://hooks.example.com/elements"
+    bearer_token = "example-token"
+  }
+}

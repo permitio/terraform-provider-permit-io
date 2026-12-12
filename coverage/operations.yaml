@@ -272,12 +272,12 @@ operations:
   get_policy_repo: {status: excluded, reason: not-planned}
   delete_policy_repo: {status: excluded, reason: not-planned}
   # Elements Configs (EAP)
-  list_elements_configs: {status: planned, reason: new-resource, note: A resource for Elements configs.}
-  create_elements_config: {status: planned, reason: new-resource, note: A resource for Elements configs.}
-  get_elements_config: {status: planned, reason: new-resource, note: A resource for Elements configs.}
-  update_elements_config: {status: planned, reason: new-resource, note: A resource for Elements configs.}
+  list_elements_configs: {status: equivalent, surface: [permitio_elements_config], reason: list-variant}
+  create_elements_config: {status: covered, surface: [permitio_elements_config], calls: ["elements_configs.create (HTTP)"], note: "Early access: the resource moves to the GA operations when Permit releases them."}
+  get_elements_config: {status: covered, surface: [permitio_elements_config], calls: ["elements_configs.read (HTTP)"], note: "Early access: the resource moves to the GA operations when Permit releases them."}
+  update_elements_config: {status: covered, surface: [permitio_elements_config], calls: ["elements_configs.update (HTTP)"], note: "Early access: the resource moves to the GA operations when Permit releases them."}
   get_elements_config_runtime: {status: excluded, reason: not-ga}
-  delete_elements_config: {status: planned, reason: new-resource, note: A resource for Elements configs.}
+  delete_elements_config: {status: covered, surface: [permitio_elements_config], calls: ["elements_configs.delete (HTTP)"], note: "Early access: the resource moves to the GA operations when Permit releases them."}
   # Users Elements Data
   elements_list_users: {status: excluded, reason: runtime-data}
   elements_create_user: {status: excluded, reason: runtime-data}

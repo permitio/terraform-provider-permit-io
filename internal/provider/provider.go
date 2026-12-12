@@ -27,6 +27,7 @@ import (
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
 	conditionsetrules "github.com/permitio/terraform-provider-permit-io/internal/provider/conditionset_rules"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/conditionsets"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/elements_configs"
 	group_resource_instance_role_assignments "github.com/permitio/terraform-provider-permit-io/internal/provider/group_resource_instance_role_assignments"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/groups"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/httpclient"
@@ -550,6 +551,7 @@ func (p *PermitProvider) Resources(_ context.Context) []func() resource.Resource
 		relationship_tuples.NewTupleResource,
 		groups.NewGroupResource,
 		role_derivations.NewRoleDerivationConditionsResource,
+		elements_configs.NewElementsConfigResource,
 	}
 }
 

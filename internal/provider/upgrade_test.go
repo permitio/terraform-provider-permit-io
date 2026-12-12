@@ -78,7 +78,10 @@ var noChange = upgradeExpectation{action: plancheck.ResourceActionNoop}
 // have, is excluded with the bug or the release that added the type in why, never
 // skipped.
 var upgradeExpectations = map[string]upgradeExpectation{
-	"permitio_condition_set_rule.reviewers_read_drafts":           noChange,
+	"permitio_condition_set_rule.reviewers_read_drafts": noChange,
+	"permitio_elements_config.users": {
+		excluded: true, why: "added in 1.1.0: v0.0.27 has no permitio_elements_config",
+	},
 	"permitio_group_resource_instance_role_assignment.developers": noChange,
 	"permitio_proxy_config.billing":                               noChange,
 	"permitio_proxy_config.ledger":                                noChange,

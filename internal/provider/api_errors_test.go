@@ -360,5 +360,13 @@ func apiErrorCases() map[string]apiErrorCase {
 				to:     "no_direct_roles_on_object = false",
 			},
 		},
+		"Elements config": {
+			object:     `Elements config "users"`,
+			createPath: mockElementsPath + "/config",
+			update: &configUpdate{
+				path: mockElementsPath + "/config/users",
+				from: `name            = "Users"`, to: `name            = "People"`,
+			},
+		},
 	}
 }

@@ -23,6 +23,7 @@ import (
 	"github.com/permitio/permit-golang/pkg/openapi"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/apiclient"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/elements_configs"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/proxy_configs"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/relationship_tuples"
 	"golang.org/x/tools/go/packages"
@@ -272,8 +273,12 @@ func clientModels(clientRoutes map[string]route) map[string]reflect.Type {
 
 // providerModels are the types the provider decodes the answers to the requests it
 // builds itself into, by call name, where those are not the SDK's models. A call
-// that is not listed decodes its answer into the SDK's model of its route.
+// that is not listed decodes its answer into the SDK's model of its route; a nil
+// type is a call whose answer the provider does not decode.
 var providerModels = map[string]reflect.Type{
+	"elements_configs.create (HTTP)":    nil,
+	"elements_configs.read (HTTP)":      reflect.TypeFor[*elements_configs.ConfigRead](),
+	"elements_configs.update (HTTP)":    nil,
 	"proxy_configs.create (HTTP)":       reflect.TypeFor[*proxy_configs.ProxyConfigRead](),
 	"proxy_configs.get (HTTP)":          reflect.TypeFor[*proxy_configs.ProxyConfigRead](),
 	"proxy_configs.update (HTTP)":       reflect.TypeFor[*proxy_configs.ProxyConfigRead](),

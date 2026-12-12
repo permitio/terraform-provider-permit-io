@@ -185,6 +185,23 @@ resource "permitio_user" "this" {
 			// role of another resource.
 			changes: []attributeChange{{"role", "viewer"}, {"resource", "note"}},
 		},
+		{
+			resourceType: "permitio_elements_config",
+			routes:       []mockpermit.Routes{mockpermit.ElementsConfigs},
+			config: func(v map[string]string) string {
+				return fmt.Sprintf(`
+resource "permitio_elements_config" "this" {
+  key           = %q
+  name          = "Users"
+  elements_type = %q
+}
+`, v["key"], v["elements_type"])
+			},
+			base: map[string]string{"key": "users", "elements_type": "user_management"},
+			changes: []attributeChange{
+				{"key", "people"}, {"elements_type", "audit_log"},
+			},
+		},
 	}
 }
 

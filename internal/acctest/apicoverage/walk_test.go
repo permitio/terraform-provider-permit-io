@@ -107,6 +107,10 @@ func TestGatherFacts(t *testing.T) {
 		reflect.TypeFor[*proxy_configs.ProxyConfigRead](); got != want {
 		t.Errorf("the proxy config read decodes into %v, want the provider's %v", got, want)
 	}
+	elementsCreate := route{"POST", "/v2/elements/{proj_id}/{env_id}/config"}
+	if got, ok := f.models[elementsCreate.key()]; !ok || got != nil {
+		t.Errorf("the Elements config create decodes into %v, want no model", got)
+	}
 	if want := []string{"permitio_tenant"}; !slices.Equal(f.surfaces["tenants"], want) {
 		t.Errorf("the tenants package registers %q, want %q", f.surfaces["tenants"], want)
 	}

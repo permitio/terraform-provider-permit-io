@@ -55,6 +55,7 @@ func importCases() map[string]importCase {
 		"group":                                   {id: "engineering"},
 		// The conditions have no ID of their own in the API, and no id attribute.
 		"role derivation conditions": {id: "file:editor", identifier: "role"},
+		"Elements config":            {id: "users"},
 	}
 }
 
@@ -108,13 +109,14 @@ func TestImportRejectsMalformedIDs(t *testing.T) {
 		ids    []string
 		format string
 	}{
-		"permitio_resource":       {ids: []string{""}, format: keyFormat},
-		"permitio_user_set":       {ids: []string{""}, format: keyFormat},
-		"permitio_resource_set":   {ids: []string{""}, format: keyFormat},
-		"permitio_proxy_config":   {ids: []string{""}, format: keyFormat},
-		"permitio_tenant":         {ids: []string{""}, format: keyFormat},
-		"permitio_user_attribute": {ids: []string{""}, format: keyFormat},
-		"permitio_user":           {ids: []string{""}, format: keyFormat},
+		"permitio_resource":        {ids: []string{""}, format: keyFormat},
+		"permitio_user_set":        {ids: []string{""}, format: keyFormat},
+		"permitio_resource_set":    {ids: []string{""}, format: keyFormat},
+		"permitio_proxy_config":    {ids: []string{""}, format: keyFormat},
+		"permitio_tenant":          {ids: []string{""}, format: keyFormat},
+		"permitio_user_attribute":  {ids: []string{""}, format: keyFormat},
+		"permitio_user":            {ids: []string{""}, format: keyFormat},
+		"permitio_elements_config": {ids: []string{""}, format: keyFormat},
 		"permitio_relation": {
 			ids:    []string{"", "file", "file:parent:x", ":parent", "file:"},
 			format: `"object_resource:key"`,

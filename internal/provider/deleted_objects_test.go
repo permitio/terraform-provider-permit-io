@@ -20,6 +20,8 @@ import (
 const (
 	mockSchemaPath = "/v2/schema/" + mockpermit.ProjectID + "/" + mockpermit.EnvironmentID
 	mockFactsPath  = "/v2/facts/" + mockpermit.ProjectID + "/" + mockpermit.EnvironmentID
+	// mockElementsPath is where the mock serves the Elements configs.
+	mockElementsPath = "/v2/elements/" + mockpermit.ProjectID + "/" + mockpermit.EnvironmentID
 )
 
 // deletedObjectCase is one resource type in the tests of objects deleted outside
@@ -627,8 +629,39 @@ resource "permitio_group_resource_instance_role_assignment" "readers" {
 			deleteMethod:             http.MethodPut,
 			createSendsDeleteRequest: true,
 		},
+		{
+			name:       "Elements config",
+			routes:     []mockpermit.Routes{mockpermit.Roles, mockpermit.ElementsConfigs},
+			setup:      noSetup,
+			config:     usersElementsConfig,
+			address:    "permitio_elements_config.users",
+			readPath:   mockElementsPath + "/config/users",
+			stored:     "elements_configs/users",
+			deletePath: mockElementsPath + "/users",
+		},
 	}
 }
+
+// usersElementsConfig is a user management Elements config that shows the admin
+// role at the first level and has a webhook without a bearer token, which an
+// import could not read back.
+const usersElementsConfig = `
+resource "permitio_role" "admin" {
+  key  = "admin"
+  name = "Admin"
+}
+
+resource "permitio_elements_config" "users" {
+  key             = "users"
+  name            = "Users"
+  elements_type   = "user_management"
+  settings        = jsonencode({ configureType = "RBAC" })
+  roles_to_levels = { LEVEL_1 = [permitio_role.admin.key] }
+  webhook = {
+    url = "https://hooks.example.com/users"
+  }
+}
+`
 
 const documentResourceConfig = `
 resource "permitio_resource" "document" {

@@ -519,7 +519,7 @@ jobs:
       # when you add or remove a resource or data source.
       - name: Check generated files
         env:
-          MIN_DOCS: 24
+          MIN_DOCS: 25
         run: .github/scripts/ci-check-generated-files.sh
       # tfplugindocs 0.16 validate checks the file layout only: which files and
       # directories templates/ and docs/ hold, such as a stray docs/notes.md or a

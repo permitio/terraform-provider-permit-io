@@ -97,6 +97,8 @@ func testAccObjectExists(
 		return testAccGroupExists(ctx, attrs["resource_type"], attrs["key"])
 	case "permitio_role_derivation_conditions":
 		return testAccDerivationConditionsSet(ctx, client, attrs)
+	case "permitio_elements_config":
+		return testAccElementsConfigExists(ctx, attrs["key"])
 	default:
 		return false, fmt.Errorf("no destroy check for resource type %s", rs.Type)
 	}
@@ -197,6 +199,17 @@ func testAccProxyConfigExists(ctx context.Context, key string) (bool, error) {
 		return false, err
 	}
 	err = api.Do(ctx, http.MethodGet, api.FactsURL("proxy_configs", key), nil, nil)
+	return testAccExistsFromErr(err)
+}
+
+// testAccElementsConfigExists reads the Elements config with key key: the SDK has
+// no call for it.
+func testAccElementsConfigExists(ctx context.Context, key string) (bool, error) {
+	api, err := testAccAPIClient(ctx)
+	if err != nil {
+		return false, err
+	}
+	err = api.Do(ctx, http.MethodGet, api.ElementsURL("config", key), nil, nil)
 	return testAccExistsFromErr(err)
 }
 
@@ -369,6 +382,7 @@ func TestCheckDestroy(t *testing.T) {
 		tuples        = "GET /v2/facts/proj/env/relationship_tuples"
 		groupGet      = "GET /v2/schema/proj/env/groups/direct/tfacc-1-type:tfacc-1-team"
 		conditionsGet = "GET /v2/schema/proj/env/resources/tfacc-1-file/roles/tfacc-1-editor"
+		elementsGet   = "GET /v2/elements/proj/env/config/tfacc-1-users"
 	)
 	state := testState(map[string]*terraform.ResourceState{
 		"permitio_resource.doc": testResourceState("permitio_resource",
@@ -430,6 +444,8 @@ func TestCheckDestroy(t *testing.T) {
 		"permitio_role_derivation_conditions.editor": testResourceState(
 			"permitio_role_derivation_conditions",
 			map[string]string{"resource": "tfacc-1-file", "role": "tfacc-1-editor"}),
+		"permitio_elements_config.users": testResourceState("permitio_elements_config",
+			map[string]string{"key": "tfacc-1-users"}),
 		"data.permitio_user_attribute.lookup": testResourceState("permitio_user_attribute",
 			map[string]string{"key": "tfacc_1_lookup"}),
 	})
@@ -595,6 +611,16 @@ func TestCheckDestroy(t *testing.T) {
 			wantErr: "permitio_proxy_config.proxy still exists",
 		},
 		{
+			name:    "an Elements config that still exists fails",
+			replies: map[string]fakeReply{elementsGet: {http.StatusOK, `{"key":"tfacc-1-users"}`}},
+			wantErr: "permitio_elements_config.users still exists",
+		},
+		{
+			name:    "an error reading an Elements config is not a 404",
+			replies: map[string]fakeReply{elementsGet: {http.StatusInternalServerError, `{}`}},
+			wantErr: "checking that permitio_elements_config.users was destroyed",
+		},
+		{
 			name:    "an error reading a proxy config is not a 404",
 			replies: map[string]fakeReply{proxyGet: {http.StatusInternalServerError, `{}`}},
 			wantErr: "checking that permitio_proxy_config.proxy was destroyed",
@@ -702,6 +728,7 @@ func TestCheckDestroy(t *testing.T) {
 				proxyGet, relationGet, attributeGet, tenantGet, toRoleGet, instanceGet,
 				assignments, assignments, groupRoles, actionGroup, userGet, tuples,
 				groupGet, conditionsGet,
+				elementsGet,
 			}))
 			if got := requests(); !slices.Equal(got, want) {
 				t.Errorf("requests = %q, want one lookup per managed object %q", got, want)
