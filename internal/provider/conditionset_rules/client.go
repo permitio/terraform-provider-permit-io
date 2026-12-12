@@ -58,11 +58,8 @@ func newRuleRequest(model ConditionSetRuleModel) ruleRequest {
 	}
 }
 
-// Read finds the rule of data and returns data with its IDs. A flag that data
-// does not have, as in a state that 1.0 wrote, reads as false.
+// Read finds the rule of data and returns data with its IDs.
 func (c *ConditionSetRuleClient) Read(ctx context.Context, data ConditionSetRuleModel) (ConditionSetRuleModel, error) {
-	data.IsRole = types.BoolValue(data.IsRole.ValueBool())
-	data.IsResource = types.BoolValue(data.IsResource.ValueBool())
 	userSet := data.UserSet.ValueString()
 	if data.IsRole.ValueBool() {
 		userSet = generatedSetKey(userSet)

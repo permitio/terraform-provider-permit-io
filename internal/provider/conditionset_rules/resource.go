@@ -12,15 +12,17 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
+	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/providerdata"
 )
 
 // Ensure the implementation satisfies the expected interfaces.
 var (
-	_ resource.Resource                = &ConditionSetRuleResource{}
-	_ resource.ResourceWithConfigure   = &ConditionSetRuleResource{}
-	_ resource.ResourceWithImportState = &ConditionSetRuleResource{}
+	_ resource.Resource                 = &ConditionSetRuleResource{}
+	_ resource.ResourceWithConfigure    = &ConditionSetRuleResource{}
+	_ resource.ResourceWithImportState  = &ConditionSetRuleResource{}
+	_ resource.ResourceWithUpgradeState = &ConditionSetRuleResource{}
 )
 
 func NewConditionSetRuleResource() resource.Resource {
@@ -48,6 +50,8 @@ func (c *ConditionSetRuleResource) Metadata(_ context.Context, req resource.Meta
 
 func (c *ConditionSetRuleResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	resp.Schema = schema.Schema{
+		// Version 1 has is_role and is_resource; see UpgradeState.
+		Version: 1,
 		MarkdownDescription: "Grants a permission to the users in a user set, or to the " +
 			"users who have a top-level role, on the resources in a resource set, or on " +
 			"every instance of a resource. Every argument forces replacement: changing one " +
@@ -266,6 +270,34 @@ func addImportError(diags *diag.Diagnostics, problem string) {
 		"\"admins,document:read,sensitive-docs\"\n"+
 		"Example: terraform import permitio_condition_set_rule.example "+
 		"\"editor,document:read,document,is_role+is_resource\"")
+}
+
+// UpgradeState upgrades a state of schema version 0, which a release before 1.1.0
+// wrote without is_role and is_resource, to version 1. Such a rule names a user set
+// and a resource set, so both flags are false. Were they left null until a refresh
+// read them, a refresh-only plan would report the rule as changed outside Terraform.
+func (c *ConditionSetRuleResource) UpgradeState(ctx context.Context) map[int64]resource.StateUpgrader {
+	var current resource.SchemaResponse
+	c.Schema(ctx, resource.SchemaRequest{}, &current)
+	// Version 0 is version 1 without the flags, which decode as null.
+	prior := current.Schema
+	return map[int64]resource.StateUpgrader{
+		0: {
+			PriorSchema: &prior,
+			StateUpgrader: func(ctx context.Context, req resource.UpgradeStateRequest,
+				resp *resource.UpgradeStateResponse,
+			) {
+				var data ConditionSetRuleModel
+				resp.Diagnostics.Append(req.State.Get(ctx, &data)...)
+				if resp.Diagnostics.HasError() {
+					return
+				}
+				data.IsRole = types.BoolValue(data.IsRole.ValueBool())
+				data.IsResource = types.BoolValue(data.IsResource.ValueBool())
+				resp.Diagnostics.Append(resp.State.Set(ctx, data)...)
+			},
+		},
+	}
 }
 
 // ImportState implements resource.ResourceWithImportState.

@@ -13,16 +13,11 @@ import (
 
 // flagPlan plans is_role and is_resource: false when the configuration leaves the
 // flag out, and a replacement when the flag changes. A state that a release before
-// 1.1.0 wrote has neither flag; while the configuration leaves the flag out too, it
-// plans the state's null instead of false, so such a rule plans no change even
-// without a refresh, and the next refresh reads the flag as false. The default is
-// applied here rather than as the attribute's Default, which would apply to that
-// null too and replace the rule.
+// 1.1.0 wrote has neither flag; UpgradeState sets both to false.
 type flagPlan struct{}
 
 func (flagPlan) Description(context.Context) string {
-	return "Defaults to false. Changing the value forces replacement. A state without " +
-		"the value plans no change while the configuration leaves it out."
+	return "Defaults to false. Changing the value forces replacement."
 }
 
 func (m flagPlan) MarkdownDescription(ctx context.Context) string {
@@ -36,15 +31,10 @@ func (flagPlan) PlanModifyBool(_ context.Context, req planmodifier.BoolRequest,
 	if req.Plan.Raw.IsNull() {
 		return
 	}
-	exists := !req.State.Raw.IsNull()
 	if req.ConfigValue.IsNull() {
-		if exists && req.StateValue.IsNull() {
-			resp.PlanValue = req.StateValue
-			return
-		}
 		resp.PlanValue = types.BoolValue(false)
 	}
-	if exists {
+	if !req.State.Raw.IsNull() {
 		resp.RequiresReplace = !resp.PlanValue.Equal(req.StateValue)
 	}
 }

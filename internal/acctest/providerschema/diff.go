@@ -45,14 +45,15 @@ func (c Change) String() string {
 // computed attribute that forces replacement, which replaces existing objects,
 // whose state lacks it, when it plans anything but null; adds an attribute with a
 // plan modifier other than those two framework ones and the framework's
-// RequiresReplace family, which may fail a plan or replace existing objects,
-// unless the attribute has no default and every one of its plan modifiers says,
-// with KeepsNullForStateWithout, that it plans the null of a state without the
-// attribute while the configuration leaves it out;
+// RequiresReplace family, which may fail a plan or replace existing objects;
 // removes an ImportState or MoveState method or a state upgrader, which imports,
 // moved blocks or existing state rely on; or lowers the schema version, or raises
 // it with no state upgrader from the base's version, so existing state cannot be
-// read. A custom type is breaking because it validates values and decides when
+// read. An attribute that forces replacement is not breaking when it is added
+// with a raised schema version and a state upgrader from the base's version: that
+// upgrader must write the value the attribute plans for existing objects, which
+// the provider's tests of the upgrader must pin; Diff only reads the schema.
+// A custom type is breaking because it validates values and decides when
 // two values are equal. Any other difference, such as an added optional
 // attribute, a deprecation, a changed description, a removed or widened validator
 // or plan modifier, or another changed default, is listed as non-breaking. Attributes and
@@ -111,6 +112,8 @@ func (d *differ) schema(base, head Schema) {
 	d.methods(base, head)
 	d.stateUpgraders(base.StateUpgraders, head.StateUpgraders)
 
+	upgraded := head.Version > base.Version && slices.Contains(head.StateUpgraders,
+		base.Version)
 	inBase := func(path string) bool { return has(base, path) }
 	inHead := func(path string) bool { return has(head, path) }
 	for _, path := range unionKeys(base.Attributes, head.Attributes) {
@@ -130,10 +133,10 @@ func (d *differ) schema(base, head Schema) {
 			switch {
 			case headAttribute.Required:
 				d.add(true, "new required %s", what)
-			case headAttribute.Default == "" &&
-				keepsNullForStateWithout(headAttribute.PlanModifiers):
-				d.add(false, "%s added (%s); a state without it plans no change while "+
-					"the configuration leaves it out", what, mode(headAttribute))
+			case upgraded && replaces(headAttribute.PlanModifiers):
+				d.add(false, "%s added (%s) with a replacement trigger; the state upgrader "+
+					"from version %d writes it into existing state", what, mode(headAttribute),
+					base.Version)
 			case headAttribute.Default != "" && replaces(headAttribute.PlanModifiers):
 				d.add(true, "%s added (%s) with a default and a replacement trigger: "+
 					"existing objects are replaced", what, mode(headAttribute))
@@ -484,31 +487,6 @@ func forcesReplacement(modifier string) bool {
 // replacement.
 func replaces(modifiers []string) bool {
 	return slices.ContainsFunc(modifiers, forcesReplacement)
-}
-
-// KeepsNullForStateWithout ends the description of a plan modifier that, on an
-// existing object whose state lacks the attribute, keeps the state's null as the
-// planned value while the configuration leaves the attribute out. Such a modifier
-// plans no change and no replacement for objects that an earlier release wrote,
-// whatever it plans for new objects. The provider's tests of that modifier must
-// pin the claim from a state without the attribute; Diff only reads it.
-const KeepsNullForStateWithout = "A state without the value plans no change while the " +
-	"configuration leaves it out."
-
-// keepsNullForStateWithout reports whether a new attribute has plan modifiers and
-// every one of them ends its description with KeepsNullForStateWithout. One
-// modifier without it, such as the framework's RequiresReplace on a computed
-// attribute, can still plan a change for an existing object.
-func keepsNullForStateWithout(modifiers []string) bool {
-	if len(modifiers) == 0 {
-		return false
-	}
-	for _, modifier := range modifiers {
-		if !strings.HasSuffix(modifier, KeepsNullForStateWithout) {
-			return false
-		}
-	}
-	return true
 }
 
 // keepsPriorValue recognises the framework's UseStateForUnknown and

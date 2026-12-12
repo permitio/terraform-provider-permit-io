@@ -2,6 +2,7 @@ package conditionsetrules_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"regexp"
@@ -301,9 +302,10 @@ resource "permitio_condition_set_rule" "this" {
 }
 
 // TestConditionSetRuleStateWithoutFlags runs, against a rule that this build
-// created, what Terraform runs on a state that 1.0 wrote, which has no is_role
-// and is_resource: a plan without a refresh must keep the flags null and plan no
-// replacement, and a refresh must read them as false.
+// created, what Terraform runs on a state that 1.0 wrote, at schema version 0 and
+// without is_role and is_resource: the state upgrade must set both flags to false,
+// the plan must keep them and replace nothing, and a refresh must read the
+// upgraded state unchanged, so that a refresh-only plan reports no change.
 func TestConditionSetRuleStateWithoutFlags(t *testing.T) {
 	mockpermit.New(t, mockpermit.Resources, mockpermit.ConditionSets,
 		mockpermit.ConditionSetRules)
@@ -321,8 +323,9 @@ func TestConditionSetRuleStateWithoutFlags(t *testing.T) {
 	})
 }
 
-// checkStateWithoutFlags plans and refreshes, through a new provider server, the
-// rule whose state has attributes, with the flags left out.
+// checkStateWithoutFlags upgrades, plans and refreshes, through a new provider
+// server, the rule whose state has attributes, as 1.0 wrote it: version 0, with
+// the flags left out.
 func checkStateWithoutFlags(ctx context.Context, attributes map[string]string) error {
 	server, err := providerFactories["permitio"]()
 	if err != nil {
@@ -343,29 +346,37 @@ func checkStateWithoutFlags(ctx context.Context, attributes map[string]string) e
 	}
 	const typeName = "permitio_condition_set_rule"
 	schema := schemas.ResourceSchemas[typeName]
-	values := map[string]tftypes.Value{}
+	saved := map[string]string{}
+	config := map[string]tftypes.Value{}
 	for _, attribute := range schema.Block.Attributes {
 		value, ok := attributes[attribute.Name]
 		switch {
 		case attribute.Name == "is_role" || attribute.Name == "is_resource":
-			values[attribute.Name] = tftypes.NewValue(tftypes.Bool, nil)
+			config[attribute.Name] = tftypes.NewValue(tftypes.Bool, nil)
 		case !ok:
 			return fmt.Errorf("the state has no %s", attribute.Name)
+		case attribute.Name == "user_set" || attribute.Name == "permission" ||
+			attribute.Name == "resource_set":
+			saved[attribute.Name] = value
+			config[attribute.Name] = tftypes.NewValue(tftypes.String, value)
 		default:
-			values[attribute.Name] = tftypes.NewValue(tftypes.String, value)
+			saved[attribute.Name] = value
+			config[attribute.Name] = tftypes.NewValue(tftypes.String, nil)
 		}
 	}
-	priorState, err := tfprotov6.NewDynamicValue(schema.ValueType(),
-		tftypes.NewValue(schema.ValueType(), values))
+	savedJSON, err := json.Marshal(saved)
 	if err != nil {
 		return err
 	}
-	config := map[string]tftypes.Value{}
-	for name, value := range values {
-		config[name] = value
-		if name != "user_set" && name != "permission" && name != "resource_set" {
-			config[name] = tftypes.NewValue(value.Type(), nil)
-		}
+
+	upgraded, err := server.UpgradeResourceState(ctx, &tfprotov6.UpgradeResourceStateRequest{
+		TypeName: typeName, Version: 0, RawState: &tfprotov6.RawState{JSON: savedJSON},
+	})
+	if err != nil || len(upgraded.Diagnostics) > 0 {
+		return fmt.Errorf("upgrading: %v %v", err, upgraded.Diagnostics)
+	}
+	if err := wantFlags(upgraded.UpgradedState, schema, false); err != nil {
+		return fmt.Errorf("upgraded state: %w", err)
 	}
 	configValue, err := tfprotov6.NewDynamicValue(schema.ValueType(),
 		tftypes.NewValue(schema.ValueType(), config))
@@ -374,8 +385,8 @@ func checkStateWithoutFlags(ctx context.Context, attributes map[string]string) e
 	}
 
 	planned, err := server.PlanResourceChange(ctx, &tfprotov6.PlanResourceChangeRequest{
-		TypeName: typeName, PriorState: &priorState, ProposedNewState: &priorState,
-		Config: &configValue,
+		TypeName: typeName, PriorState: upgraded.UpgradedState,
+		ProposedNewState: upgraded.UpgradedState, Config: &configValue,
 	})
 	if err != nil || len(planned.Diagnostics) > 0 {
 		return fmt.Errorf("planning: %v %v", err, planned.Diagnostics)
@@ -383,18 +394,26 @@ func checkStateWithoutFlags(ctx context.Context, attributes map[string]string) e
 	if len(planned.RequiresReplace) > 0 {
 		return fmt.Errorf("the plan replaces the rule for %v", planned.RequiresReplace)
 	}
-	if err := wantFlags(planned.PlannedState, schema, nil); err != nil {
+	if err := wantFlags(planned.PlannedState, schema, false); err != nil {
 		return fmt.Errorf("planned state: %w", err)
 	}
 
 	read, err := server.ReadResource(ctx, &tfprotov6.ReadResourceRequest{
-		TypeName: typeName, CurrentState: &priorState,
+		TypeName: typeName, CurrentState: upgraded.UpgradedState,
 	})
 	if err != nil || len(read.Diagnostics) > 0 {
 		return fmt.Errorf("refreshing: %v %v", err, read.Diagnostics)
 	}
-	if err := wantFlags(read.NewState, schema, false); err != nil {
-		return fmt.Errorf("refreshed state: %w", err)
+	before, err := upgraded.UpgradedState.Unmarshal(schema.ValueType())
+	if err != nil {
+		return err
+	}
+	after, err := read.NewState.Unmarshal(schema.ValueType())
+	if err != nil {
+		return err
+	}
+	if !after.Equal(before) {
+		return fmt.Errorf("the refresh changed the upgraded state from %v to %v", before, after)
 	}
 	return nil
 }

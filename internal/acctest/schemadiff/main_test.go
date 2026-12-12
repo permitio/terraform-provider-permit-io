@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -175,21 +176,23 @@ schemadiff: 1 changes, 1 breaking
 }
 
 // TestRunOnNewFlagsOfConditionSetRules compares the provider's golden file with a
-// base without is_role and is_resource of permitio_condition_set_rule, as 1.0.x
-// had. Their plan modifier keeps the null of such a state, so they are not
-// breaking; without that claim in its description, the same modifier is.
+// base without is_role and is_resource of permitio_condition_set_rule, at schema
+// version 0 with no state upgrader, as 1.0.x had. The state upgrader from version 0
+// writes the flags, so they are not breaking; without that upgrader, they are.
 func TestRunOnNewFlagsOfConditionSetRules(t *testing.T) {
 	data, err := os.ReadFile(providerGolden)
 	if err != nil {
 		t.Fatal(err)
 	}
-	flags := []string{"is_resource", "is_role"}
-	write := func(name string, change func(providerschema.Schema)) string {
+	const typeName = "permitio_condition_set_rule"
+	write := func(name string, change func(*providerschema.Schema)) string {
 		snapshot, err := providerschema.Decode(data)
 		if err != nil {
 			t.Fatal(err)
 		}
-		change(snapshot.Resources["permitio_condition_set_rule"])
+		rule := snapshot.Resources[typeName]
+		change(&rule)
+		snapshot.Resources[typeName] = rule
 		encoded, err := providerschema.Encode(snapshot)
 		if err != nil {
 			t.Fatal(err)
@@ -200,24 +203,20 @@ func TestRunOnNewFlagsOfConditionSetRules(t *testing.T) {
 		}
 		return path
 	}
-	base := write("base.json", func(rule providerschema.Schema) {
-		for _, flag := range flags {
-			if len(rule.Attributes[flag].PlanModifiers) == 0 {
-				t.Fatalf("the golden file has no plan modifier on "+
-					"permitio_condition_set_rule attribute %s", flag)
-			}
-			delete(rule.Attributes, flag)
+	base := write("base.json", func(rule *providerschema.Schema) {
+		if rule.Version != 1 || !slices.Equal(rule.StateUpgraders, []int64{0}) {
+			t.Fatalf("the golden file has %s at version %d with state upgraders %v, "+
+				"want version 1 with an upgrader from 0", typeName, rule.Version,
+				rule.StateUpgraders)
 		}
+		rule.Version = 0
+		rule.StateUpgraders = nil
+		delete(rule.Attributes, "is_resource")
+		delete(rule.Attributes, "is_role")
 	})
-	withoutClaim := write("head.json", func(rule providerschema.Schema) {
-		for _, flag := range flags {
-			attribute := rule.Attributes[flag]
-			for i, modifier := range attribute.PlanModifiers {
-				attribute.PlanModifiers[i] = strings.TrimSuffix(modifier,
-					" "+providerschema.KeepsNullForStateWithout)
-			}
-			rule.Attributes[flag] = attribute
-		}
+	withoutUpgrader := write("head.json", func(rule *providerschema.Schema) {
+		rule.Version = 0
+		rule.StateUpgraders = nil
 	})
 
 	tests := []struct {
@@ -227,21 +226,24 @@ func TestRunOnNewFlagsOfConditionSetRules(t *testing.T) {
 		want     string
 	}{
 		{
-			name:     "modifier keeps the null of a state without the flags",
+			name:     "state upgrader writes the flags",
 			head:     providerGolden,
 			wantExit: exitNoBreaking,
-			want: `non-breaking  resource permitio_condition_set_rule: attribute "is_resource" ` +
-				`added (optional+computed); a state without it plans no change while the ` +
-				`configuration leaves it out
+			want: `non-breaking  resource permitio_condition_set_rule: schema version changed ` +
+				`from 0 to 1, with a state upgrader from version 0
+non-breaking  resource permitio_condition_set_rule: state upgrader from version 0 added
+non-breaking  resource permitio_condition_set_rule: attribute "is_resource" ` +
+				`added (optional+computed) with a replacement trigger; the state upgrader ` +
+				`from version 0 writes it into existing state
 non-breaking  resource permitio_condition_set_rule: attribute "is_role" ` +
-				`added (optional+computed); a state without it plans no change while the ` +
-				`configuration leaves it out
-schemadiff: 2 changes, 0 breaking
+				`added (optional+computed) with a replacement trigger; the state upgrader ` +
+				`from version 0 writes it into existing state
+schemadiff: 4 changes, 0 breaking
 `,
 		},
 		{
-			name:     "modifier without that claim",
-			head:     withoutClaim,
+			name:     "no state upgrader",
+			head:     withoutUpgrader,
 			wantExit: exitBreaking,
 			want: `BREAKING      resource permitio_condition_set_rule: attribute "is_resource" ` +
 				`added (optional+computed) with a replacement trigger: existing objects, ` +

@@ -19,10 +19,9 @@ const (
 		"non-null value, the value of this attribute in state will not change."
 )
 
-// keepsNullFlag is the entry of a custom plan modifier that forces replacement and
-// says it keeps the null of a state without the attribute.
-const keepsNullFlag = "things.flagPlan: Defaults to false. Changing the value forces " +
-	"replacement. " + KeepsNullForStateWithout
+// flagPlan is the entry of a custom plan modifier that forces replacement.
+const flagPlan = "things.flagPlan: Defaults to false. Changing the value forces " +
+	"replacement."
 
 // baseFixture is the base snapshot every diff case starts from.
 func baseFixture() Snapshot {
@@ -273,43 +272,11 @@ func TestDiff(t *testing.T) {
 			name: "optional+computed attribute added with a custom modifier that replaces",
 			change: func(s *Snapshot) {
 				thing(s).Attributes["flag"] = Attribute{Type: "bool", Optional: true,
-					Computed: true, PlanModifiers: []string{"things.flagPlan: Defaults to " +
-						"false. Changing the value forces replacement."}}
+					Computed: true, PlanModifiers: []string{flagPlan}}
 			},
 			want: []string{"BREAKING      " + subject + `attribute "flag" added ` +
 				"(optional+computed) with a replacement trigger: existing objects, whose " +
 				"state lacks it, are replaced when it plans anything but null"},
-		},
-		{
-			name: "optional+computed attribute added whose modifier keeps a state's null",
-			change: func(s *Snapshot) {
-				thing(s).Attributes["flag"] = Attribute{Type: "bool", Optional: true,
-					Computed: true, PlanModifiers: []string{keepsNullFlag}}
-			},
-			want: []string{"non-breaking  " + subject + `attribute "flag" added ` +
-				"(optional+computed); a state without it plans no change while the " +
-				"configuration leaves it out"},
-		},
-		{
-			name: "computed attribute added whose modifier keeps a state's null, with RequiresReplace",
-			change: func(s *Snapshot) {
-				thing(s).Attributes["flag"] = Attribute{Type: "bool", Optional: true,
-					Computed: true, PlanModifiers: []string{keepsNullFlag, requiresReplace}}
-			},
-			want: []string{"BREAKING      " + subject + `attribute "flag" added ` +
-				"(optional+computed) with a replacement trigger: existing objects, whose " +
-				"state lacks it, are replaced when it plans anything but null"},
-		},
-		{
-			name: "attribute added whose modifier keeps a state's null, with a default",
-			change: func(s *Snapshot) {
-				thing(s).Attributes["flag"] = Attribute{Type: "bool", Optional: true,
-					Computed: true, Default: "value defaults to false",
-					PlanModifiers: []string{keepsNullFlag}}
-			},
-			want: []string{"BREAKING      " + subject + `attribute "flag" added ` +
-				"(optional+computed) with a default and a replacement trigger: existing " +
-				"objects are replaced"},
 		},
 		{
 			name: "computed attribute added with UseStateForUnknown",
@@ -689,6 +656,42 @@ func TestDiff(t *testing.T) {
 				"non-breaking  resource example_other: schema version changed from 0 to 1, " +
 					"with a state upgrader from version 0",
 				"non-breaking  resource example_other: state upgrader from version 0 added",
+			},
+		},
+		{
+			name: "attribute with a replacement trigger added with a state upgrader",
+			change: func(s *Snapshot) {
+				other := s.Resources["example_other"]
+				other.Version = 1
+				other.StateUpgraders = []int64{0}
+				other.Attributes["flag"] = Attribute{Type: "bool", Optional: true,
+					Computed: true, PlanModifiers: []string{flagPlan}}
+				s.Resources["example_other"] = other
+			},
+			want: []string{
+				"non-breaking  resource example_other: schema version changed from 0 to 1, " +
+					"with a state upgrader from version 0",
+				"non-breaking  resource example_other: state upgrader from version 0 added",
+				`non-breaking  resource example_other: attribute "flag" added ` +
+					"(optional+computed) with a replacement trigger; the state upgrader from " +
+					"version 0 writes it into existing state",
+			},
+		},
+		{
+			name: "attribute with a replacement trigger added with an upgrader from another version",
+			change: func(s *Snapshot) {
+				thing := s.Resources["example_thing"]
+				thing.Version = 2
+				thing.Attributes["flag"] = Attribute{Type: "bool", Optional: true,
+					Computed: true, PlanModifiers: []string{flagPlan}}
+				s.Resources["example_thing"] = thing
+			},
+			want: []string{
+				"BREAKING      " + subject + "schema version changed from 1 to 2 with no " +
+					"state upgrader from version 1: existing state fails to upgrade",
+				"BREAKING      " + subject + `attribute "flag" added (optional+computed) ` +
+					"with a replacement trigger: existing objects, whose state lacks it, are " +
+					"replaced when it plans anything but null",
 			},
 		},
 		{

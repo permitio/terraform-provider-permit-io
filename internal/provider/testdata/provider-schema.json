@@ -128,9 +128,12 @@
       }
     },
     "permitio_condition_set_rule": {
-      "version": 0,
+      "version": 1,
       "description": "Grants a permission to the users in a user set, or to the users who have a top-level role, on the resources in a resource set, or on every instance of a resource. Every argument forces replacement: changing one removes the rule and creates a new one. See [our documentation](https://api.permit.io/v2/redoc#tag/Condition-Set-Rules) for more information on condition set rules.",
       "import_state": true,
+      "state_upgraders": [
+        0
+      ],
       "attributes": {
         "environment_id": {
           "type": "string",
@@ -154,7 +157,7 @@
           "computed": true,
           "description": "Whether `resource_set` is the key of a resource instead of a resource set. When `true`, the rule grants the permission on every instance of the resource, through the resource set that Permit generates for the resource, whose key is the resource's key after `__autogen_`. Defaults to `false`.",
           "plan_modifiers": [
-            "conditionsetrules.flagPlan: Defaults to false. Changing the value forces replacement. A state without the value plans no change while the configuration leaves it out."
+            "conditionsetrules.flagPlan: Defaults to false. Changing the value forces replacement."
           ],
           "validators": [
             "conditionsetrules.keyWhenSet: when true, resource_set must be the key of a permitio_resource, not its ID"
@@ -166,7 +169,7 @@
           "computed": true,
           "description": "Whether `user_set` is the key of a top-level role instead of a user set. When `true`, the rule grants the permission to every user who has the role, through the user set that Permit generates for the role, whose key is the role's key after `__autogen_`. Defaults to `false`.",
           "plan_modifiers": [
-            "conditionsetrules.flagPlan: Defaults to false. Changing the value forces replacement. A state without the value plans no change while the configuration leaves it out."
+            "conditionsetrules.flagPlan: Defaults to false. Changing the value forces replacement."
           ],
           "validators": [
             "conditionsetrules.keyWhenSet: when true, user_set must be the key of a permitio_role, not its ID"
