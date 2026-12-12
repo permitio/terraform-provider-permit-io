@@ -24,7 +24,14 @@ import (
 func TestAccElementsConfig(t *testing.T) {
 	testID := acctest.RandomWithPrefix(testAccKeyPrefix)
 	configKey := testID + "-users"
-	const address = "permitio_elements_config.users"
+	// Permit refuses a webhook URL whose host does not resolve, or resolves to an
+	// address that is not public, so the URLs name example.com, which resolves to
+	// public addresses. Permit resolves the host on save and sends nothing to it.
+	const (
+		address       = "permitio_elements_config.users"
+		usersWebhook  = "https://example.com/tfacc-users"
+		peopleWebhook = "https://example.com/tfacc-people"
+	)
 	config := func(arguments string) string {
 		return providerConfig + fmt.Sprintf(`
 			resource "permitio_role" "admin" {
@@ -52,7 +59,7 @@ func TestAccElementsConfig(t *testing.T) {
 		CheckDestroy:             testAccCheckDestroy,
 		Steps: []resource.TestStep{
 			{
-				Config: config(`
+				Config: config(fmt.Sprintf(`
 					name                = "Users"
 					settings            = jsonencode({ configureType = "RBAC", compact = true })
 					email_notifications = true
@@ -61,9 +68,9 @@ func TestAccElementsConfig(t *testing.T) {
 						LEVEL_2 = [permitio_role.viewer.key, permitio_role.auditor.key]
 					}
 					webhook = {
-						url          = "https://hooks.example.com/tfacc-users"
+						url          = %q
 						bearer_token = "tfacc-token"
-					}`),
+					}`, usersWebhook)),
 				Check: resource.ComposeAggregateTestCheckFunc(
 					resource.TestCheckResourceAttrSet(address, "id"),
 					resource.TestCheckResourceAttrSet(address, "organization_id"),
@@ -79,12 +86,12 @@ func TestAccElementsConfig(t *testing.T) {
 							"LEVEL_1": {testID + "-admin"},
 							"LEVEL_2": {testID + "-auditor", testID + "-viewer"},
 						},
-						webhook: "https://hooks.example.com/tfacc-users",
+						webhook: usersWebhook,
 					}),
 				),
 			},
 			{
-				Config: config(`
+				Config: config(fmt.Sprintf(`
 					name     = "People"
 					settings = jsonencode({ configureType = "REBAC", rows = 25 })
 					roles_to_levels = {
@@ -92,8 +99,8 @@ func TestAccElementsConfig(t *testing.T) {
 						LEVEL_3 = [permitio_role.viewer.key]
 					}
 					webhook = {
-						url = "https://hooks.example.com/tfacc-people"
-					}`),
+						url = %q
+					}`, peopleWebhook)),
 				ConfigPlanChecks: resource.ConfigPlanChecks{
 					PreApply: []plancheck.PlanCheck{
 						plancheck.ExpectResourceAction(address, plancheck.ResourceActionUpdate),
@@ -108,7 +115,7 @@ func TestAccElementsConfig(t *testing.T) {
 						levels: map[string][]string{
 							"HIDDEN": {testID + "-admin"}, "LEVEL_3": {testID + "-viewer"},
 						},
-						webhook: "https://hooks.example.com/tfacc-people",
+						webhook: peopleWebhook,
 					}),
 				),
 			},
