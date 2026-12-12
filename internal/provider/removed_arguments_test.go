@@ -64,6 +64,14 @@ var removedArgumentExemptions = map[string]string{
 	"permitio_api_key.environment": "names what the key belongs to, which object_type " +
 		"requires or forbids; TestAPIKeyConfigValidation and TestAPIKeyMoveReplaces " +
 		"cover it",
+	"permitio_policy_repo.project": "names the repository's project: left out, it " +
+		"takes the provider's project, as TestPolicyRepoFollowsTheProviderProject checks",
+	"permitio_policy_repo.main_branch_name": "Permit cannot update a policy repository, " +
+		"so removing the branch replaces the repository with one on main, as " +
+		"TestImmutableAttributesForceReplacement checks for a change",
+	"permitio_policy_repo.credentials.public_key": "Permit cannot update a policy " +
+		"repository, so removing the public key replaces the repository, as " +
+		"TestImmutableAttributesForceReplacement checks for a change",
 }
 
 // TestRemovedArguments removes each optional string and JSON argument of each

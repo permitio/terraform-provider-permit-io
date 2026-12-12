@@ -555,6 +555,127 @@
         }
       }
     },
+    "permitio_policy_repo": {
+      "version": 0,
+      "description": "Manages a Git repository that holds the policy of a Permit.io project, for Permit's GitOps flow. Permit checks a new repository some time after it is created, which `status` shows, and, with `activate_when_validated`, makes a valid one the project's active policy repository, which `active` shows. The provider does not wait for either: `status` and `active` change on a later refresh. It does not activate or disable a repository itself.\n\nThe API cannot change a repository, so changing any argument but `project` replaces it. Destroying the repository, or replacing it, deletes it in Permit, also when it is the project's active repository.\n\nManaging a policy repository needs a project-level or organization-level API key of its project. See [the documentation](https://api.permit.io/v2/redoc#tag/Policy-Git-Repositories) for more information.",
+      "modify_plan": true,
+      "import_state": true,
+      "attributes": {
+        "activate_when_validated": {
+          "type": "bool",
+          "optional": true,
+          "computed": true,
+          "description": "Whether Permit makes the repository the project's active policy repository once it finds the repository valid. Defaults to `false`. Changing it replaces the repository.",
+          "default": "value defaults to false",
+          "plan_modifiers": [
+            "boolplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
+          ]
+        },
+        "active": {
+          "type": "bool",
+          "computed": true,
+          "description": "Whether the repository is the project's active policy repository. It changes on a refresh after the apply."
+        },
+        "credentials": {
+          "type": "single_nested",
+          "required": true,
+          "description": "The SSH credentials with which Permit reaches the repository, such as those of a deploy key of the repository. Changing any of them replaces the repository."
+        },
+        "credentials.private_key": {
+          "type": "string",
+          "required": true,
+          "sensitive": true,
+          "description": "The SSH private key. It is sensitive: Terraform hides it in plan output, but still stores it in plain text in the state. Take it from a variable marked `sensitive = true` rather than writing it in the configuration. The API never returns it, so the provider keeps the one the state has: Terraform does not detect a key changed outside Terraform, and an import leaves it out of the state until the next apply, which sets it without replacing the repository.",
+          "plan_modifiers": [
+            "stringplanmodifier.requiresReplaceIfModifier: Changing the private key replaces the repository, unless the state has none, as after an import."
+          ],
+          "validators": [
+            "string length must be at least 1"
+          ]
+        },
+        "credentials.public_key": {
+          "type": "string",
+          "optional": true,
+          "description": "The SSH public key of `private_key`.",
+          "plan_modifiers": [
+            "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
+          ],
+          "validators": [
+            "string length must be at least 1"
+          ]
+        },
+        "credentials.username": {
+          "type": "string",
+          "required": true,
+          "description": "The SSH user name, such as `git`.",
+          "plan_modifiers": [
+            "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
+          ],
+          "validators": [
+            "string length must be at least 1"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "computed": true,
+          "description": "The ID Permit assigns to the repository.",
+          "plan_modifiers": [
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
+          ]
+        },
+        "key": {
+          "type": "string",
+          "required": true,
+          "description": "The key that identifies the repository in its project, such as `policies`. It holds letters, digits, `-` and `_`, and cannot be `active` or `disable`, in any case, which name the API's routes for the project's active repository. Changing it replaces the repository.",
+          "plan_modifiers": [
+            "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
+          ],
+          "validators": [
+            "must hold only letters, digits, - and _",
+            "value must be none of: [\"active\" \"disable\"]"
+          ]
+        },
+        "main_branch_name": {
+          "type": "string",
+          "optional": true,
+          "computed": true,
+          "description": "The branch of the repository that Permit reads the policy from. Defaults to `main`. Changing it replaces the repository.",
+          "default": "value defaults to main",
+          "plan_modifiers": [
+            "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
+          ],
+          "validators": [
+            "string length must be at least 1"
+          ]
+        },
+        "project": {
+          "type": "string",
+          "optional": true,
+          "computed": true,
+          "description": "The key or ID of the project the repository is in. Defaults to the provider's project: the project of its API key, or the one its `project` argument names. With an organization-level API key and no `project` in the provider, it is required. Changing it to another project replaces the repository; changing it between the key and the ID of the same project does not. When its value is known only during the apply, such as another resource's attribute, Terraform plans an update. If it then names another project, Terraform fails the apply with \"Provider produced inconsistent final plan\" without changing the repository, and the next plan shows the replacement. When it is left out, a change of the provider's project replaces the repository. Must not be empty.",
+          "validators": [
+            "string length must be at least 1"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "computed": true,
+          "description": "Whether Permit can use the repository: `pending` until Permit checks it, then `valid` or `invalid`. It changes on a refresh after the apply."
+        },
+        "url": {
+          "type": "string",
+          "required": true,
+          "description": "The SSH URL of the Git repository, in the form `git@github.com:acme/policies.git` or `ssh://git@git.example.com:2222/acme/policies.git`. The API does not take an HTTPS URL. Changing it replaces the repository.",
+          "plan_modifiers": [
+            "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
+          ],
+          "validators": [
+            "must be an SSH URL, such as git@github.com:acme/policies.git or ssh://git@git.example.com:2222/acme/policies.git",
+            "string length must be at least 1"
+          ]
+        }
+      }
+    },
     "permitio_project": {
       "version": 0,
       "description": "Manages a project of a Permit.io organization. The provider creates the project without environments: add each environment with a `permitio_environment` whose `project` is the project's key or ID, as the example does. Destroying the project, or replacing it, deletes it in Permit with every environment in it and everything in those environments, such as their policy, tenants, users and role assignments. To keep Terraform from doing so, set `prevent_destroy` in the resource's `lifecycle` block, as the example does. Terraform does not see that a replacement deleted the project's environments until it refreshes them: the next plan creates each `permitio_environment` of the project again, empty.\n\nCreating a project needs an organization-level API key. A project-level key of the project can import, update and delete it, but not create one. The project's settings and active policy repository are not arguments: Terraform leaves them as they are in Permit. See [the documentation](https://api.permit.io/v2/redoc#tag/Projects) for more information.",

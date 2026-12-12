@@ -68,7 +68,7 @@ operations:
   # Projects
   list_projects: {status: equivalent, surface: [permitio_project], reason: list-variant}
   create_project: {status: covered, surface: [permitio_project], calls: ["projects.create (HTTP)"]}
-  get_project: {status: covered, surface: [provider, permitio_environment, permitio_project, permitio_api_key], calls: ["provider.readProject (HTTP)", "environments.readProject (HTTP)", "projects.read (HTTP)", "api_keys.readProject (HTTP)"]}
+  get_project: {status: covered, surface: [provider, permitio_environment, permitio_project, permitio_api_key, permitio_policy_repo], calls: ["provider.readProject (HTTP)", "environments.readProject (HTTP)", "projects.read (HTTP)", "api_keys.readProject (HTTP)", "policy_repos.readProject (HTTP)"]}
   delete_project: {status: covered, surface: [permitio_project], calls: ["projects.delete (HTTP)"]}
   update_project: {status: covered, surface: [permitio_project], calls: ["projects.update (HTTP)"]}
   # Environments
@@ -264,13 +264,13 @@ operations:
   list_audit_logs: {status: excluded, reason: read-only}
   get_detailed_audit_log: {status: excluded, reason: read-only}
   # Policy Git Repositories
-  list_policy_repos: {status: excluded, reason: not-planned}
-  create_policy_repo: {status: excluded, reason: not-planned}
-  get_active_policy_repo: {status: excluded, reason: not-planned}
-  disable_active_policy_repo: {status: excluded, reason: not-planned}
-  activate_policy_repo: {status: excluded, reason: not-planned}
-  get_policy_repo: {status: excluded, reason: not-planned}
-  delete_policy_repo: {status: excluded, reason: not-planned}
+  list_policy_repos: {status: equivalent, surface: [permitio_policy_repo], reason: list-variant}
+  create_policy_repo: {status: covered, surface: [permitio_policy_repo], calls: ["policy_repos.create (HTTP)"]}
+  get_active_policy_repo: {status: covered, surface: [permitio_policy_repo.active], calls: ["policy_repos.readActive (HTTP)"]}
+  disable_active_policy_repo: {status: excluded, reason: imperative}
+  activate_policy_repo: {status: excluded, reason: imperative}
+  get_policy_repo: {status: covered, surface: [permitio_policy_repo], calls: ["policy_repos.read (HTTP)"]}
+  delete_policy_repo: {status: covered, surface: [permitio_policy_repo], calls: ["policy_repos.delete (HTTP)"]}
   # Elements Configs (EAP)
   list_elements_configs: {status: equivalent, surface: [permitio_elements_config], reason: list-variant}
   create_elements_config: {status: covered, surface: [permitio_elements_config], calls: ["elements_configs.create (HTTP)"], note: "Early access: the resource moves to the GA operations when Permit releases them."}

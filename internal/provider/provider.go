@@ -33,6 +33,7 @@ import (
 	group_resource_instance_role_assignments "github.com/permitio/terraform-provider-permit-io/internal/provider/group_resource_instance_role_assignments"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/groups"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/httpclient"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/policy_repos"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/projects"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/providerdata"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/proxy_configs"
@@ -570,6 +571,7 @@ func (p *PermitProvider) Resources(_ context.Context) []func() resource.Resource
 		groups.NewNestingResource,
 		projects.NewProjectResource,
 		api_keys.NewAPIKeyResource,
+		policy_repos.NewPolicyRepoResource,
 	}
 }
 

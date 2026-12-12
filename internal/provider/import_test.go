@@ -24,12 +24,16 @@ type importCase struct {
 	// identifier is the attribute ImportStateVerify finds the imported object by,
 	// for a resource type that has no id attribute.
 	identifier string
+	// verifyIgnore are the attributes that the API never returns, which an import
+	// leaves out of the state.
+	verifyIgnore []string
 }
 
 // importCases returns how to import the object of each deleted object case, by
-// case name. None needs ImportStateVerifyIgnore: Read fills every attribute from
-// the API, the proxy config's secret included, since the mock returns the secret
-// unmasked, as the API does only to an API key that may update the proxy config.
+// case name. Read fills every attribute from the API, the proxy config's secret
+// included, since the mock returns the secret unmasked, as the API does only to an
+// API key that may update the proxy config. Only a policy repository's private
+// key, which the API always masks, is left out.
 func importCases() map[string]importCase {
 	return map[string]importCase{
 		"resource":           {id: "document"},
@@ -61,6 +65,10 @@ func importCases() map[string]importCase {
 		"group nesting":              {id: "engineering:platform"},
 		"project":                    {id: "billing"},
 		"API key":                    {id: mockpermit.ObjectID(1)},
+		"policy repository": {
+			id:           mockpermit.ProjectID + ":policies",
+			verifyIgnore: []string{"credentials.private_key"},
+		},
 	}
 }
 
@@ -98,6 +106,7 @@ func TestImportEveryResource(t *testing.T) {
 						ImportStateId:                        imported.id,
 						ImportStateVerify:                    true,
 						ImportStateVerifyIdentifierAttribute: imported.identifier,
+						ImportStateVerifyIgnore:              imported.verifyIgnore,
 					},
 				},
 			})
@@ -188,6 +197,10 @@ func TestImportRejectsMalformedIDs(t *testing.T) {
 		"permitio_api_key": {
 			ids:    []string{""},
 			format: `Expected an import ID in the format "id", got ""`,
+		},
+		"permitio_policy_repo": {
+			ids:    []string{"", "policies", "billing:policies:x", ":policies", "billing:"},
+			format: `"project:key"`,
 		},
 		// The IDs below are checked against the example of the format that the
 		// errors of these resource types give.

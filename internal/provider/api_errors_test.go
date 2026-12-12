@@ -402,5 +402,10 @@ func apiErrorCases() map[string]apiErrorCase {
 			object:     `API key "ci"`,
 			createPath: mockAPIKeysPath,
 		},
+		// The API cannot update a policy repository: a change replaces it.
+		"policy repository": {
+			object:     `policy repository "policies"`,
+			createPath: mockPolicyReposPath,
+		},
 	}
 }

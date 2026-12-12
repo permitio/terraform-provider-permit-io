@@ -26,6 +26,8 @@ const (
 	mockEnvironmentsPath = "/v2/projects/" + mockpermit.ProjectID + "/envs"
 	// mockAPIKeysPath is where the mock serves the API keys.
 	mockAPIKeysPath = "/v2/api-key" //nolint:gosec // G101: a URL path, not a key.
+	// mockPolicyReposPath is where the policy repositories of the mock's project are.
+	mockPolicyReposPath = "/v2/projects/" + mockpermit.ProjectID + "/repos"
 )
 
 // deletedObjectCase is one resource type in the tests of objects deleted outside
@@ -706,6 +708,16 @@ resource "permitio_group_resource_instance_role_assignment" "readers" {
 			stored:     "api_keys/ci",
 			deletePath: mockAPIKeysPath + "/" + mockpermit.ObjectID(1),
 		},
+		{
+			name:       "policy repository",
+			routes:     []mockpermit.Routes{mockpermit.PolicyRepos},
+			setup:      noSetup,
+			config:     policiesRepoConfig,
+			address:    "permitio_policy_repo.policies",
+			readPath:   mockPolicyReposPath + "/${id}",
+			stored:     "policy_repos/" + mockpermit.ProjectKey + ":policies",
+			deletePath: mockPolicyReposPath + "/" + mockpermit.ObjectID(1),
+		},
 	}
 }
 
@@ -969,5 +981,17 @@ const billingProjectConfig = `
 resource "permitio_project" "billing" {
   key  = "billing"
   name = "Billing"
+}
+`
+
+// policiesRepoConfig is a policy repository in the provider's project.
+const policiesRepoConfig = `
+resource "permitio_policy_repo" "policies" {
+  key = "policies"
+  url = "git@github.com:acme/policies.git"
+  credentials = {
+    username    = "git"
+    private_key = "-----BEGIN OPENSSH PRIVATE KEY-----"
+  }
 }
 `

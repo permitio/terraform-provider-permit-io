@@ -111,6 +111,8 @@ func testAccObjectExists(
 		return testAccProjectExists(ctx, attrs["key"])
 	case "permitio_api_key":
 		return testAccAPIKeyExists(ctx, attrs["id"])
+	case "permitio_policy_repo":
+		return testAccPolicyRepoExists(ctx, attrs["project"], attrs["id"])
 	default:
 		return false, fmt.Errorf("no destroy check for resource type %s", rs.Type)
 	}
@@ -374,6 +376,16 @@ func testAccProjectExists(ctx context.Context, key string) (bool, error) {
 	return testAccExistsFromErr(err)
 }
 
+// testAccPolicyRepoExists reads the policy repository with ID id in project.
+func testAccPolicyRepoExists(ctx context.Context, project, id string) (bool, error) {
+	api, err := testAccAPIClient(ctx)
+	if err != nil {
+		return false, err
+	}
+	err = api.Do(ctx, http.MethodGet, api.ProjectsURL(project, "repos", id), nil, nil)
+	return testAccExistsFromErr(err)
+}
+
 func testAccExistsFromErr(err error) (bool, error) {
 	if err == nil {
 		return true, nil
@@ -468,6 +480,7 @@ func TestCheckDestroy(t *testing.T) {
 		teamUsers      = "GET /v2/schema/proj/env/groups/tfacc-1-team/users"
 		teamChildren   = "GET /v2/schema/proj/env/groups/tfacc-1-team/children"
 		apiKeyGet      = "GET /v2/api-key/tfacc-1-key" //nolint:gosec // G101: a request, not a key.
+		policyRepoGet  = "GET /v2/projects/tfacc-1-project/repos/tfacc-1-repo-id"
 	)
 	state := testState(map[string]*terraform.ResourceState{
 		"permitio_resource.doc": testResourceState("permitio_resource",
@@ -544,6 +557,10 @@ func TestCheckDestroy(t *testing.T) {
 			map[string]string{"key": "tfacc-1-billing"}),
 		"permitio_api_key.ci": testResourceState("permitio_api_key",
 			map[string]string{"id": "tfacc-1-key", "name": "tfacc-1-ci"}),
+		"permitio_policy_repo.policies": testResourceState("permitio_policy_repo",
+			map[string]string{
+				"project": "tfacc-1-project", "key": "tfacc-1-policies", "id": "tfacc-1-repo-id",
+			}),
 		"data.permitio_user_attribute.lookup": testResourceState("permitio_user_attribute",
 			map[string]string{"key": "tfacc_1_lookup"}),
 	})
@@ -913,6 +930,20 @@ func TestCheckDestroy(t *testing.T) {
 			},
 			wantErr: "checking that permitio_api_key.ci was destroyed",
 		},
+		{
+			name: "a policy repository that still exists fails",
+			replies: map[string]fakeReply{
+				policyRepoGet: {http.StatusOK, `{"key":"tfacc-1-policies"}`},
+			},
+			wantErr: "permitio_policy_repo.policies still exists",
+		},
+		{
+			name: "an error reading a policy repository is not a 404",
+			replies: map[string]fakeReply{
+				policyRepoGet: {http.StatusForbidden, `{}`},
+			},
+			wantErr: "checking that permitio_policy_repo.policies was destroyed",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -935,7 +966,7 @@ func TestCheckDestroy(t *testing.T) {
 				proxyGet, relationGet, attributeGet, tenantGet, toRoleGet, instanceGet,
 				assignments, assignments, groupRoles, actionGroup, userGet, tuples,
 				groupGet, conditionsGet, environmentGet,
-				elementsGet, teamUsers, teamChildren, projectGet, apiKeyGet,
+				elementsGet, teamUsers, teamChildren, projectGet, apiKeyGet, policyRepoGet,
 			}))
 			if got := requests(); !slices.Equal(got, want) {
 				t.Errorf("requests = %q, want one lookup per managed object %q", got, want)

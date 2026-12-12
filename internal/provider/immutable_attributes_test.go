@@ -281,6 +281,43 @@ resource "permitio_api_key" "this" {
 				{"project", mockpermit.OtherProjectKey}, {"object_type", "project"},
 			},
 		},
+		{
+			// The API cannot update a policy repository. ModifyPlan, not a plan
+			// modifier in the schema, replaces one whose project changes.
+			resourceType: "permitio_policy_repo",
+			routes:       []mockpermit.Routes{mockpermit.PolicyRepos},
+			config: func(v map[string]string) string {
+				return fmt.Sprintf(`
+resource "permitio_policy_repo" "this" {
+  project                 = %q
+  key                     = %q
+  url                     = %q
+  main_branch_name        = %q
+  activate_when_validated = %s
+  credentials = {
+    username    = %q
+    private_key = %q
+    public_key  = %q
+  }
+}
+`, v["project"], v["key"], v["url"], v["main_branch_name"], v["activate_when_validated"],
+					v["credentials.username"], v["credentials.private_key"],
+					v["credentials.public_key"])
+			},
+			base: map[string]string{ //nolint:gosec // G101: placeholders the mock takes.
+				"project": mockpermit.ProjectKey, "key": "policies",
+				"url": "git@github.com:acme/policies.git", "main_branch_name": "main",
+				"activate_when_validated": "false", "credentials.username": "git",
+				"credentials.private_key": "first key", "credentials.public_key": "ssh-ed25519 A",
+			},
+			changes: []attributeChange{
+				{"key", "rules"}, {"url", "git@github.com:acme/rules.git"},
+				{"main_branch_name", "release"}, {"activate_when_validated", "true"},
+				{"credentials.username", "deploy"}, {"credentials.private_key", "second key"},
+				{"credentials.public_key", "ssh-ed25519 B"},
+				{"project", mockpermit.OtherProjectKey},
+			},
+		},
 	}
 }
 
