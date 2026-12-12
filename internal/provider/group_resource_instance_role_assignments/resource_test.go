@@ -51,7 +51,7 @@ func TestGroupResourceInstanceRoleAssignmentCreateImportDestroy(t *testing.T) {
 	resource.UnitTest(t, resource.TestCase{
 		ProtoV6ProviderFactories: providerFactories,
 		CheckDestroy: resource.ComposeAggregateTestCheckFunc(
-			m.CheckStored("groups/developers"),
+			m.CheckStored("groups/group:developers"),
 			m.CheckRequests(http.MethodDelete, developerRolesPath, editorBody, viewerBody),
 			checkUserAgent(m, developerRolesPath),
 		),
@@ -110,7 +110,7 @@ func TestGroupResourceInstanceRoleAssignmentDeleteChecksA404(t *testing.T) {
 	resource.UnitTest(t, resource.TestCase{
 		ProtoV6ProviderFactories: providerFactories,
 		CheckDestroy: resource.ComposeAggregateTestCheckFunc(
-			m.CheckStored("groups/developers"),
+			m.CheckStored("groups/group:developers"),
 			func(*terraform.State) error {
 				stop()
 				return nil
@@ -142,7 +142,7 @@ func TestGroupResourceInstanceRoleAssignmentDeleteChecksA404(t *testing.T) {
 			},
 			{
 				PreConfig: func() {
-					m.DeleteStored("group_roles/developers:editor:workspace:ws-1:acme")
+					m.DeleteStored("group_roles/group:developers:editor:workspace:ws-1:acme")
 					stop = m.FailRequests(http.MethodDelete, developerRolesPath,
 						http.StatusNotFound, 0)
 				},
@@ -186,7 +186,7 @@ resource "permitio_tenant" "beta" {
 
 	resource.UnitTest(t, resource.TestCase{
 		ProtoV6ProviderFactories: providerFactories,
-		CheckDestroy:             m.CheckStored("groups/developers"),
+		CheckDestroy:             m.CheckStored("groups/group:developers"),
 		Steps: []resource.TestStep{
 			{Config: config},
 			{
@@ -246,7 +246,7 @@ resource "permitio_tenant" "beta" {
 			{
 				PreConfig: func() {
 					stop()
-					m.SetStored("groups/developers", map[string]any{"group_tenant": acmeID})
+					m.SetStored("groups/group:developers", map[string]any{"group_tenant": acmeID})
 				},
 				ResourceName:  address,
 				ImportState:   true,
@@ -267,7 +267,7 @@ resource "permitio_tenant" "beta" {
 			},
 			{
 				PreConfig: func() {
-					m.SetStored("groups/developers", map[string]any{"group_tenant": "acme"})
+					m.SetStored("groups/group:developers", map[string]any{"group_tenant": "acme"})
 				},
 				Config: config,
 				ConfigPlanChecks: resource.ConfigPlanChecks{
@@ -295,7 +295,7 @@ func TestGroupResourceInstanceRoleAssignmentImportByTenantIDPlansNoChange(t *tes
 	resource.UnitTest(t, resource.TestCase{
 		ProtoV6ProviderFactories: providerFactories,
 		CheckDestroy: resource.ComposeAggregateTestCheckFunc(
-			m.CheckStored("groups/developers"),
+			m.CheckStored("groups/group:developers"),
 			m.CheckRequests(http.MethodDelete, developerRolesPath, editorBody),
 		),
 		Steps: []resource.TestStep{

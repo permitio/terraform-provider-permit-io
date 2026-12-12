@@ -40,6 +40,7 @@ var keyOnlyArguments = map[string][]string{
 	// A user's own key can be a UUID, such as the ID an identity provider gives.
 	"permitio_user":               {},
 	"permitio_relationship_tuple": {"relation"},
+	"permitio_group":              {"resource_type"},
 }
 
 // TestKeyOnlyArgumentsRejectIDs validates, through the provider's protocol server
@@ -104,10 +105,11 @@ func testKeyOnlyArgumentsRejectID(t *testing.T, id string) {
 	}
 	// user, tenant, group, resource_instance, the relation's, the instance's and the
 	// action group's own key, name, description and attributes, the user's key, email,
-	// names and attributes, and a relationship tuple's subject, object and tenant.
-	// These do not raise "Expected a key, got an ID"; a tuple's subject and object
-	// still reject a bare ID, with "Invalid resource instance".
-	const minAccepted = 26
+	// names and attributes, a relationship tuple's subject, object and tenant, and
+	// the group's own key and tenant. These do not raise "Expected a key, got an ID";
+	// a tuple's subject and object still reject a bare ID, with "Invalid resource
+	// instance".
+	const minAccepted = 28
 	if accepted < minAccepted {
 		t.Errorf("DID NOT RUN: %d other arguments accepted an ID, want at least %d",
 			accepted, minAccepted)
@@ -268,6 +270,17 @@ resource "permitio_relationship_tuple" "reports_holds_memo" {
 }
 `,
 			expectError: idError("relation"),
+		},
+		{
+			name: "permitio_group",
+			config: `
+resource "permitio_group" "engineering" {
+  key           = "engineering"
+  tenant        = "acme"
+  resource_type = "` + permitID + `"
+}
+`,
+			expectError: idError("resource_type"),
 		},
 		{
 			name: "permitio_resource_instance without tenant",

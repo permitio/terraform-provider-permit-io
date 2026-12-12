@@ -96,6 +96,9 @@ var upgradeExpectations = map[string]upgradeExpectation{
 	"permitio_relationship_tuple.reports_holds_memo": {
 		excluded: true, why: "added in 1.1.0: v0.0.27 has no permitio_relationship_tuple",
 	},
+	"permitio_group.engineering": {
+		excluded: true, why: "added in 1.1.0: v0.0.27 has no permitio_group",
+	},
 	"permitio_resource_set.all_documents":            noChange,
 	"permitio_resource_set.drafts":                   noChange,
 	"permitio_role.editor":                           noChange,
@@ -150,7 +153,7 @@ func testUpgradeSameConfiguration(t *testing.T) {
 	m.AddGroup("developers", "acme")
 
 	resource.UnitTest(t, resource.TestCase{
-		CheckDestroy: m.CheckStored("groups/developers", "users/alice", "users/bob"),
+		CheckDestroy: m.CheckStored("groups/group:developers", "users/alice", "users/bob"),
 		Steps: []resource.TestStep{
 			{
 				ExternalProviders: upgradeFromProvider(),

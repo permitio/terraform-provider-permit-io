@@ -1,9 +1,7 @@
 package provider
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -95,6 +93,8 @@ func testAccObjectExists(
 		_, err = client.Api.Users.Get(ctx, attrs["key"])
 	case "permitio_relationship_tuple":
 		return testAccRelationshipTupleExists(ctx, attrs)
+	case "permitio_group":
+		return testAccGroupExists(ctx, attrs["resource_type"], attrs["key"])
 	default:
 		return false, fmt.Errorf("no destroy check for resource type %s", rs.Type)
 	}
@@ -217,13 +217,12 @@ type testAccGroupRoleKeys struct {
 
 // testAccGroupRoleExists looks for the role on the resource instance among the roles
 // of the group, in one page: an acceptance test's group is its own and has one role.
-// The role is gone when it is missing or the group is.
+// The role is gone when it is missing or the group is. The SDK has no groups API, so
+// the request goes through the provider's own client, as the provider's do.
 func testAccGroupRoleExists(ctx context.Context, keys testAccGroupRoleKeys) (bool, error) {
-	answer, err := testAccGroupsRequest(ctx, http.MethodGet,
-		"/"+url.PathEscape(keys.group)+"/roles?page=1&per_page=100", nil)
+	api, err := testAccAPIClient(ctx)
 	if err != nil {
-		return testAccExistsFromErr(
-			fmt.Errorf("listing the roles of group %s: %w", keys.group, err))
+		return false, err
 	}
 	var page struct {
 		Data []struct {
@@ -236,8 +235,11 @@ func testAccGroupRoleExists(ctx context.Context, keys testAccGroupRoleKeys) (boo
 			} `json:"resource_instance"`
 		} `json:"data"`
 	}
-	if err := json.Unmarshal(answer, &page); err != nil {
-		return false, fmt.Errorf("parsing the roles of group %s: %w", keys.group, err)
+	err = api.Do(ctx, http.MethodGet,
+		api.SchemaURL("groups", keys.group, "roles")+"?page=1&per_page=100", nil, &page)
+	if err != nil {
+		return testAccExistsFromErr(
+			fmt.Errorf("listing the roles of group %s: %w", keys.group, err))
 	}
 	for _, role := range page.Data {
 		if role.Key == keys.role && role.Resource.Key == keys.resource &&
@@ -248,49 +250,16 @@ func testAccGroupRoleExists(ctx context.Context, keys testAccGroupRoleKeys) (boo
 	return false, nil
 }
 
-// testAccGroupsRequest sends method to path under the groups of the environment
-// PERMITIO_API_KEY is scoped to, with body as JSON unless it is nil, and returns the
-// body of a 2xx answer. The SDK has no groups API, so the request goes through the
-// provider's HTTP client, as the provider's group role requests do.
-func testAccGroupsRequest(ctx context.Context, method, path string, body any) ([]byte, error) {
-	cfg, err := testAccPermitConfig()
+// testAccGroupExists asks for the group of this resource type with this key
+// through the provider's own client, as the provider reads it.
+func testAccGroupExists(ctx context.Context, resourceType, key string) (bool, error) {
+	api, err := testAccAPIClient(ctx)
 	if err != nil {
-		return nil, err
+		return false, err
 	}
-	scope, err := resolveAPIKeyScope(ctx, &cfg)
-	if err != nil {
-		return nil, err
-	}
-	var requestBody io.Reader
-	if body != nil {
-		encoded, err := json.Marshal(body)
-		if err != nil {
-			return nil, fmt.Errorf("encoding the body of %s groups%s: %w", method, path, err)
-		}
-		requestBody = bytes.NewReader(encoded)
-	}
-	target := fmt.Sprintf("%s/v2/schema/%s/%s/groups%s",
-		cfg.GetApiUrl(), url.PathEscape(scope.GetProject()),
-		url.PathEscape(scope.GetEnvironment()), path)
-	req, err := http.NewRequestWithContext(ctx, method, target, requestBody)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Authorization", "Bearer "+cfg.GetToken())
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := cfg.GetHTTPClient().Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	answer, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, fmt.Errorf("reading the answer to %s groups%s: %w", method, path, err)
-	}
-	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		return nil, common.NewAPIStatusError(resp.StatusCode, answer, cfg.GetToken())
-	}
-	return answer, nil
+	err = api.Do(ctx, http.MethodGet,
+		api.SchemaURL("groups", "direct", resourceType+":"+key), nil, nil)
+	return testAccExistsFromErr(err)
 }
 
 func testAccExistsFromErr(err error) (bool, error) {
@@ -379,6 +348,7 @@ func TestCheckDestroy(t *testing.T) {
 		actionGroup   = "GET /v2/schema/proj/env/resources/tfacc-1-doc/action_groups/tfacc-1-editors"
 		userGet       = "GET /v2/facts/proj/env/users/tfacc-1-alice"
 		tuples        = "GET /v2/facts/proj/env/relationship_tuples"
+		groupGet      = "GET /v2/schema/proj/env/groups/direct/tfacc-1-type:tfacc-1-team"
 	)
 	state := testState(map[string]*terraform.ResourceState{
 		"permitio_resource.doc": testResourceState("permitio_resource",
@@ -432,6 +402,10 @@ func TestCheckDestroy(t *testing.T) {
 			"permitio_relationship_tuple", map[string]string{
 				"subject": "tfacc-1-folder:tfacc-1-top", "relation": "tfacc-1-parent",
 				"object": "tfacc-1-doc:tfacc-1-readme",
+			}),
+		"permitio_group.team": testResourceState("permitio_group",
+			map[string]string{
+				"key": "tfacc-1-team", "tenant": "tfacc-1-acme", "resource_type": "tfacc-1-type",
 			}),
 		"data.permitio_user_attribute.lookup": testResourceState("permitio_user_attribute",
 			map[string]string{"key": "tfacc_1_lookup"}),
@@ -642,6 +616,20 @@ func TestCheckDestroy(t *testing.T) {
 			wantErr: "checking that permitio_group_resource_instance_role_assignment.team " +
 				"was destroyed",
 		},
+		{
+			name: "a group that still exists fails",
+			replies: map[string]fakeReply{
+				groupGet: {http.StatusOK, `{"group_instance_key":"tfacc-1-team"}`},
+			},
+			wantErr: "permitio_group.team still exists",
+		},
+		{
+			name: "an error reading a group is not a 404",
+			replies: map[string]fakeReply{
+				groupGet: {http.StatusInternalServerError, `{}`},
+			},
+			wantErr: "checking that permitio_group.team was destroyed",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -663,6 +651,7 @@ func TestCheckDestroy(t *testing.T) {
 				resourceGet, globalRoleGet, fileRoleGet, userSetGet, resSetGet,
 				proxyGet, relationGet, attributeGet, tenantGet, toRoleGet, instanceGet,
 				assignments, assignments, groupRoles, actionGroup, userGet, tuples,
+				groupGet,
 			}))
 			if got := requests(); !slices.Equal(got, want) {
 				t.Errorf("requests = %q, want one lookup per managed object %q", got, want)

@@ -21,13 +21,13 @@ const (
 // permitio_group_resource_instance_role_assignment sends itself through apiclient:
 // assign a role on a resource instance to a group, remove it, list the group's
 // roles a page at a time, and read the group, which an import does to check its
-// tenant. The group must have been added with AddGroup. A body
-// names the role, its resource, the resource instance and the tenant by key. The
-// API also creates a relation, relationships and a derivation for an assignment;
-// the fake does not model them, since the provider never reads them. It fails the
-// test rather than guess on an assignment the group already has, on the removal of
-// one it does not have, and on one on a resource instance that does not exist or is
-// in another tenant.
+// tenant. The group must have been created through Groups or added with AddGroup.
+// A body names the role, its resource, the resource instance and the tenant by
+// key. The API also creates a relation, relationships and a derivation for an
+// assignment; the fake does not model them, since the provider never reads them.
+// It fails the test rather than guess on an assignment the group already has, on
+// the removal of one it does not have, and on one on a resource instance that does
+// not exist or is in another tenant.
 var GroupRoles = Routes{
 	{"POST " + groupRolesPattern, groupRolesPackage + ".Create (HTTP)", (*Server).assignGroupRole},
 	{
@@ -44,9 +44,10 @@ var GroupRoles = Routes{
 	},
 }
 
-// AddGroup stores a group of the tenant with this key, which the fake does not
-// check, and returns its ID. The provider has no group resource, so a test of a
-// group role assignment adds its group this way, and after destroy checks with
+// AddGroup stores a group of the resource type group, which the fake does not
+// check, of the tenant with this key, and returns its ID. The fake stores it under
+// "group:key". A test of a group role assignment whose configuration
+// does not manage the group adds it this way, and after destroy checks with
 // CheckStored that only it is left.
 func (s *Server) AddGroup(key, tenant string) string {
 	s.t.Helper()
@@ -56,13 +57,13 @@ func (s *Server) AddGroup(key, tenant string) string {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	groups := s.collection(groupCollection)
-	if _, exists := groups[key]; exists {
-		s.t.Fatalf("mockpermit: AddGroup: the group %s already exists", key)
+	groups, storedKey := s.collection(groupCollection), childKey(defaultGroupType, key)
+	if _, exists := groups[storedKey]; exists {
+		s.t.Fatalf("mockpermit: AddGroup: the group %s already exists", storedKey)
 	}
 	id := s.newID()
-	groups[key] = map[string]any{
-		"id": id, "group_resource_type_key": "group", "group_instance_key": key,
+	groups[storedKey] = map[string]any{
+		"id": id, "group_resource_type_key": defaultGroupType, "group_instance_key": key,
 		"group_tenant": tenant,
 	}
 	return id
@@ -118,7 +119,7 @@ func (s *Server) withGroupRole(w http.ResponseWriter, r *http.Request,
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	group, ok := s.find(groupCollection, r.PathValue("group_instance_key"))
+	groupKey, group, ok := s.findGroup(r.PathValue("group_instance_key"))
 	if !ok {
 		s.writeError(w, http.StatusNotFound, "NOT_FOUND", "group not found")
 		return
@@ -144,7 +145,7 @@ func (s *Server) withGroupRole(w http.ResponseWriter, r *http.Request,
 	for _, field := range fields {
 		keys = append(keys, str(body, field))
 	}
-	do(group, str(group, "group_instance_key")+":"+strings.Join(keys, ":"), map[string]any{
+	do(group, groupKey+":"+strings.Join(keys, ":"), map[string]any{
 		"key":               role["key"],
 		"resource":          map[string]any{"id": resource["id"], "key": resource["key"]},
 		"resource_instance": map[string]any{"id": instance["id"], "key": instance["key"]},
@@ -160,13 +161,13 @@ func (s *Server) listGroupRoles(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	group, ok := s.find(groupCollection, r.PathValue("group_instance_key"))
+	groupKey, _, ok := s.findGroup(r.PathValue("group_instance_key"))
 	if !ok {
 		s.writeError(w, http.StatusNotFound, "NOT_FOUND", "group not found")
 		return
 	}
 	var assigned []map[string]any
-	prefix := str(group, "group_instance_key") + ":"
+	prefix := groupKey + ":"
 	for storedKey, stored := range s.collection(groupRoleCollection) {
 		if strings.HasPrefix(storedKey, prefix) {
 			assigned = append(assigned, stored)
@@ -186,11 +187,11 @@ func (s *Server) listGroupRoles(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// getDirectGroup returns the group in the path, found by key or ID.
+// getDirectGroup returns the group in the path; see findGroup.
 func (s *Server) getDirectGroup(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	group, ok := s.find(groupCollection, r.PathValue("group_instance_key"))
+	_, group, ok := s.findGroup(r.PathValue("group_instance_key"))
 	if !ok {
 		s.writeError(w, http.StatusNotFound, "NOT_FOUND", "group not found")
 		return

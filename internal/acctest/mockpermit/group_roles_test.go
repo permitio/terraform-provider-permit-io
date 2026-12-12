@@ -86,8 +86,8 @@ func TestGroupRoleState(t *testing.T) {
 	if len(assigned) != 3 {
 		t.Errorf("assigned = %v, want only the three group fields", assigned)
 	}
-	wantStoredKeys(t, m, "group_roles/developers:editor:workspace:ws-1:acme",
-		"group_roles/developers:viewer:workspace:ws-1:acme", "groups/developers",
+	wantStoredKeys(t, m, "group_roles/group:developers:editor:workspace:ws-1:acme",
+		"group_roles/group:developers:viewer:workspace:ws-1:acme", "groups/group:developers",
 		"resource_instances/workspace:ws-1", "resource_roles/workspace:editor",
 		"resource_roles/workspace:viewer", "resources/workspace", "tenants/acme", "tenants/beta")
 	roleOf := func(key string) string {
@@ -118,7 +118,7 @@ func TestGroupRoleState(t *testing.T) {
 	} {
 		send(t, m, method, schemaPath+"/groups/testers/roles", body, http.StatusNotFound)
 	}
-	wantStoredKeys(t, m, "groups/developers", "resource_instances/workspace:ws-1",
+	wantStoredKeys(t, m, "groups/group:developers", "resource_instances/workspace:ws-1",
 		"resource_roles/workspace:editor", "resource_roles/workspace:viewer",
 		"resources/workspace", "tenants/acme", "tenants/beta")
 }

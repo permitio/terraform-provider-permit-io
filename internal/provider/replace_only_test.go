@@ -227,7 +227,7 @@ resource "permitio_resource_instance_role_assignment" "this" {
 				m.AddGroup("developers", "acme")
 				m.AddGroup("testers", "acme")
 			},
-			kept: []string{"groups/developers", "groups/testers"},
+			kept: []string{"groups/group:developers", "groups/group:testers"},
 			config: func(v map[string]string) string {
 				return instancesConfig(v["tenant"]) + fmt.Sprintf(`
 resource "permitio_group_resource_instance_role_assignment" "this" {
@@ -361,8 +361,51 @@ resource "permitio_relationship_tuple" "this" {
 				{"tenant", "globex"},
 			},
 		},
+		{
+			resourceType: "permitio_group",
+			routes: []mockpermit.Routes{
+				mockpermit.Resources, mockpermit.ResourceRoles, mockpermit.Tenants,
+				mockpermit.Groups,
+			},
+			setup: noSetup,
+			config: func(v map[string]string) string {
+				return tenantsConfig + groupTypesConfig + fmt.Sprintf(`
+resource "permitio_group" "this" {
+  key           = %q
+  tenant        = permitio_tenant.%s.key
+  resource_type = permitio_resource.%s.key
+}
+`, v["key"], v["tenant"], v["resource_type"])
+			},
+			base: map[string]string{
+				"key": "engineering", "tenant": "acme", "resource_type": "group",
+			},
+			changes: []attributeChange{
+				{"key", "design"}, {"tenant", "globex"}, {"resource_type", "team"},
+			},
+		},
 	}
 }
+
+// groupTypesConfig is two resource types of groups, group and team. Permit adds
+// the member role that a group's members hold.
+const groupTypesConfig = `
+resource "permitio_resource" "group" {
+  key  = "group"
+  name = "Group"
+  actions = {
+    join = { name = "Join" }
+  }
+}
+
+resource "permitio_resource" "team" {
+  key  = "team"
+  name = "Team"
+  actions = {
+    join = { name = "Join" }
+  }
+}
+`
 
 // fileAndDriveConfig is two more resources that relations refer to, beside those
 // of documentAndFolderConfig.

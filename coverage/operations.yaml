@@ -153,8 +153,8 @@ operations:
   delete_user_attribute: {status: equivalent, surface: [permitio_user_attribute], reason: alternate-form}
   update_user_attribute: {status: equivalent, surface: [permitio_user_attribute], reason: alternate-form}
   # Groups
-  list_direct_group: {status: excluded, reason: not-planned}
-  get_direct_group: {status: covered, surface: [permitio_group_resource_instance_role_assignment], calls: ["group_resource_instance_role_assignments.groupTenant (HTTP)"]}
+  list_direct_group: {status: equivalent, surface: [permitio_group], reason: list-variant}
+  get_direct_group: {status: covered, surface: [permitio_group, permitio_group_resource_instance_role_assignment], calls: ["groups.read (HTTP)", "group_resource_instance_role_assignments.groupTenant (HTTP)"]}
   list_group_children: {status: excluded, reason: not-planned}
   list_group_parents: {status: excluded, reason: not-planned}
   list_group_users: {status: excluded, reason: not-planned}
@@ -162,9 +162,9 @@ operations:
   assign_role_to_group: {status: covered, surface: [permitio_group_resource_instance_role_assignment], calls: ["group_resource_instance_role_assignments.Create (HTTP)"]}
   remove_role_from_group: {status: covered, surface: [permitio_group_resource_instance_role_assignment], calls: ["group_resource_instance_role_assignments.Delete (HTTP)"]}
   get_group: {status: excluded, reason: deprecated}
-  delete_group: {status: excluded, reason: not-planned}
+  delete_group: {status: covered, surface: [permitio_group], calls: ["groups.delete (HTTP)"]}
   list_group: {status: excluded, reason: deprecated}
-  create_group: {status: excluded, reason: not-planned}
+  create_group: {status: covered, surface: [permitio_group], calls: ["groups.create (HTTP)"]}
   assign_user_to_group: {status: excluded, reason: not-planned}
   remove_user_from_group: {status: excluded, reason: not-planned}
   assign_group_to_group: {status: excluded, reason: not-planned}
@@ -183,7 +183,7 @@ operations:
   add_user_to_tenant: {status: excluded, reason: runtime-data}
   list_tenants: {status: equivalent, surface: [permitio_tenant], reason: list-variant}
   create_tenant: {status: covered, surface: [permitio_tenant], calls: [Tenants.Create]}
-  get_tenant: {status: covered, surface: [permitio_tenant, permitio_group_resource_instance_role_assignment], calls: [Tenants.Get]}
+  get_tenant: {status: covered, surface: [permitio_tenant, permitio_group_resource_instance_role_assignment, permitio_group], calls: [Tenants.Get, "groups.tenantKey (HTTP)"]}
   delete_tenant: {status: covered, surface: [permitio_tenant], calls: [Tenants.Delete]}
   update_tenant: {status: covered, surface: [permitio_tenant], calls: [Tenants.Update]}
   delete_tenant_user: {status: excluded, reason: runtime-data}

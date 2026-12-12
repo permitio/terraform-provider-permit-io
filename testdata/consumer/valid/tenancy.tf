@@ -32,8 +32,31 @@ resource "permitio_resource_instance_role_assignment" "alice_edits_handbook" {
   tenant            = permitio_tenant.main.key
 }
 
+# A group of the resource type group, which Permit creates with its member role
+# when they do not exist.
+resource "permitio_group" "writers" {
+  key    = "writers"
+  tenant = permitio_tenant.main.key
+}
+
+resource "permitio_resource" "team" {
+  key  = "team"
+  name = "Team"
+  actions = {
+    view = { name = "View" }
+  }
+}
+
+# A group of a resource type the configuration manages. Permit adds the type's
+# member role.
+resource "permitio_group" "editors" {
+  key           = "editors"
+  tenant        = permitio_tenant.main.key
+  resource_type = permitio_resource.team.key
+}
+
 resource "permitio_group_resource_instance_role_assignment" "writers_own_policies" {
-  group             = "writers"
+  group             = permitio_group.writers.key
   role              = permitio_role.folder_owner.key
   resource          = permitio_resource.folder.key
   resource_instance = permitio_resource_instance.policies.key

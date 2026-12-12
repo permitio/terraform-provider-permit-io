@@ -549,15 +549,16 @@ resource "permitio_group_resource_instance_role_assignment" "readers" {
 `,
 			address:  "permitio_group_resource_instance_role_assignment.readers",
 			readPath: mockSchemaPath + "/groups/readers/roles",
-			stored:   "group_roles/readers:reader:document:handbook:acme",
+			stored:   "group_roles/group:readers:reader:document:handbook:acme",
 			// What the API answers to removing a role the group does not have is
 			// unconfirmed. It answers 404 when the group is gone, which takes its
 			// roles with it.
 			goneBeforeDestroy: []string{
-				"group_roles/readers:reader:document:handbook:acme", "groups/readers",
+				"group_roles/group:readers:reader:document:handbook:acme",
+				"groups/group:readers",
 			},
 			deletePath: mockSchemaPath + "/groups/readers/roles",
-			kept:       []string{"groups/readers"},
+			kept:       []string{"groups/group:readers"},
 		},
 		{
 			name: "resource action group",
@@ -599,6 +600,19 @@ resource "permitio_group_resource_instance_role_assignment" "readers" {
 				"resource_instances/folder:reports",
 			},
 			deletePath: mockFactsPath + "/relationship_tuples",
+		},
+		{
+			name: "group",
+			routes: []mockpermit.Routes{
+				mockpermit.Resources, mockpermit.ResourceRoles, mockpermit.Tenants,
+				mockpermit.Groups,
+			},
+			setup:      noSetup,
+			config:     engineeringGroupConfig,
+			address:    "permitio_group.engineering",
+			readPath:   mockSchemaPath + "/groups/direct/group:engineering",
+			stored:     "groups/group:engineering",
+			deletePath: mockSchemaPath + "/groups/group:engineering",
 		},
 	}
 }
@@ -665,6 +679,24 @@ const acmeTenantConfig = `
 resource "permitio_tenant" "acme" {
   key  = "acme"
   name = "Acme"
+}
+`
+
+// engineeringGroupConfig is the engineering group of acme, of the group resource
+// type, which it manages. Permit adds the type's member role.
+const engineeringGroupConfig = acmeTenantConfig + `
+resource "permitio_resource" "group" {
+  key  = "group"
+  name = "Group"
+  actions = {
+    join = { name = "Join" }
+  }
+}
+
+resource "permitio_group" "engineering" {
+  key           = "engineering"
+  tenant        = permitio_tenant.acme.key
+  resource_type = permitio_resource.group.key
 }
 `
 

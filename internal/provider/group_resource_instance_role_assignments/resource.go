@@ -63,8 +63,10 @@ func (r *GroupResourceInstanceRoleAssignmentResource) Schema(_ context.Context, 
 			},
 			"group": schema.StringAttribute{
 				Required: true,
-				MarkdownDescription: "The key of the group to assign the role to. Use " +
-					"the key, not the ID.",
+				MarkdownDescription: "The key of the group to assign the role to, such " +
+					"as `permitio_group.engineering.key`. Use the key, not the ID. Permit " +
+					"takes the key as that of a group of the resource type `group`, so the " +
+					"group must be of that type.",
 				PlanModifiers: []planmodifier.String{
 					stringplanmodifier.RequiresReplace(),
 				},

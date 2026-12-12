@@ -184,7 +184,7 @@ func TestAllRouteSetsTogether(t *testing.T) {
 	send(t, m, http.MethodGet, developerRolesPath, "", http.StatusOK)
 	send(t, m, http.MethodGet, schemaPath+"/groups/direct/developers", "", http.StatusOK)
 
-	wantStoredKeys(t, m, "groups/developers", "resources/file", "roles/admin")
+	wantStoredKeys(t, m, "groups/group:developers", "resources/file", "roles/admin")
 }
 
 func TestWrongAuthorizationFailsTheTest(t *testing.T) {

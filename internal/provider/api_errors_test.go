@@ -327,5 +327,9 @@ func apiErrorCases() map[string]apiErrorCase {
 			object:     `relationship tuple "folder:reports:parent:file:memo"`,
 			createPath: mockFactsPath + "/relationship_tuples",
 		},
+		"group": {
+			object:     `group "engineering"`,
+			createPath: mockSchemaPath + "/groups",
+		},
 	}
 }

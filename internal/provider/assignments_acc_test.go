@@ -3,8 +3,6 @@ package provider
 import (
 	"context"
 	"fmt"
-	"net/http"
-	"net/url"
 	"regexp"
 	"strings"
 	"testing"
@@ -242,28 +240,30 @@ func TestAccResourceInstanceRoleAssignment(t *testing.T) {
 // on a resource instance, keeps it through a refresh that plans nothing and an
 // import by group:role:resource:resource_instance:tenant, with the tenant by key or
 // by ID, and removes it when it leaves the configuration while the group, role and
-// instance still exist. An import with a tenant that is not the group's fails. The
-// provider has no group resource, so the test makes the group through the API, in
-// the tenant Terraform made, before Terraform assigns it the role. The group has the
-// default group resource type, group, which the test neither makes nor removes. The
-// last step deletes the group while its tenant still exists, when the spec promises
-// a 204, because it does not say what deleting a group answers once Terraform has
-// destroyed the group's tenant.
+// instance still exist. An import with a tenant that is not the group's fails. A
+// permitio_group of the tenant makes the group, and the assignment names it by the
+// group's key, so Terraform creates the group first and destroys it last. The group
+// has the default group resource type, group, which Permit creates with its member
+// role when they do not exist, and which the test neither makes nor removes.
 func TestAccGroupResourceInstanceRoleAssignment(t *testing.T) {
 	testID := acctest.RandomWithPrefix(testAccKeyPrefix)
 	objects := newTestAccAssignmentObjects(testID)
 	group := testID + "-team"
-	var deleteGroup func()
 	var tenantID string
 	const address = "permitio_group_resource_instance_role_assignment.team"
-	withAssignment := objects.config(fmt.Sprintf(`
+	withGroup := objects.config(fmt.Sprintf(`
+		resource "permitio_group" "team" {
+			key    = %q
+			tenant = permitio_tenant.acme.key
+		}`, group))
+	withAssignment := withGroup + `
 		resource "permitio_group_resource_instance_role_assignment" "team" {
-			group             = %q
+			group             = permitio_group.team.key
 			role              = permitio_role.reader.key
 			resource          = permitio_resource.doc.key
 			resource_instance = permitio_resource_instance.readme.key
 			tenant            = permitio_tenant.acme.key
-		}`, group))
+		}`
 	groupRole := testAccGroupRoleKeys{
 		group: group, role: objects.role, resource: objects.resource, instance: objects.instance,
 	}
@@ -283,12 +283,8 @@ func TestAccGroupResourceInstanceRoleAssignment(t *testing.T) {
 		CheckDestroy:             testAccCheckDestroy,
 		Steps: []resource.TestStep{
 			{
-				Config: objects.config(""),
-			},
-			{
-				PreConfig: func() { deleteGroup = testAccCreateGroup(t, group, objects.tenant) },
-				Config:    withAssignment,
-				Check:     tracked,
+				Config: withAssignment,
+				Check:  tracked,
 			},
 			{
 				Config: withAssignment,
@@ -331,17 +327,13 @@ func TestAccGroupResourceInstanceRoleAssignment(t *testing.T) {
 				ExpectError: regexp.MustCompile(`Tenant is not the group's tenant`),
 			},
 			{
-				Config: objects.config(""),
+				Config: withGroup,
 				ConfigPlanChecks: resource.ConfigPlanChecks{
 					PreApply: []plancheck.PlanCheck{
 						plancheck.ExpectResourceAction(address, plancheck.ResourceActionDestroy),
 					},
 				},
 				Check: testAccCheckGroupRole(groupRole, false),
-			},
-			{
-				PreConfig: func() { deleteGroup() },
-				Config:    objects.config(""),
 			},
 		},
 	})
@@ -374,46 +366,6 @@ func testAccCreateUser(t *testing.T, key string) {
 	if _, err := client.Api.Users.Create(t.Context(), *models.NewUserCreate(key)); err != nil {
 		t.Fatalf("creating user %s: %v", key, err)
 	}
-}
-
-// testAccCreateGroup creates a group with this key in the tenant through the API,
-// since the provider has no group resource, and returns a function that deletes it.
-// Unless that function has deleted the group, it is deleted when the test ends, even
-// when the test fails.
-func testAccCreateGroup(t *testing.T, key, tenant string) (deleteGroup func()) {
-	t.Helper()
-	deleted := false
-	t.Cleanup(func() {
-		if deleted {
-			return
-		}
-		// The test's context is canceled before cleanup runs.
-		if err := testAccDeleteGroup(context.WithoutCancel(t.Context()), key); err != nil {
-			t.Errorf("deleting group %s: %v", key, err)
-		}
-	})
-	_, err := testAccGroupsRequest(t.Context(), http.MethodPost, "",
-		map[string]string{"group_instance_key": key, "group_tenant": tenant})
-	if err != nil {
-		t.Fatalf("creating group %s in tenant %s: %v", key, tenant, err)
-	}
-	return func() {
-		t.Helper()
-		if err := testAccDeleteGroup(t.Context(), key); err != nil {
-			t.Fatalf("deleting group %s: %v", key, err)
-		}
-		deleted = true
-	}
-}
-
-// testAccDeleteGroup deletes the group with this key through the API. A group that
-// is already gone is not an error.
-func testAccDeleteGroup(ctx context.Context, key string) error {
-	_, err := testAccGroupsRequest(ctx, http.MethodDelete, "/"+url.PathEscape(key), nil)
-	if err != nil && !common.IsNotFoundErr(err) {
-		return err
-	}
-	return nil
 }
 
 // testAccCheckAssignment checks through the API that the assignment with these keys

@@ -63,7 +63,7 @@
 //	   read or lists a known decode failure without its variant, models, error
 //	   or note, or a variant of a model twice, the packages do not load, or a
 //	   sentinel fails (fewer than 250 operations or 40 tags in the spec, 50 SDK
-//	   call sites, 150 generated client operations, 17 resources or 5 data
+//	   call sites, 150 generated client operations, 18 resources or 5 data
 //	   sources)
 //
 // Run it from the root of the checkout it was built from: it reads the call sites
