@@ -92,7 +92,7 @@ resource "permitio_elements_config" "user_management" {
     HIDDEN  = [permitio_role.viewer.key]
   }
   webhook = {
-    url          = "https://hooks.example.com/elements"
+    url          = "https://example.com/elements"
     bearer_token = "example-token"
   }
 }

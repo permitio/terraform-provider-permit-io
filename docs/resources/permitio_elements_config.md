@@ -56,7 +56,7 @@ resource "permitio_elements_config" "user_management" {
 
   # Permit never returns the bearer token, so Terraform keeps the value set here.
   webhook = {
-    url          = "https://hooks.example.com/permit-elements"
+    url          = "https://example.com/permit-elements"
     bearer_token = var.user_management_webhook_token
   }
 }
