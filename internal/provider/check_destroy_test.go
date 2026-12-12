@@ -17,7 +17,9 @@ import (
 	"github.com/hashicorp/terraform-plugin-testing/terraform"
 	"github.com/permitio/permit-golang/pkg/models"
 	"github.com/permitio/permit-golang/pkg/permit"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/apiclient"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/relationship_tuples"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/user_attributes"
 )
 
@@ -91,6 +93,8 @@ func testAccObjectExists(
 		_, err = client.Api.ResourceActionGroups.Get(ctx, attrs["resource"], attrs["key"])
 	case "permitio_user":
 		_, err = client.Api.Users.Get(ctx, attrs["key"])
+	case "permitio_relationship_tuple":
+		return testAccRelationshipTupleExists(ctx, attrs)
 	default:
 		return false, fmt.Errorf("no destroy check for resource type %s", rs.Type)
 	}
@@ -175,6 +179,35 @@ func testAccProxyConfigExists(ctx context.Context, key string) (bool, error) {
 	}
 	err = api.Do(ctx, http.MethodGet, api.FactsURL("proxy_configs", key), nil, nil)
 	return testAccExistsFromErr(err)
+}
+
+// testAccRelationshipTupleExists looks for the tuple in the list of the tuples with
+// its subject, relation and object, in one page read as the provider reads it, a
+// bare array or a page object: the API has no request that reads one tuple. The
+// tuple is gone when the list lacks it, or answers 404 because an instance or the
+// relation is gone.
+func testAccRelationshipTupleExists(ctx context.Context, attrs map[string]string) (bool, error) {
+	api, err := testAccAPIClient(ctx)
+	if err != nil {
+		return false, err
+	}
+	query := url.Values{
+		"subject": {attrs["subject"]}, "relation": {attrs["relation"]},
+		"object": {attrs["object"]}, "page": {"1"}, "per_page": {"100"},
+	}
+	var tuples apiclient.Page[relationship_tuples.TupleRead]
+	err = api.Do(ctx, http.MethodGet, api.FactsURL("relationship_tuples")+"?"+query.Encode(),
+		nil, &tuples)
+	if err != nil {
+		return testAccExistsFromErr(err)
+	}
+	for _, tuple := range tuples.Data {
+		if tuple.Subject == attrs["subject"] && tuple.Relation == attrs["relation"] &&
+			tuple.Object == attrs["object"] {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // testAccGroupRoleKeys names a group's role on a resource instance by keys.
@@ -345,6 +378,7 @@ func TestCheckDestroy(t *testing.T) {
 		groupRoles    = "GET /v2/schema/proj/env/groups/tfacc-1-team/roles"
 		actionGroup   = "GET /v2/schema/proj/env/resources/tfacc-1-doc/action_groups/tfacc-1-editors"
 		userGet       = "GET /v2/facts/proj/env/users/tfacc-1-alice"
+		tuples        = "GET /v2/facts/proj/env/relationship_tuples"
 	)
 	state := testState(map[string]*terraform.ResourceState{
 		"permitio_resource.doc": testResourceState("permitio_resource",
@@ -394,6 +428,11 @@ func TestCheckDestroy(t *testing.T) {
 			map[string]string{"key": "tfacc-1-editors", "resource": "tfacc-1-doc"}),
 		"permitio_user.alice": testResourceState("permitio_user",
 			map[string]string{"key": "tfacc-1-alice"}),
+		"permitio_relationship_tuple.parent": testResourceState(
+			"permitio_relationship_tuple", map[string]string{
+				"subject": "tfacc-1-folder:tfacc-1-top", "relation": "tfacc-1-parent",
+				"object": "tfacc-1-doc:tfacc-1-readme",
+			}),
 		"data.permitio_user_attribute.lookup": testResourceState("permitio_user_attribute",
 			map[string]string{"key": "tfacc_1_lookup"}),
 	})
@@ -406,6 +445,11 @@ func TestCheckDestroy(t *testing.T) {
 	aliceAssignments := func(rows ...string) map[string]fakeReply {
 		return map[string]fakeReply{
 			assignments: {http.StatusOK, "[" + strings.Join(rows, ",") + "]"},
+		}
+	}
+	tupleList := func(rows ...string) map[string]fakeReply {
+		return map[string]fakeReply{
+			tuples: {http.StatusOK, "[" + strings.Join(rows, ",") + "]"},
 		}
 	}
 	teamRoles := func(roles ...string) map[string]fakeReply {
@@ -446,6 +490,39 @@ func TestCheckDestroy(t *testing.T) {
 			name:    "a user that still exists fails",
 			replies: map[string]fakeReply{userGet: {http.StatusOK, `{"key":"tfacc-1-alice"}`}},
 			wantErr: "permitio_user.alice still exists",
+		},
+		{
+			name: "a relationship tuple that still exists fails",
+			replies: tupleList(tupleRow("tfacc-1-folder:tfacc-1-top", "tfacc-1-parent",
+				"tfacc-1-doc:tfacc-1-readme")),
+			wantErr: "permitio_relationship_tuple.parent still exists",
+		},
+		{
+			name: "a relationship tuple listed in a page object that still exists fails",
+			replies: map[string]fakeReply{tuples: {http.StatusOK, `{"data":[` +
+				tupleRow("tfacc-1-folder:tfacc-1-top", "tfacc-1-parent",
+					"tfacc-1-doc:tfacc-1-readme") + `],"total_count":1}`}},
+			wantErr: "permitio_relationship_tuple.parent still exists",
+		},
+		{
+			name: "tuples of another subject, relation or object pass",
+			replies: tupleList(
+				tupleRow("tfacc-1-folder:tfacc-1-other", "tfacc-1-parent",
+					"tfacc-1-doc:tfacc-1-readme"),
+				tupleRow("tfacc-1-folder:tfacc-1-top", "tfacc-1-owner",
+					"tfacc-1-doc:tfacc-1-readme"),
+				tupleRow("tfacc-1-folder:tfacc-1-top", "tfacc-1-parent",
+					"tfacc-1-doc:tfacc-1-other"),
+			),
+		},
+		{
+			name:    "an empty list of tuples passes",
+			replies: tupleList(),
+		},
+		{
+			name:    "an error listing tuples is not a 404",
+			replies: map[string]fakeReply{tuples: {http.StatusInternalServerError, `{}`}},
+			wantErr: "checking that permitio_relationship_tuple.parent was destroyed",
 		},
 		{
 			name:    "a tenant that still exists fails",
@@ -585,7 +662,7 @@ func TestCheckDestroy(t *testing.T) {
 			want := slices.Sorted(slices.Values([]string{
 				resourceGet, globalRoleGet, fileRoleGet, userSetGet, resSetGet,
 				proxyGet, relationGet, attributeGet, tenantGet, toRoleGet, instanceGet,
-				assignments, assignments, groupRoles, actionGroup, userGet,
+				assignments, assignments, groupRoles, actionGroup, userGet, tuples,
 			}))
 			if got := requests(); !slices.Equal(got, want) {
 				t.Errorf("requests = %q, want one lookup per managed object %q", got, want)
@@ -605,6 +682,12 @@ func assignmentRow(user, role, tenant, instance string) string {
 		`"user_id":"u","role_id":"r","tenant_id":"t","organization_id":"org",`+
 		`"project_id":"proj","environment_id":"env","created_at":"2026-01-01T00:00:00Z"}`,
 		user, role, tenant, resourceInstance)
+}
+
+// tupleRow is a relationship tuple as the API lists it.
+func tupleRow(subject, relation, object string) string {
+	return fmt.Sprintf(`{"id":"tfacc-1-tuple","subject":%q,"relation":%q,"object":%q,`+
+		`"tenant":"tfacc-1-acme"}`, subject, relation, object)
 }
 
 // groupRole is a role of a group on a resource instance as the API lists it.

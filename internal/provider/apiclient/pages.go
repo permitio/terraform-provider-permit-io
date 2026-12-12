@@ -43,7 +43,7 @@ func WalkPages[T any](
 	seen := 0
 	for number := 1; number <= list.MaxPages; number++ {
 		query.Set("page", strconv.Itoa(number))
-		var current page[T]
+		var current Page[T]
 		err := client.Do(ctx, http.MethodGet, list.URL+"?"+query.Encode(), nil, &current)
 		if err != nil {
 			return false, fmt.Errorf("page %d: %w", number, err)
@@ -62,8 +62,9 @@ func WalkPages[T any](
 		"last page", list.MaxPages, list.PerPage)
 }
 
-// page is one page of a list.
-type page[T any] struct {
+// Page is one page of a list. It is exported for apicoverage, which decodes the
+// spec's answers to the lists the provider reads into it.
+type Page[T any] struct {
 	Data []T
 	// TotalCount is nil when the page does not have one.
 	TotalCount *int
@@ -73,7 +74,7 @@ type page[T any] struct {
 // items in "data" and an optional "total_count". An object without "data" is not a
 // page: read as an empty one, it would end a walk and make an object that exists
 // look deleted. encoding/json passes data without the whitespace around it.
-func (p *page[T]) UnmarshalJSON(data []byte) error {
+func (p *Page[T]) UnmarshalJSON(data []byte) error {
 	if bytes.HasPrefix(data, []byte("[")) {
 		p.TotalCount = nil
 		return json.Unmarshal(data, &p.Data)

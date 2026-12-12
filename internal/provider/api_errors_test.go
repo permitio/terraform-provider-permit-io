@@ -323,5 +323,9 @@ func apiErrorCases() map[string]apiErrorCase {
 				from: `email = "ci@example.com"`, to: `email = "bot@example.com"`,
 			},
 		},
+		"relationship tuple": {
+			object:     `relationship tuple "folder:reports:parent:file:memo"`,
+			createPath: mockFactsPath + "/relationship_tuples",
+		},
 	}
 }

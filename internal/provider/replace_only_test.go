@@ -321,6 +321,46 @@ resource "permitio_relation" "this" {
 				{"subject_resource", "drive"}, {"object_resource", "file"},
 			},
 		},
+		{
+			resourceType: "permitio_relationship_tuple",
+			routes: []mockpermit.Routes{
+				mockpermit.Resources, mockpermit.ResourceRoles, mockpermit.Tenants,
+				mockpermit.ResourceRelations, mockpermit.ResourceInstances,
+				mockpermit.RelationshipTuples,
+			},
+			setup: noSetup,
+			config: func(v map[string]string) string {
+				config := instancesConfig(v["tenant"])
+				for _, relationKey := range []string{"parent", "archive"} {
+					config += fmt.Sprintf(`
+resource "permitio_relation" "%[1]s" {
+  key              = %[1]q
+  name             = %[1]q
+  subject_resource = permitio_resource.folder.key
+  object_resource  = permitio_resource.document.key
+}
+`, relationKey)
+				}
+				return config + fmt.Sprintf(`
+resource "permitio_relationship_tuple" "this" {
+  subject  = %q
+  relation = %q
+  object   = %q
+  tenant   = permitio_tenant.%s.key
+
+  depends_on = [permitio_relation.parent, permitio_relation.archive, %s]
+}
+`, v["subject"], v["relation"], v["object"], v["tenant"], instancesDependencies)
+			},
+			base: map[string]string{
+				"subject": "folder:handbook", "relation": "parent", "object": "document:handbook",
+				"tenant": "acme",
+			},
+			changes: []attributeChange{
+				{"subject", "folder:guide"}, {"relation", "archive"}, {"object", "document:guide"},
+				{"tenant", "globex"},
+			},
+		},
 	}
 }
 

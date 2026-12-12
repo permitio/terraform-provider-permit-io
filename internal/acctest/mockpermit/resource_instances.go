@@ -17,7 +17,8 @@ const (
 // the fake returns the keys and IDs of both, as the API does. An instance without
 // attributes has the spec's default of none. A PATCH with attributes replaces them
 // whole, so attributes {} clear them, and one without keeps them, as the API does.
-// The fake fails the test on a get, update or delete of an instance whose resource
+// A delete takes the instance's relationship tuples with it, as the API does. The
+// fake fails the test on a get, update or delete of an instance whose resource
 // or tenant was deleted: the API deletes a resource or tenant with its related data,
 // and whether that includes the instance is unconfirmed.
 var ResourceInstances = Routes{
@@ -100,10 +101,17 @@ func (s *Server) deleteResourceInstance(w http.ResponseWriter, r *http.Request) 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if instance, ok := s.pathInstance(w, r); ok {
-		delete(s.collection(resourceInstanceCollection),
-			childKey(str(instance, "resource"), str(instance, "key")))
+		s.deleteInstance(instance)
 		w.WriteHeader(http.StatusNoContent)
 	}
+}
+
+// deleteInstance deletes a resource instance with its relationship tuples, as the
+// API does. The caller holds s.mu.
+func (s *Server) deleteInstance(instance map[string]any) {
+	storedKey := childKey(str(instance, "resource"), str(instance, "key"))
+	delete(s.collection(resourceInstanceCollection), storedKey)
+	s.deleteTuplesOf(storedKey)
 }
 
 // pathInstance returns the resource instance the request path names. It writes a

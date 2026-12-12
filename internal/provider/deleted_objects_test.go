@@ -581,6 +581,25 @@ resource "permitio_group_resource_instance_role_assignment" "readers" {
 			stored:     "users/ci-bot",
 			deletePath: mockFactsPath + "/users/ci-bot",
 		},
+		{
+			name: "relationship tuple",
+			routes: []mockpermit.Routes{
+				mockpermit.Resources, mockpermit.Tenants, mockpermit.ResourceRelations,
+				mockpermit.ResourceInstances, mockpermit.RelationshipTuples,
+			},
+			setup: noSetup,
+			config: folderAndFileConfig + parentRelationConfig + acmeTenantConfig +
+				reportsHoldsMemoConfig,
+			address:  "permitio_relationship_tuple.reports_holds_memo",
+			readPath: mockFactsPath + "/relationship_tuples",
+			stored:   "relationship_tuples/file:memo#parent@folder:reports",
+			// The API answers the delete of a tuple with a 404 when an instance is gone.
+			goneBeforeDestroy: []string{
+				"relationship_tuples/file:memo#parent@folder:reports",
+				"resource_instances/folder:reports",
+			},
+			deletePath: mockFactsPath + "/relationship_tuples",
+		},
 	}
 }
 
@@ -670,6 +689,29 @@ resource "permitio_resource_action_group" "editors" {
   key      = "editors"
   name     = "Editors"
   actions  = ["read"]
+}
+`
+
+// reportsHoldsMemoConfig is the reports folder and the memo file of acme, and the
+// tuple that says the folder is the memo's parent. It needs folderAndFileConfig,
+// parentRelationConfig and acmeTenantConfig.
+const reportsHoldsMemoConfig = `
+resource "permitio_resource_instance" "reports" {
+  key      = "reports"
+  resource = permitio_resource.folder.key
+  tenant   = permitio_tenant.acme.key
+}
+
+resource "permitio_resource_instance" "memo" {
+  key      = "memo"
+  resource = permitio_resource.file.key
+  tenant   = permitio_tenant.acme.key
+}
+
+resource "permitio_relationship_tuple" "reports_holds_memo" {
+  subject  = "folder:${permitio_resource_instance.reports.key}"
+  relation = permitio_relation.parent.key
+  object   = "file:${permitio_resource_instance.memo.key}"
 }
 `
 

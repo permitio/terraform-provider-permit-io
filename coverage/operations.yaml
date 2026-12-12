@@ -229,12 +229,12 @@ operations:
   update_template_by_type: {status: excluded, reason: not-planned}
   send_test_email_by_type: {status: excluded, reason: imperative}
   # Relationship tuples
-  list_relationship_tuples_detailed: {status: excluded, reason: not-planned}
-  list_relationship_tuples: {status: excluded, reason: not-planned}
-  create_relationship_tuple: {status: excluded, reason: not-planned}
-  delete_relationship_tuple: {status: excluded, reason: not-planned}
-  bulk_create_relationship_tuples: {status: excluded, reason: not-planned}
-  bulk_delete_relationship_tuples: {status: excluded, reason: not-planned}
+  list_relationship_tuples_detailed: {status: equivalent, surface: [permitio_relationship_tuple], reason: list-variant}
+  list_relationship_tuples: {status: covered, surface: [permitio_relationship_tuple], calls: ["relationship_tuples.find (HTTP)"]}
+  create_relationship_tuple: {status: covered, surface: [permitio_relationship_tuple], calls: ["relationship_tuples.create (HTTP)"]}
+  delete_relationship_tuple: {status: covered, surface: [permitio_relationship_tuple], calls: ["relationship_tuples.delete (HTTP)"]}
+  bulk_create_relationship_tuples: {status: equivalent, surface: [permitio_relationship_tuple], reason: bulk-variant}
+  bulk_delete_relationship_tuples: {status: equivalent, surface: [permitio_relationship_tuple], reason: bulk-variant}
   # User Invites
   list_user_invites: {status: excluded, reason: runtime-data}
   create_user_invite: {status: excluded, reason: runtime-data}

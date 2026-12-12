@@ -411,6 +411,63 @@
         }
       }
     },
+    "permitio_relationship_tuple": {
+      "version": 0,
+      "description": "Manages a relationship tuple: a relation between two resource instances, such as a folder that is the `parent` of a document. A `permitio_role_derivation` linked by the relation then gives the users who have a role on the subject instance a role on the object instance. Both instances must be in the same tenant. Permit creates an instance that the tuple names and that does not exist, which Terraform would not manage or destroy, so create the instances with `permitio_resource_instance` and refer to them. Every argument forces replacement: changing one deletes the tuple and creates a new one. See [the documentation](https://api.permit.io/v2/redoc#tag/Relationship-tuples) for more information.",
+      "import_state": true,
+      "attributes": {
+        "id": {
+          "type": "string",
+          "computed": true,
+          "description": "The ID Permit assigns to the tuple.",
+          "plan_modifiers": [
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
+          ]
+        },
+        "object": {
+          "type": "string",
+          "required": true,
+          "description": "The object instance, written `resource_key:instance_key`, such as `document:q3-summary`. Set the instance key from the `key` of a `permitio_resource_instance`, such as `\"${permitio_resource.document.key}:${permitio_resource_instance.summary.key}\"`, so that Terraform creates the instance first. Use the key, not the ID: Permit returns keys, so an ID can make the apply fail or show a change on every run. Changing it replaces the tuple.",
+          "plan_modifiers": [
+            "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
+          ],
+          "validators": [
+            "value must be a resource instance written resource_key:instance_key"
+          ]
+        },
+        "relation": {
+          "type": "string",
+          "required": true,
+          "description": "The key of the relation, such as `parent`: a `permitio_relation` whose `object_resource` is the object's resource and whose `subject_resource` is the subject's resource. A value that has the form of an ID, a UUID with or without its dashes, fails validation. Changing it replaces the tuple.",
+          "plan_modifiers": [
+            "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
+          ],
+          "validators": [
+            "value must be the key of a permitio_relation, not its ID"
+          ]
+        },
+        "subject": {
+          "type": "string",
+          "required": true,
+          "description": "The subject instance, written `resource_key:instance_key`, such as `folder:reports`. Set the instance key from the `key` of a `permitio_resource_instance`, such as `\"${permitio_resource.folder.key}:${permitio_resource_instance.reports.key}\"`, so that Terraform creates the instance first. Use the key, not the ID: Permit returns keys, so an ID can make the apply fail or show a change on every run. Changing it replaces the tuple.",
+          "plan_modifiers": [
+            "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
+          ],
+          "validators": [
+            "value must be a resource instance written resource_key:instance_key"
+          ]
+        },
+        "tenant": {
+          "type": "string",
+          "optional": true,
+          "computed": true,
+          "description": "The key of the tenant of the two instances. Leave it out to take the instances' tenant. Permit ignores it when the instances exist, so a tenant that is not their tenant's key, such as another tenant or a tenant ID, fails the apply, and the provider deletes the tuple Permit created. Changing it replaces the tuple.",
+          "plan_modifiers": [
+            "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute is configured and changes, Terraform will destroy and recreate the resource."
+          ]
+        }
+      }
+    },
     "permitio_resource": {
       "version": 0,
       "description": "Manages a resource: a type of object that your application protects, such as a document, with the actions users can take on it and the attributes that policies can check. See [the documentation](https://api.permit.io/v2/redoc#tag/Resources/operation/create_resource) for more information about resources.",

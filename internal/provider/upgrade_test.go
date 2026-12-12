@@ -93,6 +93,9 @@ var upgradeExpectations = map[string]upgradeExpectation{
 	"permitio_resource_action_group.editors": {
 		excluded: true, why: "added in 1.1.0: v0.0.27 has no permitio_resource_action_group",
 	},
+	"permitio_relationship_tuple.reports_holds_memo": {
+		excluded: true, why: "added in 1.1.0: v0.0.27 has no permitio_relationship_tuple",
+	},
 	"permitio_resource_set.all_documents":            noChange,
 	"permitio_resource_set.drafts":                   noChange,
 	"permitio_role.editor":                           noChange,

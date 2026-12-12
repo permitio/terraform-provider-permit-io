@@ -61,3 +61,11 @@ resource "permitio_role_assignment" "deploy_bot_admin" {
   role   = data.permitio_role.admin.key
   tenant = permitio_tenant.main.key
 }
+
+# The policies folder is the parent of the handbook, through the parent relation.
+resource "permitio_relationship_tuple" "policies_holds_handbook" {
+  subject  = "${permitio_resource.folder.key}:${permitio_resource_instance.policies.key}"
+  relation = permitio_relation.parent.key
+  object   = "${permitio_resource.document.key}:${permitio_resource_instance.handbook.key}"
+  tenant   = permitio_tenant.main.key
+}

@@ -27,6 +27,7 @@ var routeSets = map[string]Routes{
 	"GroupRoles":           GroupRoles,
 	"ImplicitGrants":       ImplicitGrants,
 	"ProxyConfigs":         ProxyConfigs,
+	"RelationshipTuples":   RelationshipTuples,
 	"ResourceActionGroups": ResourceActionGroups,
 	"ResourceAttributes":   ResourceAttributes,
 	"ResourceInstances":    ResourceInstances,

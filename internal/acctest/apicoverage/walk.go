@@ -22,7 +22,9 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/permitio/permit-golang/pkg/openapi"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/apiclient"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/proxy_configs"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/relationship_tuples"
 	"golang.org/x/tools/go/packages"
 	"golang.org/x/tools/go/types/typeutil"
 )
@@ -272,10 +274,15 @@ func clientModels(clientRoutes map[string]route) map[string]reflect.Type {
 // builds itself into, by call name, where those are not the SDK's models. A call
 // that is not listed decodes its answer into the SDK's model of its route.
 var providerModels = map[string]reflect.Type{
-	"proxy_configs.create (HTTP)": reflect.TypeFor[*proxy_configs.ProxyConfigRead](),
-	"proxy_configs.get (HTTP)":    reflect.TypeFor[*proxy_configs.ProxyConfigRead](),
-	"proxy_configs.update (HTTP)": reflect.TypeFor[*proxy_configs.ProxyConfigRead](),
+	"proxy_configs.create (HTTP)":       reflect.TypeFor[*proxy_configs.ProxyConfigRead](),
+	"proxy_configs.get (HTTP)":          reflect.TypeFor[*proxy_configs.ProxyConfigRead](),
+	"proxy_configs.update (HTTP)":       reflect.TypeFor[*proxy_configs.ProxyConfigRead](),
+	"relationship_tuples.create (HTTP)": reflect.TypeFor[*relationship_tuples.TupleRead](),
+	"relationship_tuples.find (HTTP)":   reflect.TypeFor[*tuplePage](),
 }
+
+// tuplePage is a page of the relationship tuple list as the provider reads it.
+type tuplePage = apiclient.Page[relationship_tuples.TupleRead]
 
 // useProviderModels sets the model of each route that a call in registered sends to
 // the call's type, in place of the SDK's model, so the decode check decodes the
