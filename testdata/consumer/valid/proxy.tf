@@ -60,3 +60,29 @@ resource "permitio_proxy_config" "reports" {
     },
   ]
 }
+
+variable "exports_api_key" {
+  description = "API key the Permit proxy sends to the exports API in the x-api-key header."
+  type        = string
+  sensitive   = true
+}
+
+resource "permitio_proxy_config" "exports" {
+  key            = "exports"
+  name           = "Exports API"
+  auth_mechanism = "Headers"
+  auth_secret = {
+    headers = {
+      "x-api-key" = var.exports_api_key
+      "x-client"  = "permit-proxy"
+    }
+  }
+  mapping_rules = [
+    {
+      url         = "https://exports.example.com/documents"
+      http_method = "get"
+      resource    = permitio_resource.document.key
+      action      = "read"
+    },
+  ]
+}

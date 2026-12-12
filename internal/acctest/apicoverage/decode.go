@@ -25,8 +25,9 @@ const (
 	mapKey       = "tolerant_reader_key"
 )
 
-// decodeUnit is a response model the provider decodes: the Go type the SDK
-// decodes a covered operation's response into, with the spec's schema of it.
+// decodeUnit is a response model the provider decodes: the Go type the SDK, or the
+// provider for a request it builds itself, decodes a covered operation's response
+// into, with the spec's schema of it.
 type decodeUnit struct {
 	model      string
 	goType     reflect.Type
@@ -60,8 +61,8 @@ type decodeCheck struct {
 	units    []*decodeUnit
 	fixtures int
 	failures []decodeFailure
-	// untyped are the covered operations whose response the SDK does not decode
-	// into a model: no content, or a request the provider sends itself.
+	// untyped are the covered operations whose response is not decoded into a
+	// model: no content, or a route with no model in the SDK or providerModels.
 	untyped  []string
 	findings []string
 }

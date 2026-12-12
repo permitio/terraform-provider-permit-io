@@ -30,7 +30,7 @@ Each entry has an ID, such as `S4`, that stays the same across versions of this 
 3. Fix everything that fails the plan in 1.0. These entries have the plan impact **Plan error**:
    - `resource` on `permitio_user_set` ([S4](#s4-permitio_user_setresource-is-removed)) and any `updated_at` ([S5](#s5-updated_at-is-read-only)): remove them.
    - Outputs that reference `auth_secret` ([S6](#s6-permitio_proxy_configauth_secret-is-sensitive)): mark them sensitive.
-   - `auth_mechanism = "Headers"` ([S7](#s7-headers-proxy-authentication-is-rejected)), mapping rules that repeat a `url` and `http_method` ([S8](#s8-mapping-rules-with-the-same-url-and-http_method-are-rejected)), an `http_method` that isn't a lower-case method the API takes ([S17](#s17-http_method-must-be-a-method-the-api-takes)), and a mapping rule `priority` outside the 32-bit integer range ([S18](#s18-mapping-rule-priority-is-a-32-bit-integer)).
+   - `auth_mechanism = "Headers"` on 1.0.x ([S7](#s7-headers-proxy-authentication-is-rejected)), mapping rules that repeat a `url` and `http_method` ([S8](#s8-mapping-rules-with-the-same-url-and-http_method-are-rejected)), an `http_method` that isn't a lower-case method the API takes ([S17](#s17-http_method-must-be-a-method-the-api-takes)), and a mapping rule `priority` outside the 32-bit integer range ([S18](#s18-mapping-rule-priority-is-a-32-bit-integer)).
    - A user set or resource set that has a parent in Permit and no `parent_id` in the configuration ([S10](#s10-removing-parent_id-fails-at-plan-time)).
    - A `timeout` of 0 or less, or an `api_url` that isn't an `http` or `https` URL of a host alone, with an optional port ([S11](#s11-the-provider-checks-api_url-and-timeout)).
    - An ID in an argument that names a resource, role or relation ([S15](#s15-arguments-that-name-a-resource-role-or-relation-reject-ids)), and a `permitio_resource_instance` without `tenant` ([S16](#s16-permitio_resource_instancetenant-is-required)).
@@ -53,7 +53,7 @@ Each entry has an ID, such as `S4`, that stays the same across versions of this 
 | [S4](#s4-permitio_user_setresource-is-removed) | `permitio_user_set.resource` is removed | Plan error until removed |
 | [S5](#s5-updated_at-is-read-only) | `updated_at` is read-only | Plan error until removed |
 | [S6](#s6-permitio_proxy_configauth_secret-is-sensitive) | `permitio_proxy_config.auth_secret` is sensitive | Plan error for outputs that aren't sensitive |
-| [S7](#s7-headers-proxy-authentication-is-rejected) | `auth_mechanism = "Headers"` is rejected | Plan error |
+| [S7](#s7-headers-proxy-authentication-is-rejected) | `auth_mechanism = "Headers"` is rejected | Plan error in 1.0.x; none from 1.1.0 |
 | [S8](#s8-mapping-rules-with-the-same-url-and-http_method-are-rejected) | Mapping rules with the same `url` and `http_method` are rejected | Plan error |
 | [S9](#s9-removing-a-condition-set-description-clears-it) | Removing a user set or resource set `description` clears it | In-place update |
 | [S10](#s10-removing-parent_id-fails-at-plan-time) | Removing `parent_id` fails at plan time | Plan error |
@@ -343,13 +343,13 @@ output "billing_secret" {
 
 **Bug fix: this could never work.**
 
-**What changed.** `auth_mechanism = "Headers"` on `permitio_proxy_config` fails at plan time. The API returns a Headers secret as an object, and the Go SDK the provider uses reads the secret as a string, so the provider could never read such a proxy config back, not even the one a create returns. `auth_secret.headers` stays in the schema.
+**What changed.** In 1.0.x, `auth_mechanism = "Headers"` on `permitio_proxy_config` fails at plan time. The API returns a Headers secret as an object, and the Go SDK the provider uses reads the secret as a string, so the provider could never read such a proxy config back, not even the one a create returns. `auth_secret.headers` stays in the schema. From 1.1.0, the provider supports Headers: it sends and reads `auth_secret.headers` itself ([K2](#k2-headers-proxy-authentication)).
 
 **Who is affected.** Configurations that set `auth_mechanism = "Headers"`.
 
-**What to do.** Use `Bearer` or `Basic`, or manage the proxy config outside Terraform until the provider supports Headers ([K2](#k2-headers-proxy-authentication)).
+**What to do.** Require 1.1.0 or later, such as with `version = "~> 1.1"`, and set the headers in `auth_secret.headers`. On 1.0.x, use `Bearer` or `Basic`, or manage the proxy config outside Terraform.
 
-**Plan impact:** Plan error (`Headers authentication is not supported yet; use Bearer or Basic`).
+**Plan impact:** Plan error in 1.0.x (`Headers authentication is not supported yet; use Bearer or Basic`). None from 1.1.0.
 
 ### S8. Mapping rules with the same `url` and `http_method` are rejected
 
@@ -1006,7 +1006,7 @@ The provider can't read a resource that has an attribute of type `object` or `ob
 
 ### K2. Headers proxy authentication
 
-`auth_mechanism = "Headers"` fails at plan time ([S7](#s7-headers-proxy-authentication-is-rejected)). The API returns a Headers secret as an object, and the Go SDK reads the proxy secret as a string. The provider doesn't support Headers yet; support is planned.
+In 1.0.x, `auth_mechanism = "Headers"` fails at plan time ([S7](#s7-headers-proxy-authentication-is-rejected)). The API returns a Headers secret as an object, and the Go SDK reads the proxy secret as a string. 1.1.0 fixes this: the provider sends and reads the proxy config itself, and `auth_secret.headers` holds the headers. As with Bearer and Basic, the API returns the headers only to an API key that may update the proxy config, and the provider keeps the headers the state has for any other key.
 
 ### K3. Clearing some descriptions
 

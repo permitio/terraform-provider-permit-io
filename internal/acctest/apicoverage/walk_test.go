@@ -19,6 +19,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	resourceschema "github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/permitio/permit-golang/pkg/models"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/proxy_configs"
 	"golang.org/x/tools/go/packages"
 )
 
@@ -52,12 +53,24 @@ func TestGatherFacts(t *testing.T) {
 			routes: []route{{"PATCH", "/v2/facts/{proj_id}/{env_id}/tenants/{tenant_id}"}},
 		},
 		{
-			call: "ProxyConfigs.Create", pkg: "proxy_configs", sdk: true,
-			routes: []route{{"POST", "/v2/facts/{proj_id}/{env_id}/proxy_configs"}},
+			call: "ProxyConfigs.Delete", pkg: "proxy_configs", sdk: true,
+			routes: []route{
+				{"DELETE", "/v2/facts/{proj_id}/{env_id}/proxy_configs/{proxy_config_id}"},
+			},
 		},
 		{
 			call: "APIKeysApiService.GetApiKeyScope", pkg: ".", sdk: true,
 			routes: []route{{"GET", "/v2/api-key/scope"}},
+		},
+		{
+			call: "proxy_configs.create (HTTP)", pkg: "proxy_configs",
+			routes: []route{{"POST", "/v2/facts/{proj_id}/{env_id}/proxy_configs"}},
+		},
+		{
+			call: "proxy_configs.get (HTTP)", pkg: "proxy_configs",
+			routes: []route{
+				{"GET", "/v2/facts/{proj_id}/{env_id}/proxy_configs/{proxy_config_id}"},
+			},
 		},
 		{
 			call: "proxy_configs.update (HTTP)", pkg: "proxy_configs",
@@ -85,6 +98,11 @@ func TestGatherFacts(t *testing.T) {
 	if got, want := f.models[tenant], reflect.TypeFor[*models.TenantRead](); got != want {
 		t.Errorf("the tenant read decodes into %v, want %v", got, want)
 	}
+	proxyConfig := route{"GET", "/v2/facts/{proj_id}/{env_id}/proxy_configs/{proxy_config_id}"}
+	if got, want := f.models[proxyConfig.key()],
+		reflect.TypeFor[*proxy_configs.ProxyConfigRead](); got != want {
+		t.Errorf("the proxy config read decodes into %v, want the provider's %v", got, want)
+	}
 	if want := []string{"permitio_tenant"}; !slices.Equal(f.surfaces["tenants"], want) {
 		t.Errorf("the tenants package registers %q, want %q", f.surfaces["tenants"], want)
 	}
@@ -101,6 +119,51 @@ func TestGatherFacts(t *testing.T) {
 			t.Errorf("the attributes of %s are %q, want %s among them", surface,
 				f.attributes[surface], attribute)
 		}
+	}
+}
+
+// TestUseProviderModels checks that a request the provider builds itself has its
+// answer decoded into the type providerModels gives its call, and that a listed
+// call that goes through the SDK, or that no call site makes, is a finding.
+func TestUseProviderModels(t *testing.T) {
+	type sdkThing struct{}
+	type providerThing struct{}
+	get := route{"GET", "/v2/things/{id}"}
+	create := route{"POST", "/v2/things"}
+	f := facts{
+		sites: []callSite{
+			{position: "things/client.go:10:2", call: "Things.Create", sdk: true,
+				routes: []route{create}},
+			{position: "things/client.go:20:2", call: "things.get (HTTP)",
+				routes: []route{get}},
+		},
+		models: map[string]reflect.Type{
+			get.key():    reflect.TypeFor[*sdkThing](),
+			create.key(): reflect.TypeFor[*sdkThing](),
+		},
+	}
+	providerType := reflect.TypeFor[*providerThing]()
+
+	problems := useProviderModels(&f, map[string]reflect.Type{
+		"things.get (HTTP)":     providerType,
+		"Things.Create":         providerType,
+		"things.removed (HTTP)": providerType,
+	})
+
+	if got := f.models[get.key()]; got != providerType {
+		t.Errorf("the model of %s = %v, want %v", get, got, providerType)
+	}
+	if got, want := f.models[create.key()], reflect.TypeFor[*sdkThing](); got != want {
+		t.Errorf("the model of %s = %v, want the SDK's %v", create, got, want)
+	}
+	want := []string{
+		"things/client.go:10:2: providerModels lists Things.Create, which goes through the " +
+			"SDK and decodes into the SDK's model",
+		"providerModels lists things.removed (HTTP), which no call site of the provider " +
+			"sends; remove it",
+	}
+	if !slices.Equal(problems, want) {
+		t.Errorf("problems = %q, want %q", problems, want)
 	}
 }
 

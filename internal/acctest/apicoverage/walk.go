@@ -22,6 +22,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/permitio/permit-golang/pkg/openapi"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/proxy_configs"
 	"golang.org/x/tools/go/packages"
 	"golang.org/x/tools/go/types/typeutil"
 )
@@ -148,6 +149,7 @@ func gatherFacts(root string) (facts, error) {
 		f.problems = append(f.problems, problems...)
 	}
 	f.problems = append(f.problems, attachMockRoutes(f.sites, mockRoutes, scope)...)
+	f.problems = append(f.problems, useProviderModels(&f, providerModels)...)
 	slices.SortFunc(f.sites, func(a, b callSite) int {
 		return strings.Compare(a.position, b.position)
 	})
@@ -264,6 +266,45 @@ func clientModels(clientRoutes map[string]route) map[string]reflect.Type {
 		}
 	}
 	return models
+}
+
+// providerModels are the types the provider decodes the answers to the requests it
+// builds itself into, by call name, where those are not the SDK's models. A call
+// that is not listed decodes its answer into the SDK's model of its route.
+var providerModels = map[string]reflect.Type{
+	"proxy_configs.create (HTTP)": reflect.TypeFor[*proxy_configs.ProxyConfigRead](),
+	"proxy_configs.get (HTTP)":    reflect.TypeFor[*proxy_configs.ProxyConfigRead](),
+	"proxy_configs.update (HTTP)": reflect.TypeFor[*proxy_configs.ProxyConfigRead](),
+}
+
+// useProviderModels sets the model of each route that a call in registered sends to
+// the call's type, in place of the SDK's model, so the decode check decodes the
+// answer as the provider does. It returns a finding for a call in registered that
+// no call site of the provider makes, or that goes through the SDK.
+func useProviderModels(f *facts, registered map[string]reflect.Type) []string {
+	var problems []string
+	for _, call := range slices.Sorted(maps.Keys(registered)) {
+		found := false
+		for _, site := range f.sites {
+			if site.call != call {
+				continue
+			}
+			found = true
+			if site.sdk {
+				problems = append(problems, fmt.Sprintf("%s: providerModels lists %s, which "+
+					"goes through the SDK and decodes into the SDK's model", site.position, call))
+				continue
+			}
+			for _, r := range site.routes {
+				f.models[r.key()] = registered[call]
+			}
+		}
+		if !found {
+			problems = append(problems, fmt.Sprintf("providerModels lists %s, which no call "+
+				"site of the provider sends; remove it", call))
+		}
+	}
+	return problems
 }
 
 // lazyContextLoad is the SDK function that sends the API key scope request when a

@@ -2,16 +2,18 @@ package proxy_configs
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 
-	"github.com/permitio/permit-golang/pkg/models"
 	"github.com/permitio/permit-golang/pkg/permit"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/apiclient"
 )
 
 type proxyConfigClient struct {
 	client *permit.Client
-	// api sends the request of update, since the SDK cannot send should_delete.
+	// api sends the create, read and update requests. The SDK reads the secret as
+	// a string, so it cannot read the object of header values of a Headers proxy
+	// config, and it cannot send the should_delete of an update.
 	api *apiclient.Client
 }
 
@@ -19,40 +21,30 @@ type proxyConfigClient struct {
 // with its mapping rules matched to the planned ones by orderMappingRules, and
 // with the planned auth_secret when the API returns the secret masked.
 func (c *proxyConfigClient) create(ctx context.Context, model proxyConfigModel) (proxyConfigModel, error) {
-	proxyConfigCreate, err := model.toProxyConfigCreate(ctx)
-
+	body, err := model.toProxyConfigCreate(ctx)
 	if err != nil {
 		return proxyConfigModel{}, err
 	}
-
-	proxyConfig, err := c.client.Api.ProxyConfigs.Create(ctx, proxyConfigCreate)
-
+	var proxyConfig ProxyConfigRead
+	err = c.api.Do(ctx, http.MethodPost, c.api.FactsURL("proxy_configs"), body, &proxyConfig)
 	if err != nil {
 		return proxyConfigModel{}, err
 	}
-
-	resultModel := proxyConfigModel{}
-	resultModel.fromProxyConfigRead(proxyConfig, model.AuthSecret)
-	resultModel.MappingRules = orderMappingRules(resultModel.MappingRules, model.MappingRules)
-
-	return resultModel, nil
+	return fromAPI(&proxyConfig, model)
 }
 
 // read returns the proxy config with its mapping rules in the order of the rules
 // in model, which the API may hold in another order, and with the auth_secret of
-// model when the API returns the secret masked.
-func (c *proxyConfigClient) read(ctx context.Context, model proxyConfigModel) (proxyConfigModel, error) {
-	proxyConfig, err := c.client.Api.ProxyConfigs.Get(ctx, ident(model))
-
+// model when the API returns the secret masked, and whether the API did.
+func (c *proxyConfigClient) read(
+	ctx context.Context, model proxyConfigModel,
+) (proxyConfigModel, bool, error) {
+	proxyConfig, err := c.get(ctx, model)
 	if err != nil {
-		return proxyConfigModel{}, err
+		return proxyConfigModel{}, false, err
 	}
-
-	resultModel := proxyConfigModel{}
-	resultModel.fromProxyConfigRead(proxyConfig, model.AuthSecret)
-	resultModel.MappingRules = orderMappingRules(resultModel.MappingRules, model.MappingRules)
-
-	return resultModel, nil
+	read, err := fromAPI(proxyConfig, model)
+	return read, proxyConfig.secretMasked(), err
 }
 
 // storedMappingRules returns the mapping rules of the proxy config in Permit, in
@@ -60,16 +52,29 @@ func (c *proxyConfigClient) read(ctx context.Context, model proxyConfigModel) (p
 func (c *proxyConfigClient) storedMappingRules(
 	ctx context.Context, model proxyConfigModel,
 ) ([]mappingRuleModel, error) {
-	proxyConfig, err := c.client.Api.ProxyConfigs.Get(ctx, ident(model))
-
+	proxyConfig, err := c.get(ctx, model)
 	if err != nil {
 		return nil, err
 	}
-
 	stored := proxyConfigModel{}
-	stored.fromProxyConfigRead(proxyConfig, nil)
-
+	if err := stored.fromProxyConfigRead(proxyConfig, nil); err != nil {
+		return nil, fmt.Errorf("reading the proxy config the API returned: %w", err)
+	}
 	return stored.MappingRules, nil
+}
+
+// get returns the proxy config that model names by key or ID, as the API returns
+// it.
+func (c *proxyConfigClient) get(
+	ctx context.Context, model proxyConfigModel,
+) (*ProxyConfigRead, error) {
+	var proxyConfig ProxyConfigRead
+	err := c.api.Do(ctx, http.MethodGet, c.api.FactsURL("proxy_configs", ident(model)), nil,
+		&proxyConfig)
+	if err != nil {
+		return nil, err
+	}
+	return &proxyConfig, nil
 }
 
 // update sends the planned proxy config to the API, with should_delete for each
@@ -84,16 +89,24 @@ func (c *proxyConfigClient) update(
 		return proxyConfigModel{}, err
 	}
 	// The body always carries the secret; see proxyConfigPatch.
-	var proxyConfig models.ProxyConfigRead
+	var proxyConfig ProxyConfigRead
 	err = c.api.Do(ctx, http.MethodPatch, c.api.FactsURL("proxy_configs", ident(plan)), patch,
 		&proxyConfig)
 	if err != nil {
 		return proxyConfigModel{}, err
 	}
-	resultModel := proxyConfigModel{}
-	resultModel.fromProxyConfigRead(&proxyConfig, plan.AuthSecret)
-	resultModel.MappingRules = orderMappingRules(resultModel.MappingRules, plan.MappingRules)
+	return fromAPI(&proxyConfig, plan)
+}
 
+// fromAPI returns the proxy config the API returned, with its mapping rules in the
+// order of the rules in want, and with the auth_secret of want when the API
+// returns the secret masked.
+func fromAPI(proxyConfig *ProxyConfigRead, want proxyConfigModel) (proxyConfigModel, error) {
+	resultModel := proxyConfigModel{}
+	if err := resultModel.fromProxyConfigRead(proxyConfig, want.AuthSecret); err != nil {
+		return proxyConfigModel{}, fmt.Errorf("reading the proxy config the API returned: %w", err)
+	}
+	resultModel.MappingRules = orderMappingRules(resultModel.MappingRules, want.MappingRules)
 	return resultModel, nil
 }
 

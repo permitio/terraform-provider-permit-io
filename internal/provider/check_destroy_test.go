@@ -62,7 +62,7 @@ func testAccObjectExists(
 	case "permitio_user_set", "permitio_resource_set":
 		_, err = client.Api.ConditionSets.Get(ctx, attrs["key"])
 	case "permitio_proxy_config":
-		_, err = client.Api.ProxyConfigs.Get(ctx, attrs["key"])
+		return testAccProxyConfigExists(ctx, attrs["key"])
 	case "permitio_relation":
 		_, err = client.Api.ResourceRelations.Get(ctx, attrs["object_resource"], attrs["key"])
 	case "permitio_user_attribute":
@@ -161,6 +161,18 @@ func testAccAssignmentExists(
 		return testAccExistsFromErr(err)
 	}
 	return found, nil
+}
+
+// testAccProxyConfigExists asks for the proxy config with this key through the
+// provider's own HTTP client, as the provider reads it: the SDK cannot decode the
+// secret of a Headers proxy config.
+func testAccProxyConfigExists(ctx context.Context, key string) (bool, error) {
+	api, err := testAccAPIClient(ctx)
+	if err != nil {
+		return false, err
+	}
+	err = api.Do(ctx, http.MethodGet, api.FactsURL("proxy_configs", key), nil, nil)
+	return testAccExistsFromErr(err)
 }
 
 // testAccGroupRoleKeys names a group's role on a resource instance by keys.
@@ -462,6 +474,19 @@ func TestCheckDestroy(t *testing.T) {
 				toRoleGet: {http.StatusInternalServerError, `{}`},
 			},
 			wantErr: "checking that permitio_role_derivation.derive was destroyed",
+		},
+		{
+			// The SDK cannot decode a Headers secret, so the check must not read the
+			// proxy config through it.
+			name: "a Headers proxy config that still exists fails",
+			replies: map[string]fakeReply{proxyGet: {http.StatusOK, `{"key":"tfacc-1-proxy",` +
+				`"auth_mechanism":"Headers","secret":{"x-api-key":"example-key"}}`}},
+			wantErr: "permitio_proxy_config.proxy still exists",
+		},
+		{
+			name:    "an error reading a proxy config is not a 404",
+			replies: map[string]fakeReply{proxyGet: {http.StatusInternalServerError, `{}`}},
+			wantErr: "checking that permitio_proxy_config.proxy was destroyed",
 		},
 		{
 			name:    "a resource instance that still exists fails",

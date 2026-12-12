@@ -72,6 +72,12 @@ type testThing struct {
 	Color testColor `json:"color"`
 }
 
+// testOpenThing is a thing as a provider type reads it, with any color.
+type testOpenThing struct {
+	Key   string `json:"key"`
+	Color string `json:"color"`
+}
+
 // testFacts are call sites that send create_thing, get_thing and delete_thing.
 func testFacts() facts {
 	return facts{
@@ -352,6 +358,32 @@ func TestCheck(t *testing.T) {
 			spec:   blueSpec,
 			triage: knownFailures(knownBlue),
 			code:   exitClean,
+		},
+		{
+			// A request the provider builds itself has its answer decoded too, into
+			// the model of its route.
+			name: "a response of a request the provider builds itself is decoded",
+			spec: blueSpec,
+			triage: strings.Replace(testTriage, "calls: [Things.Get]",
+				`calls: ["things.get (HTTP)"]`, 1),
+			facts: func(f *facts) {
+				f.sites[1].call, f.sites[1].sdk = "things.get (HTTP)", false
+				delete(f.models, route{"POST", "/v2/things"}.key())
+			},
+			code: exitFindings,
+			want: []string{
+				"decode: *main.testThing Color=blue (at color): blue is not a valid Color",
+			},
+		},
+		{
+			name: "a response decoded into a provider type that takes every color",
+			spec: blueSpec,
+			facts: func(f *facts) {
+				for _, r := range []route{{"POST", "/v2/things"}, {"GET", "/v2/things/{x}"}} {
+					f.models[r.key()] = reflect.TypeFor[*testOpenThing]()
+				}
+			},
+			code: exitClean,
 		},
 		{
 			name:   "a known decode failure that no longer fails",

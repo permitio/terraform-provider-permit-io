@@ -43,7 +43,9 @@
 // The decode check builds, for each covered operation whose response the SDK
 // decodes into a model, a fixture from the spec with a field the spec does not
 // have, and a fixture for every enum value and every anyOf or oneOf alternative,
-// and decodes each as the SDK's generated client does.
+// and decodes each as the SDK's generated client does. The response of a request
+// the provider builds itself and decodes into a type of its own, which
+// providerModels lists, is decoded into that type instead of the SDK's model.
 //
 // Exit codes:
 //

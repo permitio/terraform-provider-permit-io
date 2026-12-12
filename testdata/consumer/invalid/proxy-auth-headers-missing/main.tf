@@ -6,20 +6,18 @@ terraform {
   }
 }
 
-variable "reports_api_key" {
+variable "reports_api_token" {
   type      = string
   sensitive = true
 }
 
-# The provider does not support Headers authentication yet.
+# Headers auth needs auth_secret.headers.
 resource "permitio_proxy_config" "reports" {
   key            = "reports"
   name           = "Reports API"
   auth_mechanism = "Headers"
   auth_secret = {
-    headers = {
-      "x-api-key" = var.reports_api_key
-    }
+    bearer = var.reports_api_token
   }
   mapping_rules = [
     {

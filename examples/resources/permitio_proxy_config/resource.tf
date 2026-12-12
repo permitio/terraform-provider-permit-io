@@ -12,6 +12,12 @@ variable "billing_api_token" {
   sensitive   = true
 }
 
+variable "ledger_api_key" {
+  description = "The API key the Permit Proxy sends to the ledger API."
+  type        = string
+  sensitive   = true
+}
+
 # Creating the proxy config creates a missing resource, and adds to the resource
 # each action and URL placeholder attribute its rules name that it lacks. Declare
 # them here, and name the resource by reference so that Terraform creates it
@@ -51,6 +57,26 @@ resource "permitio_proxy_config" "billing" {
     {
       url         = "^https://billing\\.example\\.com/v1/invoices/[0-9]+$"
       url_type    = "regex"
+      http_method = "get"
+      resource    = permitio_resource.invoice.key
+      action      = "read"
+    },
+  ]
+}
+
+# Headers authentication sends each header of auth_secret.headers.
+resource "permitio_proxy_config" "ledger" {
+  key            = "ledger"
+  name           = "Ledger API"
+  auth_mechanism = "Headers"
+  auth_secret = {
+    headers = {
+      "x-api-key" = var.ledger_api_key
+    }
+  }
+  mapping_rules = [
+    {
+      url         = "https://ledger.example.com/v1/invoices"
       http_method = "get"
       resource    = permitio_resource.invoice.key
       action      = "read"

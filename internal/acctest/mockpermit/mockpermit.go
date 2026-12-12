@@ -128,6 +128,8 @@ type Server struct {
 	lastID  int
 	// faults are the requests FailRequests answers with an error.
 	faults []*fault
+	// maskProxySecrets is set by MaskProxyConfigSecrets.
+	maskProxySecrets bool
 	// muxes route the requests to the routes the fake serves, which handle adds.
 	muxes []*http.ServeMux
 }

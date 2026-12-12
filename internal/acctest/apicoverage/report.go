@@ -171,7 +171,7 @@ func writeDecode(p func(string, ...any), d decodeCheck) {
 	p("### Decode check")
 	p("")
 	p("Response models: %d, of %d operations; fixtures: %d; failures: %d, %d of them known. "+
-		"Not decoded into an SDK model: %s.", len(d.units), operations, d.fixtures,
+		"Not decoded into a model: %s.", len(d.units), operations, d.fixtures,
 		len(d.failures), allowed, strings.Join(d.untyped, ", "))
 	p("")
 	if len(d.failures) == 0 {

@@ -383,36 +383,192 @@ func TestProxyConfigRejectsHTTPMethod(t *testing.T) {
 	}
 }
 
-// TestProxyConfigRejectsHeadersAuth checks that a plan with Headers authentication
-// fails with a message that says so, before the provider sends anything: the API
-// returns a Headers secret as an object of header values, which the SDK cannot
-// read, so the provider could never read such a proxy config back.
-func TestProxyConfigRejectsHeadersAuth(t *testing.T) {
+// TestProxyConfigHeadersAuth runs a proxy config with Headers authentication
+// through Terraform against the mock Permit API and checks the exact bodies the
+// provider sends: the create and each update send auth_secret.headers as an object
+// of header values. The steps change the headers, import the proxy config, which
+// reads the headers back, detect a header changed outside Terraform, switch to
+// Bearer and back to Headers in place, and destroy it.
+func TestProxyConfigHeadersAuth(t *testing.T) {
+	m := mockpermit.New(t, mockpermit.ProxyConfigs)
+	const address = "permitio_proxy_config.billing"
+	const rule = `
+    {
+      url         = "https://billing.example.com/v1/invoices"
+      http_method = "get"
+      resource    = "invoice"
+    },`
+	const sentRule = `{"url": "https://billing.example.com/v1/invoices",
+		"http_method": "get", "resource": "invoice"}`
+	const removedRule = `{"url": "https://billing.example.com/v1/invoices",
+		"http_method": "get", "resource": "invoice", "should_delete": true}`
+	headers := func(hcl string) string {
+		return proxyConfigWithSecret("Headers", "headers = {"+hcl+"}", rule)
+	}
+	// patch returns the body of an update to this auth mechanism and secret.
+	patch := func(mechanism, secret string) string {
+		return `{"name": "Billing API", "auth_mechanism": "` + mechanism + `",
+			"secret": ` + secret + `, "mapping_rules": [` + removedRule + `, ` + sentRule + `]}`
+	}
+	rotated := patch("Headers", `{"x-api-key": "rotated-api-key", "x-region": "eu"}`)
+	toBearer := patch("Bearer", `"example-bearer-token"`)
+	toHeaders := patch("Headers", `{"x-api-key": "example-api-key"}`)
+	// updates checks that the updates sent so far have the bodies in want.
+	updates := func(want ...string) resource.TestCheckFunc {
+		return m.CheckRequests(http.MethodPatch, proxyConfigsPath+"/billing", want...)
+	}
+
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: providerFactories,
+		CheckDestroy:             m.CheckEmpty,
+		Steps: []resource.TestStep{
+			{
+				Config: headers(`
+      "x-api-key" = "example-api-key"
+      "x-tenant"  = "acme"
+    `),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectSensitiveValue(address, tfjsonpath.New("auth_secret")),
+					},
+				},
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(address, "auth_mechanism", "Headers"),
+					resource.TestCheckResourceAttr(address, "auth_secret.headers.%", "2"),
+					resource.TestCheckResourceAttr(address, "auth_secret.headers.x-api-key",
+						"example-api-key"),
+					resource.TestCheckResourceAttr(address, "auth_secret.headers.x-tenant",
+						"acme"),
+					resource.TestCheckNoResourceAttr(address, "auth_secret.bearer"),
+					resource.TestCheckNoResourceAttr(address, "auth_secret.basic"),
+					m.CheckRequests(http.MethodPost, proxyConfigsPath, `{
+						"key": "billing", "name": "Billing API", "auth_mechanism": "Headers",
+						"secret": {"x-api-key": "example-api-key", "x-tenant": "acme"},
+						"mapping_rules": [`+sentRule+`]
+					}`),
+				),
+			},
+			{
+				Config: headers(`
+      "x-api-key" = "rotated-api-key"
+      "x-region"  = "eu"
+    `),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectResourceAction(address, plancheck.ResourceActionUpdate),
+					},
+				},
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(address, "auth_secret.headers.%", "2"),
+					resource.TestCheckResourceAttr(address, "auth_secret.headers.x-api-key",
+						"rotated-api-key"),
+					resource.TestCheckResourceAttr(address, "auth_secret.headers.x-region",
+						"eu"),
+					resource.TestCheckNoResourceAttr(address, "auth_secret.headers.x-tenant"),
+					updates(rotated),
+				),
+			},
+			{
+				ResourceName:      address,
+				ImportState:       true,
+				ImportStateId:     "billing",
+				ImportStateVerify: true,
+			},
+			{
+				// A header changed outside Terraform shows as a change to apply.
+				PreConfig: func() {
+					m.SetStored("proxy_configs/billing", map[string]any{
+						"secret": map[string]any{"x-api-key": "changed-outside"},
+					})
+				},
+				Config: headers(`
+      "x-api-key" = "rotated-api-key"
+      "x-region"  = "eu"
+    `),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectResourceAction(address, plancheck.ResourceActionUpdate),
+					},
+				},
+				Check: updates(rotated, rotated),
+			},
+			{
+				Config: proxyConfigWithRules(rule),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectResourceAction(address, plancheck.ResourceActionUpdate),
+					},
+				},
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(address, "auth_mechanism", "Bearer"),
+					resource.TestCheckResourceAttr(address, "auth_secret.bearer",
+						"example-bearer-token"),
+					resource.TestCheckNoResourceAttr(address, "auth_secret.headers.%"),
+					updates(rotated, rotated, toBearer),
+				),
+			},
+			{
+				Config: headers(`"x-api-key" = "example-api-key"`),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectResourceAction(address, plancheck.ResourceActionUpdate),
+					},
+				},
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(address, "auth_mechanism", "Headers"),
+					resource.TestCheckResourceAttr(address, "auth_secret.headers.x-api-key",
+						"example-api-key"),
+					resource.TestCheckNoResourceAttr(address, "auth_secret.bearer"),
+					updates(rotated, rotated, toBearer, toHeaders),
+				),
+			},
+		},
+	})
+
+	m.AssertAllRoutesHit()
+}
+
+// TestProxyConfigRejectsAuthMechanism checks that a plan fails on an
+// auth_mechanism the API does not take, in another case included, before the
+// provider sends anything.
+func TestProxyConfigRejectsAuthMechanism(t *testing.T) {
+	m := mockpermit.New(t, mockpermit.ProxyConfigs)
+
+	for _, mechanism := range []string{"", "Digest", "headers", "BEARER"} {
+		t.Run(fmt.Sprintf("%q", mechanism), func(t *testing.T) {
+			resource.UnitTest(t, resource.TestCase{
+				ProtoV6ProviderFactories: providerFactories,
+				Steps: []resource.TestStep{
+					{
+						Config: proxyConfigWithSecret(mechanism,
+							`headers = { "x-api-key" = "example-api-key" }`, invoicesGet.hcl()),
+						ExpectError: regexp.MustCompile(`auth_mechanism\s+must\s+be\s+Bearer,` +
+							`\s+Basic\s+or\s+Headers,\s+got\s+` + mechanism),
+					},
+				},
+			})
+		})
+	}
+
+	if requests := m.Requests(http.MethodPost, proxyConfigsPath); len(requests) != 0 {
+		t.Errorf("the provider sent %d creates, want none", len(requests))
+	}
+}
+
+// TestProxyConfigRejectsANullHeader checks that a plan fails on a header of
+// auth_secret.headers whose value is null, before the provider sends anything.
+func TestProxyConfigRejectsANullHeader(t *testing.T) {
 	m := mockpermit.New(t, mockpermit.ProxyConfigs)
 
 	resource.UnitTest(t, resource.TestCase{
 		ProtoV6ProviderFactories: providerFactories,
 		Steps: []resource.TestStep{
 			{
-				Config: `
-resource "permitio_proxy_config" "billing" {
-  key            = "billing"
-  name           = "Billing API"
-  auth_mechanism = "Headers"
-  auth_secret = {
-    headers = { "x-api-key" = "example-api-key" }
-  }
-  mapping_rules = [
-    {
-      url         = "https://billing.example.com/v1/invoices"
-      http_method = "get"
-      resource    = "invoice"
-    },
-  ]
-}
-`,
-				ExpectError: regexp.MustCompile(`Headers\s+authentication\s+is\s+not\s+supported\s+yet;` +
-					`\s+use\s+Bearer\s+or\s+Basic`),
+				Config: proxyConfigWithSecret("Headers",
+					`headers = { "x-api-key" = "example-api-key", "x-tenant" = null }`,
+					invoicesGet.hcl()),
+				ExpectError: regexp.MustCompile(`Null\s+header\s+value(.|\n)*` +
+					`auth_secret.headers\["x-tenant"\]\s+is\s+null`),
 			},
 		},
 	})
@@ -425,13 +581,20 @@ resource "permitio_proxy_config" "billing" {
 // proxyConfigWithRules returns the configuration of a Bearer proxy config with the
 // mapping rules in rules, written as the elements of an HCL list.
 func proxyConfigWithRules(rules string) string {
+	return proxyConfigWithSecret("Bearer", `bearer = "example-bearer-token"`, rules)
+}
+
+// proxyConfigWithSecret returns the configuration of a proxy config with this
+// auth_mechanism, the auth_secret attribute secret, written in HCL, and the
+// mapping rules in rules, written as the elements of an HCL list.
+func proxyConfigWithSecret(mechanism, secret, rules string) string {
 	return `
 resource "permitio_proxy_config" "billing" {
   key            = "billing"
   name           = "Billing API"
-  auth_mechanism = "Bearer"
+  auth_mechanism = "` + mechanism + `"
   auth_secret = {
-    bearer = "example-bearer-token"
+    ` + secret + `
   }
   mapping_rules = [` + rules + `
   ]

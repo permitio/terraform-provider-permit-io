@@ -1567,8 +1567,9 @@ class Scan:
                     mechanism.line,
                     "S7",
                     REVIEW,
-                    'auth_mechanism "Headers" fails the plan in 1.0: use Bearer or Basic, or '
-                    "manage this proxy config outside Terraform",
+                    'auth_mechanism "Headers" fails the plan in 1.0.x and works from 1.1.0: '
+                    "require 1.1.0 or later, or on 1.0.x use Bearer or Basic, or manage this "
+                    "proxy config outside Terraform",
                 )
         rules = block.attributes.get("mapping_rules")
         value = value_of(rules.tokens) if rules else None

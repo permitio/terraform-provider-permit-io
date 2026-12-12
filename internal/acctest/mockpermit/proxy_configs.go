@@ -14,25 +14,35 @@ const (
 	proxyConfigsPattern   = "/v2/facts/{proj_id}/{env_id}/proxy_configs"
 	proxyConfigPattern    = proxyConfigsPattern + "/{proxy_config_id}"
 	// proxyConfigsPackage is the provider package that sends the proxy config
-	// update itself, through apiclient.
+	// create, get and update itself, through apiclient.
 	proxyConfigsPackage = "proxy_configs"
+	// maskedProxySecret is what the API returns in place of a proxy config's secret
+	// to an API key that may not update the proxy config.
+	maskedProxySecret = "********"
 )
 
-// ProxyConfigs serves the proxy config operations permitio_proxy_config calls:
-// create, get and delete by key or ID through the SDK, and the update by key or ID
-// that the provider sends itself through apiclient. It checks the secret against the
-// auth mechanism as the API does: a non-empty token for Bearer, user:password for
-// Basic and an object of header values for Headers. It returns the secret as
-// stored, unmasked, as the API does to an API key that may update the proxy
-// config; the API masks it for any other key. A create stores the mapping rules
+// ProxyConfigs serves the proxy config operations permitio_proxy_config calls: the
+// create, and the get and update by key or ID, that the provider sends itself
+// through apiclient, and the delete by key or ID through the SDK. It checks the
+// secret against the auth mechanism as the API does: a non-empty token for Bearer,
+// user:password for Basic and an object of header values for Headers. It returns
+// the secret as stored, unmasked, as the API does to an API key that may update
+// the proxy config, until MaskProxyConfigSecrets makes it answer as the API does
+// to any other key. A create stores the mapping rules
 // in the order sent, two with the same url and http_method included. An update
 // merges the rules it sends into the stored ones as the API does; see
 // mergeMappingRules. The API rejects an update without a secret, since it takes a
 // missing auth_mechanism as Bearer and requires a secret with it, and one whose
 // mapping_rules is null.
 var ProxyConfigs = Routes{
-	{"POST " + proxyConfigsPattern, "ProxyConfigs.Create", (*Server).createProxyConfig},
-	{"GET " + proxyConfigPattern, "ProxyConfigs.Get", (*Server).getProxyConfig},
+	{
+		"POST /v2/facts/{proj_id}/{env_id}/proxy_configs", "proxy_configs.create (HTTP)",
+		(*Server).createProxyConfig,
+	},
+	{
+		"GET /v2/facts/{proj_id}/{env_id}/proxy_configs/{proxy_config_id}",
+		"proxy_configs.get (HTTP)", (*Server).getProxyConfig,
+	},
 	{
 		"PATCH " + proxyConfigPattern, proxyConfigsPackage + ".update (HTTP)",
 		(*Server).updateProxyConfig,
@@ -80,7 +90,7 @@ func (s *Server) createProxyConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	maps.Copy(config, s.newObject())
 	configs[key] = config
-	s.writeJSON(w, http.StatusOK, config)
+	s.writeProxyConfig(w, config)
 }
 
 func (s *Server) getProxyConfig(w http.ResponseWriter, r *http.Request) {
@@ -91,7 +101,7 @@ func (s *Server) getProxyConfig(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, http.StatusNotFound, "NOT_FOUND", "proxy config not found")
 		return
 	}
-	s.writeJSON(w, http.StatusOK, config)
+	s.writeProxyConfig(w, config)
 }
 
 // updateProxyConfig overwrites each field the body provides, except the mapping
@@ -132,7 +142,27 @@ func (s *Server) updateProxyConfig(w http.ResponseWriter, r *http.Request) {
 		updated["mapping_rules"] = mergeMappingRules(stored, rules)
 	}
 	s.collection(proxyConfigCollection)[str(config, "key")] = updated
-	s.writeJSON(w, http.StatusOK, updated)
+	s.writeProxyConfig(w, updated)
+}
+
+// MaskProxyConfigSecrets makes the fake answer every later proxy config request
+// with the secret masked, a string for every auth mechanism, as the API answers an
+// API key that may not update the proxy config. The fake still stores the secret
+// each request sends.
+func (s *Server) MaskProxyConfigSecrets() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.maskProxySecrets = true
+}
+
+// writeProxyConfig answers with config, with its secret masked after
+// MaskProxyConfigSecrets. The caller holds s.mu.
+func (s *Server) writeProxyConfig(w http.ResponseWriter, config map[string]any) {
+	if s.maskProxySecrets {
+		config = maps.Clone(config)
+		config["secret"] = maskedProxySecret
+	}
+	s.writeJSON(w, http.StatusOK, config)
 }
 
 // checkUpdate returns an error for a PATCH body the API rejects whatever config it

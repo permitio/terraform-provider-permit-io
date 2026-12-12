@@ -146,9 +146,11 @@ The usual recommendations:
 - **S4, S5** (`resource` on a user set, `updated_at` anywhere): delete the line. Neither ever
   had an effect. One decision covers them all.
 - **S6** (an output that holds `auth_secret`): add `sensitive = true`.
-- **S7** (Headers authentication) and **K1** (`object` or `object_array` types): 1.0 can't
-  manage these. The user chooses Bearer or Basic authentication, or managing the object
-  outside Terraform.
+- **S7** (Headers authentication): 1.0.x rejects it and 1.1.0 supports it. Recommend
+  requiring 1.1.0 or later, such as `version = "~> 1.1"`. On 1.0.x, the user chooses Bearer
+  or Basic authentication, or managing the proxy config outside Terraform.
+- **K1** (`object` or `object_array` types): 1.0 can't manage these. Offer managing the
+  object outside Terraform.
 - **S8** (duplicate mapping rules): the user chooses which rule of each pair stays.
 - **S11** (timeout or api_url): a positive timeout, and an https URL of the API host, with
   no path, query or fragment.

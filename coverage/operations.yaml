@@ -207,8 +207,8 @@ operations:
   update_resource_instance: {status: covered, surface: [permitio_resource_instance], calls: [ResourceInstances.Update]}
   # Proxy Config
   list_proxy_configs: {status: equivalent, surface: [permitio_proxy_config], reason: list-variant}
-  create_proxy_config: {status: covered, surface: [permitio_proxy_config], calls: [ProxyConfigs.Create]}
-  get_proxy_config: {status: covered, surface: [permitio_proxy_config], calls: [ProxyConfigs.Get]}
+  create_proxy_config: {status: covered, surface: [permitio_proxy_config], calls: ["proxy_configs.create (HTTP)"]}
+  get_proxy_config: {status: covered, surface: [permitio_proxy_config], calls: ["proxy_configs.get (HTTP)"]}
   delete_proxy_config: {status: covered, surface: [permitio_proxy_config], calls: [ProxyConfigs.Delete]}
   update_proxy_config: {status: covered, surface: [permitio_proxy_config], calls: ["proxy_configs.update (HTTP)"]}
   # Bulk Operations
@@ -366,12 +366,6 @@ known_decode_failures:
     error: object_array is not a valid AttributeType
     note: The SDK's AttributeType enum lacks object_array, so a resource with such
       an attribute cannot be read.
-  - variant: ProxyConfigRead.secret as object
-    models: ['*models.ProxyConfigRead']
-    error: cannot unmarshal object
-    note: The spec types secret as a map of strings for Headers, a string for
-      Basic and Bearer, or null. The SDK reads secret as a string, so it cannot
-      read a proxy config with a Headers secret.
   - variant: ResponseListRoleAssignmentsV2FactsProjIdEnvIdRoleAssignmentsGet as PaginatedResult_RoleAssignmentRead_
     models: ['*models.ResponseListRoleAssignmentsV2FactsProjIdEnvIdRoleAssignmentsGet']
     error: data failed to match schemas in anyOf

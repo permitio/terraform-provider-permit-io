@@ -347,3 +347,37 @@ func TestProxyConfigRepeatedRules(t *testing.T) {
 	wantFields(t, created, `{"mapping_rules": [`+readInvoices+`, `+listInvoices+`]}`)
 	wantFields(t, updated, `{"mapping_rules": [`+listInvoices+`]}`)
 }
+
+// TestProxyConfigMaskedSecrets checks that after MaskProxyConfigSecrets every
+// proxy config answer has the secret masked as a string, whatever the auth
+// mechanism, and that the fake still stores and checks the secret each request
+// sends.
+func TestProxyConfigMaskedSecrets(t *testing.T) {
+	m := New(t, ProxyConfigs)
+	headers := send(t, m, http.MethodPost, proxyConfigsPath, `{"key": "crm", "name": "CRM",
+		"auth_mechanism": "Headers", "secret": {"x-api-key": "k"}}`, http.StatusOK)
+	wantFields(t, headers, `{"secret": {"x-api-key": "k"}}`)
+
+	m.MaskProxyConfigSecrets()
+
+	wantFields(t, send(t, m, http.MethodGet, proxyConfigsPath+"/crm", "", http.StatusOK),
+		`{"auth_mechanism": "Headers", "secret": "********"}`)
+	wantFields(t, send(t, m, http.MethodPost, proxyConfigsPath, `{"key": "billing",
+		"name": "Billing", "secret": "token"}`, http.StatusOK),
+		`{"auth_mechanism": "Bearer", "secret": "********"}`)
+	wantFields(t, send(t, m, http.MethodPatch, proxyConfigsPath+"/billing", `{
+		"auth_mechanism": "Basic", "secret": "user:password"}`, http.StatusOK),
+		`{"auth_mechanism": "Basic", "secret": "********"}`)
+	send(t, m, http.MethodPatch, proxyConfigsPath+"/crm", `{"auth_mechanism": "Headers",
+		"secret": "********"}`, http.StatusUnprocessableEntity)
+	m.mu.Lock()
+	stored := map[string]any{}
+	for key, config := range m.collection(proxyConfigCollection) {
+		stored[key] = config["secret"]
+	}
+	m.mu.Unlock()
+	want := map[string]any{"crm": map[string]any{"x-api-key": "k"}, "billing": "user:password"}
+	if !reflect.DeepEqual(stored, want) {
+		t.Errorf("stored secrets = %v, want %v", stored, want)
+	}
+}

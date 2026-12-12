@@ -177,10 +177,11 @@ command.
 [Guide: S7](https://registry.terraform.io/providers/permitio/permit-io/latest/docs/guides/version-1-upgrade#s7-headers-proxy-authentication-is-rejected)
 
 - Detect: `auth_mechanism = "Headers"` on a `permitio_proxy_config`.
-- Edit: none that keeps Headers authentication. Either switch to `Bearer` or `Basic`
-  with a matching `auth_secret`, which changes how the proxy authenticates to the
-  backend, or manage the proxy config outside Terraform until the provider supports
-  Headers ([K2](#k2-headers-proxy-authentication)).
+- Edit: 1.0.x rejects Headers authentication and 1.1.0 supports it
+  ([K2](#k2-headers-proxy-authentication)). Keep it by requiring 1.1.0 or later, such as
+  `version = "~> 1.1"`, with the headers in `auth_secret.headers`. On 1.0.x, either
+  switch to `Bearer` or `Basic` with a matching `auth_secret`, which changes how the
+  proxy authenticates to the backend, or manage the proxy config outside Terraform.
 - Safety: NEEDS-REVIEW.
 - Scanner: NEEDS-REVIEW.
 

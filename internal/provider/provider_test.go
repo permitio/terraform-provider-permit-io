@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-go/tfprotov6"
 	permitConfig "github.com/permitio/permit-golang/pkg/config"
 	"github.com/permitio/permit-golang/pkg/permit"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/apiclient"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/httpclient"
 )
 
@@ -58,6 +60,27 @@ func testAccPermitClient() (*permit.Client, error) {
 		return nil, err
 	}
 	return permit.NewPermit(cfg), nil
+}
+
+// testAccAPIClient builds the provider's own client of the Permit API, which tests
+// use to send the requests that the provider sends itself instead of through the
+// SDK, in the project and environment of the API key's scope.
+func testAccAPIClient(ctx context.Context) (*apiclient.Client, error) {
+	cfg, err := testAccPermitConfig()
+	if err != nil {
+		return nil, err
+	}
+	scope, err := resolveAPIKeyScope(ctx, &cfg)
+	if err != nil {
+		return nil, err
+	}
+	return apiclient.New(apiclient.Config{
+		HTTPClient:    cfg.GetHTTPClient(),
+		URL:           cfg.GetApiUrl(),
+		Key:           cfg.GetToken(),
+		ProjectID:     scope.GetProject(),
+		EnvironmentID: scope.GetEnvironment(),
+	}), nil
 }
 
 // testAccPermitConfig reads PERMITIO_API_KEY, PERMITIO_API_URL and PERMITIO_TIMEOUT

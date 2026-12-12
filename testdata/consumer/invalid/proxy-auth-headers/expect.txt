@@ -1,1 +1,0 @@
-main.tf:18: Unsupported auth_mechanism: Headers authentication is not supported yet; use Bearer or Basic

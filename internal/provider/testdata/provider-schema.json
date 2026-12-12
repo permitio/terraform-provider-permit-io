@@ -164,16 +164,13 @@
         "auth_mechanism": {
           "type": "string",
           "required": true,
-          "description": "Enum: \"Bearer\" \"Basic\"\nProxy config auth mechanism will define the authentication mechanism that will be used to authenticate the request.\n\nBearer injects `auth_secret.bearer` into the Authorization header as a Bearer token,\n\nBasic injects `auth_secret.basic` into the Authorization header as a Basic user:password.\n\nHeaders, which injects plain headers into the request, is not supported yet: the Permit API returns a Headers secret as an object, which the Go SDK the provider uses cannot read, so a plan that sets it fails.",
-          "validators": [
-            "auth_mechanism must be Bearer or Basic; Headers is not supported yet"
-          ]
+          "description": "Enum: \"Bearer\" \"Basic\" \"Headers\"\nProxy config auth mechanism will define the authentication mechanism that will be used to authenticate the request.\n\nBearer injects `auth_secret.bearer` into the Authorization header as a Bearer token,\n\nBasic injects `auth_secret.basic` into the Authorization header as a Basic user:password.\n\nHeaders injects each header of `auth_secret.headers` into the request."
         },
         "auth_secret": {
           "type": "single_nested",
           "required": true,
           "sensitive": true,
-          "description": "Proxy config secret is set to enable the Permit Proxy to make proxied requests to the backend service. Set the attribute that `auth_mechanism` names: `bearer` or `basic`. `headers` is for Headers authentication, which is not supported yet. Its values are sensitive: Terraform hides them in plan output, and an output that references one must be marked `sensitive = true`. Terraform still stores them in plain text in the state. Take them from a variable marked `sensitive = true` rather than writing them in the configuration. The Permit API returns the secret only to an API key that may update the proxy config, and `********` to any other. With such a key, the provider keeps the secret the state has, so Terraform doesn't detect a secret changed outside Terraform, and an import leaves `auth_secret` out of the state until the next apply sets it."
+          "description": "Proxy config secret is set to enable the Permit Proxy to make proxied requests to the backend service. Set the attribute that `auth_mechanism` names: `bearer`, `basic` or `headers`; only one of them may be set. Its values are sensitive: Terraform hides them in plan output, and an output that references one must be marked `sensitive = true`. Terraform still stores them in plain text in the state. Take them from a variable marked `sensitive = true` rather than writing them in the configuration. The Permit API returns the secret only to an API key that may update the proxy config, and `********` to any other. With such a key, the provider keeps the secret the state has, so Terraform doesn't detect a secret changed outside Terraform, and an import leaves `auth_secret` out of the state until the next apply sets it."
         },
         "auth_secret.basic": {
           "type": "string",
@@ -188,7 +185,7 @@
         "auth_secret.headers": {
           "type": "map(string)",
           "optional": true,
-          "description": "The headers for Headers authentication, which is not supported yet. Only one of `bearer`, `basic` and `headers` may be set, and `auth_mechanism` needs the one it names, so a configuration cannot use `headers` yet."
+          "description": "The headers the Permit Proxy sends to the backend service, by header name. Required when `auth_mechanism` is `Headers`. A value cannot be null."
         },
         "environment_id": {
           "type": "string",
