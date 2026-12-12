@@ -325,6 +325,18 @@ resource "permitio_elements_config" "users" {
 				`"\)\]`),
 		},
 		{
+			name: "permitio_condition_set_rule",
+			config: `
+resource "permitio_condition_set_rule" "editors_read_drafts" {
+  user_set     = "` + permitID + `"
+  permission   = "document:read"
+  resource_set = "drafts"
+  is_role      = true
+}
+`,
+			expectError: idError("user_set"),
+		},
+		{
 			name: "permitio_resource_instance without tenant",
 			config: `
 resource "permitio_resource_instance" "handbook" {

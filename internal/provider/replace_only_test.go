@@ -270,29 +270,52 @@ resource "permitio_group_resource_instance_role_assignment" "this" {
 		{
 			resourceType: "permitio_condition_set_rule",
 			routes: []mockpermit.Routes{
-				mockpermit.Resources, mockpermit.ConditionSets, mockpermit.ConditionSetRules,
+				mockpermit.Resources, mockpermit.Roles, mockpermit.ConditionSets,
+				mockpermit.ConditionSetRules,
 			},
 			setup: noSetup,
+			// The role editors has the key of the user set editors, and the resource
+			// set document the key of the resource document, so that each change of a
+			// flag changes only the flag: the same key then names the role or the
+			// resource instead of the set.
 			config: func(v map[string]string) string {
 				return conditionSetsConfig + fmt.Sprintf(`
+resource "permitio_role" "editors" {
+  key  = "editors"
+  name = "Editors"
+}
+
+resource "permitio_resource_set" "document" {
+  key      = "document"
+  name     = "Every document"
+  resource = permitio_resource.document.key
+  conditions = jsonencode({
+    allOf = [{ allOf = [{ "resource.status" = { equals = "any" } }] }]
+  })
+}
+
 resource "permitio_condition_set_rule" "this" {
   user_set     = %q
   permission   = %q
   resource_set = %q
+  is_role      = %s
+  is_resource  = %s
 
   depends_on = [
-    permitio_user_set.reviewers, permitio_user_set.editors,
+    permitio_user_set.reviewers, permitio_user_set.editors, permitio_role.editors,
     permitio_resource_set.drafts, permitio_resource_set.published,
+    permitio_resource_set.document,
   ]
 }
-`, v["user_set"], v["permission"], v["resource_set"])
+`, v["user_set"], v["permission"], v["resource_set"], v["is_role"], v["is_resource"])
 			},
 			base: map[string]string{
 				"user_set": "reviewers", "permission": "document:read", "resource_set": "drafts",
+				"is_role": "false", "is_resource": "false",
 			},
 			changes: []attributeChange{
-				{"user_set", "editors"}, {"permission", "document:write"},
-				{"resource_set", "published"},
+				{"user_set", "editors"}, {"is_role", "true"}, {"permission", "document:write"},
+				{"resource_set", "document"}, {"is_resource", "true"},
 			},
 		},
 		{

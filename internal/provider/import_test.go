@@ -213,7 +213,11 @@ func TestImportRejectsMalformedIDs(t *testing.T) {
 			format: "Expected format: resource_key:instance_key",
 		},
 		"permitio_condition_set_rule": {
-			ids:    []string{"reviewers,document:read", "reviewers,,drafts", ",document:read,drafts"},
+			ids: []string{
+				"reviewers,document:read", "reviewers,,drafts", ",document:read,drafts",
+				"editor,document:read,drafts,role", "editor,document:read,drafts,",
+				"editor,document:read,document,is_role,is_resource",
+			},
 			format: `permitio_condition_set_rule.example "admins,document:read,sensitive-docs"`,
 		},
 	}

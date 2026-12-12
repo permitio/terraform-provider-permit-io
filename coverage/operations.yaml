@@ -197,8 +197,8 @@ operations:
   bulk_unassign_role: {status: equivalent, surface: [permitio_role_assignment, permitio_resource_instance_role_assignment], reason: bulk-variant}
   # Condition Set Rules
   list_set_permissions: {status: covered, surface: [permitio_condition_set_rule], calls: [ConditionSets.ListSetPermissions]}
-  assign_set_permissions: {status: covered, surface: [permitio_condition_set_rule], calls: [ConditionSets.AssignSetPermissions]}
-  unassign_set_permissions: {status: covered, surface: [permitio_condition_set_rule], calls: [ConditionSets.UnassignSetPermissions]}
+  assign_set_permissions: {status: covered, surface: [permitio_condition_set_rule], calls: ["conditionset_rules.Create (HTTP)"]}
+  unassign_set_permissions: {status: covered, surface: [permitio_condition_set_rule], calls: ["conditionset_rules.Delete (HTTP)"]}
   # Resource Instances
   list_resource_instances_detailed: {status: equivalent, surface: [permitio_resource_instance], reason: list-variant}
   list_resource_instances: {status: equivalent, surface: [permitio_resource_instance], reason: list-variant}

@@ -113,10 +113,37 @@ func testAccObjectExists(
 		return testAccAPIKeyExists(ctx, attrs["id"])
 	case "permitio_policy_repo":
 		return testAccPolicyRepoExists(ctx, attrs["project"], attrs["id"])
+	case "permitio_condition_set_rule":
+		return testAccConditionSetRuleExists(ctx, client, attrs)
 	default:
 		return false, fmt.Errorf("no destroy check for resource type %s", rs.Type)
 	}
 	return testAccExistsFromErr(err)
+}
+
+// testAccConditionSetRuleExists lists the rules of the rule's sets and permission.
+// A rule that names a role or a resource is listed by the key of the set the API
+// generates for it, which is the key after "__autogen_".
+func testAccConditionSetRuleExists(
+	ctx context.Context, client *permit.Client, attrs map[string]string,
+) (bool, error) {
+	setKey := func(key, flag string) string {
+		if attrs[flag] == "true" && !strings.HasPrefix(key, "__autogen_") {
+			return "__autogen_" + key
+		}
+		return key
+	}
+	_, action, found := strings.Cut(attrs["permission"], ":")
+	if !found {
+		action = attrs["permission"]
+	}
+	rules, err := client.Api.ConditionSets.ListSetPermissions(ctx,
+		setKey(attrs["user_set"], "is_role"), action,
+		setKey(attrs["resource_set"], "is_resource"))
+	if err != nil {
+		return testAccExistsFromErr(err)
+	}
+	return len(rules) > 0, nil
 }
 
 // testAccRoleDerivationExists looks for the derivation among the grants of its
@@ -481,6 +508,7 @@ func TestCheckDestroy(t *testing.T) {
 		teamChildren   = "GET /v2/schema/proj/env/groups/tfacc-1-team/children"
 		apiKeyGet      = "GET /v2/api-key/tfacc-1-key" //nolint:gosec // G101: a request, not a key.
 		policyRepoGet  = "GET /v2/projects/tfacc-1-project/repos/tfacc-1-repo-id"
+		setRules       = "GET /v2/facts/proj/env/set_rules"
 	)
 	state := testState(map[string]*terraform.ResourceState{
 		"permitio_resource.doc": testResourceState("permitio_resource",
@@ -560,6 +588,11 @@ func TestCheckDestroy(t *testing.T) {
 		"permitio_policy_repo.policies": testResourceState("permitio_policy_repo",
 			map[string]string{
 				"project": "tfacc-1-project", "key": "tfacc-1-policies", "id": "tfacc-1-repo-id",
+			}),
+		"permitio_condition_set_rule.admins_read_docs": testResourceState(
+			"permitio_condition_set_rule", map[string]string{
+				"user_set": "tfacc-1-admin", "permission": "tfacc-1-doc:read",
+				"resource_set": "tfacc-1-docs", "is_role": "true", "is_resource": "false",
 			}),
 		"data.permitio_user_attribute.lookup": testResourceState("permitio_user_attribute",
 			map[string]string{"key": "tfacc_1_lookup"}),
@@ -944,6 +977,24 @@ func TestCheckDestroy(t *testing.T) {
 			},
 			wantErr: "checking that permitio_policy_repo.policies was destroyed",
 		},
+		{
+			name: "a condition set rule that is still listed fails",
+			replies: map[string]fakeReply{setRules: {http.StatusOK, `[{"id":"tfacc-1-rule",` +
+				`"key":"k","user_set":"__autogen_tfacc-1-admin","permission":"tfacc-1-doc:read",` +
+				`"resource_set":"tfacc-1-docs","organization_id":"org","project_id":"proj",` +
+				`"environment_id":"env","created_at":"2026-01-01T00:00:00Z",` +
+				`"updated_at":"2026-01-01T00:00:00Z"}]`}},
+			wantErr: "permitio_condition_set_rule.admins_read_docs still exists",
+		},
+		{
+			name:    "an empty list of condition set rules passes",
+			replies: map[string]fakeReply{setRules: {http.StatusOK, `[]`}},
+		},
+		{
+			name:    "an error listing condition set rules is not a 404",
+			replies: map[string]fakeReply{setRules: {http.StatusInternalServerError, `{}`}},
+			wantErr: "checking that permitio_condition_set_rule.admins_read_docs was destroyed",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -967,6 +1018,7 @@ func TestCheckDestroy(t *testing.T) {
 				assignments, assignments, groupRoles, actionGroup, userGet, tuples,
 				groupGet, conditionsGet, environmentGet,
 				elementsGet, teamUsers, teamChildren, projectGet, apiKeyGet, policyRepoGet,
+				setRules,
 			}))
 			if got := requests(); !slices.Equal(got, want) {
 				t.Errorf("requests = %q, want one lookup per managed object %q", got, want)
