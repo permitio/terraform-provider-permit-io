@@ -16,18 +16,29 @@ import (
 type apiErrorCase struct {
 	// object is the object's type and quoted key, as a diagnostic names it.
 	object string
-	// createPath is the path of the POST that creates the object.
+	// createPath is the path of the request that creates the object.
 	createPath string
+	// createMethod is the method of that request, POST when it is empty.
+	createMethod string
 	// update changes the configuration so that the object is updated in place. It
 	// is nil for a resource type that is replaced on every change.
 	update *configUpdate
 }
 
 // configUpdate replaces from with to in a configuration, which makes Terraform
-// send a PATCH to path. ${name} in path stands for the object's state attribute
-// name.
+// send a request with method, PATCH when it is empty, to path. ${name} in path
+// stands for the object's state attribute name.
 type configUpdate struct {
 	path, from, to string
+	method         string
+}
+
+// orDefault returns method, or fallback when method is empty.
+func orDefault(method, fallback string) string {
+	if method == "" {
+		return fallback
+	}
+	return method
 }
 
 // TestCreateErrorsShowStatusAndMessage answers the create of each resource type's
@@ -43,7 +54,8 @@ func TestCreateErrorsShowStatusAndMessage(t *testing.T) {
 			}
 			m := mockpermit.New(t, c.routes...)
 			c.setup(m)
-			stop := m.FailRequests(http.MethodPost, errCase.createPath, http.StatusConflict, 0)
+			stop := m.FailRequests(orDefault(errCase.createMethod, http.MethodPost),
+				errCase.createPath, http.StatusConflict, 0)
 
 			resource.UnitTest(t, resource.TestCase{
 				ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
@@ -92,8 +104,8 @@ func TestUpdateErrorsShowStatusAndMessage(t *testing.T) {
 					},
 					{
 						PreConfig: func() {
-							stop = m.FailRequests(http.MethodPatch, patchPath,
-								http.StatusUnprocessableEntity, 0)
+							stop = m.FailRequests(orDefault(update.method, http.MethodPatch),
+								patchPath, http.StatusUnprocessableEntity, 0)
 						},
 						Config: strings.Replace(c.config, update.from, update.to, 1),
 						ConfigPlanChecks: resource.ConfigPlanChecks{
@@ -105,9 +117,15 @@ func TestUpdateErrorsShowStatusAndMessage(t *testing.T) {
 						ExpectError: apiErrorPattern("update", errCase.object,
 							"422 Unprocessable Entity: object not found"),
 					},
+					// The update is applied once the API answers again, so that the
+					// destroy does not meet the fault where it sends its request to the
+					// path of the update.
+					{
+						PreConfig: func() { stop() },
+						Config:    strings.Replace(c.config, update.from, update.to, 1),
+					},
 				},
 			})
-			stop()
 		})
 	}
 	if updated == 0 {
@@ -330,6 +348,17 @@ func apiErrorCases() map[string]apiErrorCase {
 		"group": {
 			object:     `group "engineering"`,
 			createPath: mockSchemaPath + "/groups",
+		},
+		"role derivation conditions": {
+			object:       `role derivation conditions "file:editor"`,
+			createPath:   editorConditionsPath,
+			createMethod: http.MethodPut,
+			update: &configUpdate{
+				path:   editorConditionsPath,
+				method: http.MethodPut,
+				from:   "no_direct_roles_on_object = true",
+				to:     "no_direct_roles_on_object = false",
+			},
 		},
 	}
 }

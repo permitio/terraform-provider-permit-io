@@ -95,6 +95,8 @@ func testAccObjectExists(
 		return testAccRelationshipTupleExists(ctx, attrs)
 	case "permitio_group":
 		return testAccGroupExists(ctx, attrs["resource_type"], attrs["key"])
+	case "permitio_role_derivation_conditions":
+		return testAccDerivationConditionsSet(ctx, client, attrs)
 	default:
 		return false, fmt.Errorf("no destroy check for resource type %s", rs.Type)
 	}
@@ -120,6 +122,23 @@ func testAccRoleDerivationExists(
 		}
 	}
 	return false, nil
+}
+
+// testAccDerivationConditionsSet reports whether the conditions of the role are
+// still set: destroying them sets no_direct_roles_on_object back to false, and a
+// role that is gone, or that no derivation has granted, has none.
+func testAccDerivationConditionsSet(
+	ctx context.Context, client *permit.Client, attrs map[string]string,
+) (bool, error) {
+	role, err := client.Api.ResourceRoles.Get(ctx, attrs["resource"], attrs["role"])
+	if err != nil {
+		return testAccExistsFromErr(err)
+	}
+	if role.GrantedTo == nil {
+		return false, nil
+	}
+	when := role.GrantedTo.GetWhen()
+	return when.GetNoDirectRolesOnObject(), nil
 }
 
 // testAccAssignmentKeys names a user's role assignment by keys: in the tenant itself
@@ -349,6 +368,7 @@ func TestCheckDestroy(t *testing.T) {
 		userGet       = "GET /v2/facts/proj/env/users/tfacc-1-alice"
 		tuples        = "GET /v2/facts/proj/env/relationship_tuples"
 		groupGet      = "GET /v2/schema/proj/env/groups/direct/tfacc-1-type:tfacc-1-team"
+		conditionsGet = "GET /v2/schema/proj/env/resources/tfacc-1-file/roles/tfacc-1-editor"
 	)
 	state := testState(map[string]*terraform.ResourceState{
 		"permitio_resource.doc": testResourceState("permitio_resource",
@@ -407,6 +427,9 @@ func TestCheckDestroy(t *testing.T) {
 			map[string]string{
 				"key": "tfacc-1-team", "tenant": "tfacc-1-acme", "resource_type": "tfacc-1-type",
 			}),
+		"permitio_role_derivation_conditions.editor": testResourceState(
+			"permitio_role_derivation_conditions",
+			map[string]string{"resource": "tfacc-1-file", "role": "tfacc-1-editor"}),
 		"data.permitio_user_attribute.lookup": testResourceState("permitio_user_attribute",
 			map[string]string{"key": "tfacc_1_lookup"}),
 	})
@@ -425,6 +448,11 @@ func TestCheckDestroy(t *testing.T) {
 		return map[string]fakeReply{
 			tuples: {http.StatusOK, "[" + strings.Join(rows, ",") + "]"},
 		}
+	}
+	editorWhen := func(grantedTo string) map[string]fakeReply {
+		return map[string]fakeReply{conditionsGet: {
+			http.StatusOK, `{"key":"tfacc-1-editor","granted_to":` + grantedTo + `}`,
+		}}
 	}
 	teamRoles := func(roles ...string) map[string]fakeReply {
 		return map[string]fakeReply{
@@ -497,6 +525,28 @@ func TestCheckDestroy(t *testing.T) {
 			name:    "an error listing tuples is not a 404",
 			replies: map[string]fakeReply{tuples: {http.StatusInternalServerError, `{}`}},
 			wantErr: "checking that permitio_relationship_tuple.parent was destroyed",
+		},
+		{
+			name: "conditions still set fail",
+			replies: editorWhen(
+				`{"users_with_role":[],"when":{"no_direct_roles_on_object":true}}`),
+			wantErr: "permitio_role_derivation_conditions.editor still exists",
+		},
+		{
+			name: "conditions set back to the default pass",
+			replies: editorWhen(
+				`{"users_with_role":[],"when":{"no_direct_roles_on_object":false}}`),
+		},
+		{
+			name:    "a role no derivation granted passes",
+			replies: editorWhen("null"),
+		},
+		{
+			name: "an error reading the conditions' role is not a 404",
+			replies: map[string]fakeReply{
+				conditionsGet: {http.StatusInternalServerError, `{}`},
+			},
+			wantErr: "checking that permitio_role_derivation_conditions.editor was destroyed",
 		},
 		{
 			name:    "a tenant that still exists fails",
@@ -651,7 +701,7 @@ func TestCheckDestroy(t *testing.T) {
 				resourceGet, globalRoleGet, fileRoleGet, userSetGet, resSetGet,
 				proxyGet, relationGet, attributeGet, tenantGet, toRoleGet, instanceGet,
 				assignments, assignments, groupRoles, actionGroup, userGet, tuples,
-				groupGet,
+				groupGet, conditionsGet,
 			}))
 			if got := requests(); !slices.Equal(got, want) {
 				t.Errorf("requests = %q, want one lookup per managed object %q", got, want)

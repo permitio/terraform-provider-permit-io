@@ -38,9 +38,10 @@ var keyOnlyArguments = map[string][]string{
 	"permitio_group_resource_instance_role_assignment": {"role", "resource"},
 	"permitio_resource_action_group":                   {"resource"},
 	// A user's own key can be a UUID, such as the ID an identity provider gives.
-	"permitio_user":               {},
-	"permitio_relationship_tuple": {"relation"},
-	"permitio_group":              {"resource_type"},
+	"permitio_user":                       {},
+	"permitio_relationship_tuple":         {"relation"},
+	"permitio_group":                      {"resource_type"},
+	"permitio_role_derivation_conditions": {"resource", "role"},
 }
 
 // TestKeyOnlyArgumentsRejectIDs validates, through the provider's protocol server
@@ -199,6 +200,17 @@ resource "permitio_role_derivation" "managers_edit_files" {
 }
 `,
 			expectError: idError("resource"),
+		},
+		{
+			name: "permitio_role_derivation_conditions",
+			config: `
+resource "permitio_role_derivation_conditions" "editor" {
+  resource                  = "file"
+  role                      = "` + permitID + `"
+  no_direct_roles_on_object = true
+}
+`,
+			expectError: idError("role"),
 		},
 		{
 			name: "permitio_resource_instance",

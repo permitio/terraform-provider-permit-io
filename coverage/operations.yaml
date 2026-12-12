@@ -95,7 +95,7 @@ operations:
   # Implicit Grants
   create_implicit_grant: {status: covered, surface: [permitio_role_derivation], calls: [ImplicitGrants.Create]}
   delete_implicit_grant: {status: covered, surface: [permitio_role_derivation], calls: [ImplicitGrants.Delete]}
-  update_implicit_grants_conditions: {status: excluded, reason: not-planned}
+  update_implicit_grants_conditions: {status: covered, surface: [permitio_role_derivation_conditions], calls: ["role_derivations.putConditions (HTTP)"]}
   # Resource Action Groups
   list_resource_action_groups: {status: equivalent, surface: [permitio_resource_action_group], reason: list-variant}
   create_resource_action_group: {status: covered, surface: [permitio_resource_action_group], calls: ["resource_action_groups.create (HTTP)"]}
@@ -122,7 +122,7 @@ operations:
   # Resource Roles
   list_resource_roles: {status: equivalent, surface: [permitio_role, data.permitio_role], reason: list-variant}
   create_resource_role: {status: covered, surface: [permitio_role], calls: [ResourceRoles.Create]}
-  get_resource_role: {status: covered, surface: [permitio_role, data.permitio_role, permitio_role_derivation], calls: [ResourceRoles.Get]}
+  get_resource_role: {status: covered, surface: [permitio_role, data.permitio_role, permitio_role_derivation, permitio_role_derivation_conditions], calls: [ResourceRoles.Get, "role_derivations.readConditions (HTTP)"]}
   delete_resource_role: {status: covered, surface: [permitio_role], calls: [ResourceRoles.Delete]}
   update_resource_role: {status: covered, surface: [permitio_role], calls: [ResourceRoles.Update]}
   assign_permissions_to_resource_role: {status: covered, surface: [permitio_role], calls: [ResourceRoles.AssignPermissions]}

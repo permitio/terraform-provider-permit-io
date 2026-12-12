@@ -17,7 +17,7 @@ const schemaGoldenPath = "testdata/provider-schema.json"
 // with provider.go and the golden file, so that regenerating the golden file cannot
 // drop a resource or data source unnoticed.
 const (
-	wantResourceCount   = 18
+	wantResourceCount   = 19
 	wantDataSourceCount = 5
 )
 

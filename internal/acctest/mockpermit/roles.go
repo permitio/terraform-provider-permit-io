@@ -39,8 +39,10 @@ var Roles = Routes{
 // which permitio_role manages when its resource is set. A resource role's
 // permissions name the resource's actions and action groups by key, and list the
 // groups after the actions; see ResourceActionGroups. The roles it extends are roles of
-// the same resource. Its granted_to lists the derivations that grant it; see
-// ImplicitGrants.
+// the same resource. Its granted_to is null until a derivation first grants it, and
+// from then on lists the derivations that grant it and the conditions they apply
+// under; see ImplicitGrants and RoleDerivationConditions. Deleting a resource role
+// deletes the derivations that grant it and those from it, as the API does.
 var ResourceRoles = Routes{
 	{"POST " + resourceRolesPattern, "ResourceRoles.Create", (*Server).createRole},
 	{"GET " + resourceRolePattern, "ResourceRoles.Get", (*Server).getRole},
@@ -141,9 +143,24 @@ func (s *Server) deleteRole(w http.ResponseWriter, r *http.Request) {
 	if resource == nil {
 		delete(s.collection(roleCollection), storedKey)
 	} else {
-		delete(s.collection(resourceRoleCollection), storedKey)
+		s.deleteResourceRole(storedKey)
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// deleteResourceRole deletes the resource role stored under storedKey, with the
+// derivations that grant it and those from it, as the API does. The caller holds
+// s.mu.
+func (s *Server) deleteResourceRole(storedKey string) {
+	role := s.collection(resourceRoleCollection)[storedKey]
+	resourceKey, roleKey := str(role, "resource"), str(role, "key")
+	maps.DeleteFunc(s.collection(implicitGrantCollection),
+		func(_ string, grant map[string]any) bool {
+			rule, _ := grant["rule"].(map[string]any)
+			return grant["resource"] == resourceKey && grant["to_role"] == roleKey ||
+				rule["on_resource"] == resourceKey && rule["role"] == roleKey
+		})
+	delete(s.collection(resourceRoleCollection), storedKey)
 }
 
 // assignPermissions adds the permissions in the body that the role does not have
@@ -394,9 +411,10 @@ func (s *Server) findRole(resource map[string]any, keyOrID string) (string, map[
 
 // roleRead returns a role as the API returns it. A resource role lists the action
 // groups of its resource that it grants, by key, after its actions, and has
-// granted_to, with the derivations that grant it. A top-level role lists its
-// permissions as stored, including resource:group for a group it grants. The
-// caller holds s.mu.
+// granted_to: null until a derivation first granted the role, and from then on
+// the derivations that grant it and the conditions stored on the role (see
+// grantedTo). A top-level role lists its permissions as stored, including
+// resource:group for a group it grants. The caller holds s.mu.
 func (s *Server) roleRead(resource, role map[string]any) map[string]any {
 	if resource == nil {
 		return role
@@ -404,10 +422,13 @@ func (s *Server) roleRead(resource, role map[string]any) map[string]any {
 	read := maps.Clone(role)
 	read["permissions"] = actionsThenGroups(role["permissions"],
 		s.actionGroupsOf(str(resource, "key")))
-	read["granted_to"] = map[string]any{
-		"id":              role["id"],
-		"users_with_role": s.grantsTo(str(resource, "key"), str(role, "key")),
-		"when":            map[string]any{"no_direct_roles_on_object": false},
+	read["granted_to"] = nil
+	if block, derived := role[grantedToField].(map[string]any); derived {
+		read["granted_to"] = map[string]any{
+			"id":              role["id"],
+			"users_with_role": s.grantsTo(str(resource, "key"), str(role, "key")),
+			"when":            block["when"],
+		}
 	}
 	return read
 }

@@ -53,6 +53,8 @@ func importCases() map[string]importCase {
 		"user":                                    {id: "ci-bot"},
 		"relationship tuple":                      {id: "folder:reports:parent:file:memo"},
 		"group":                                   {id: "engineering"},
+		// The conditions have no ID of their own in the API, and no id attribute.
+		"role derivation conditions": {id: "file:editor", identifier: "role"},
 	}
 }
 
@@ -156,6 +158,10 @@ func TestImportRejectsMalformedIDs(t *testing.T) {
 		"permitio_group": {
 			ids:    []string{"", "group:engineering:x", ":engineering", "group:"},
 			format: `"key" or "resource_type:key"`,
+		},
+		"permitio_role_derivation_conditions": {
+			ids:    []string{"", "file", "file:editor:x", ":editor", "file:"},
+			format: `"resource:role"`,
 		},
 		// The IDs below are checked against the example of the format that the
 		// errors of these resource types give.

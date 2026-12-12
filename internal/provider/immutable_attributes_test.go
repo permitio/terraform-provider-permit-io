@@ -2,6 +2,7 @@ package provider
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
@@ -172,7 +173,93 @@ resource "permitio_user" "this" {
 			base:    map[string]string{"key": "ci-bot"},
 			changes: []attributeChange{{"key", "release-bot"}},
 		},
+		{
+			resourceType: "permitio_role_derivation_conditions",
+			routes: []mockpermit.Routes{
+				mockpermit.Resources, mockpermit.ResourceRoles, mockpermit.ResourceRelations,
+				mockpermit.ImplicitGrants, mockpermit.RoleDerivationConditions,
+			},
+			config: derivationConditionsConfig,
+			base:   map[string]string{"resource": "file", "role": "editor"},
+			// The role changes first, so the resource change moves the conditions to a
+			// role of another resource.
+			changes: []attributeChange{{"role", "viewer"}, {"resource", "note"}},
+		},
 	}
+}
+
+// derivationConditionsConfig returns the folder resource with a manager role; the
+// file and note resources, each with editor and viewer roles, a parent relation
+// from folder and a derivation that grants each role to folder managers; and the
+// conditions of the role v names.
+func derivationConditionsConfig(v map[string]string) string {
+	var config strings.Builder
+	config.WriteString(`
+resource "permitio_resource" "folder" {
+  key     = "folder"
+  name    = "Folder"
+  actions = {
+    list = { name = "List" }
+  }
+}
+
+resource "permitio_role" "folder_manager" {
+  key         = "manager"
+  name        = "Manager"
+  resource    = permitio_resource.folder.key
+  permissions = ["list"]
+  extends     = []
+}
+`)
+	var derivations []string
+	for _, object := range []string{"file", "note"} {
+		fmt.Fprintf(&config, `
+resource "permitio_resource" "%[1]s" {
+  key     = %[1]q
+  name    = %[1]q
+  actions = {
+    read = { name = "Read" }
+  }
+}
+
+resource "permitio_relation" "%[1]s_parent" {
+  key              = "parent"
+  name             = "Parent"
+  subject_resource = permitio_resource.folder.key
+  object_resource  = permitio_resource.%[1]s.key
+}
+`, object)
+		for _, roleKey := range []string{"editor", "viewer"} {
+			fmt.Fprintf(&config, `
+resource "permitio_role" "%[1]s_%[2]s" {
+  key         = %[2]q
+  name        = %[2]q
+  resource    = permitio_resource.%[1]s.key
+  permissions = ["read"]
+  extends     = []
+}
+
+resource "permitio_role_derivation" "%[1]s_%[2]s" {
+  resource    = permitio_resource.%[1]s.key
+  to_role     = permitio_role.%[1]s_%[2]s.key
+  on_resource = permitio_resource.folder.key
+  role        = permitio_role.folder_manager.key
+  linked_by   = permitio_relation.%[1]s_parent.key
+}
+`, object, roleKey)
+			derivations = append(derivations, "permitio_role_derivation."+object+"_"+roleKey)
+		}
+	}
+	fmt.Fprintf(&config, `
+resource "permitio_role_derivation_conditions" "this" {
+  resource                  = %q
+  role                      = %q
+  no_direct_roles_on_object = true
+
+  depends_on = [%s]
+}
+`, v["resource"], v["role"], strings.Join(derivations, ", "))
+	return config.String()
 }
 
 // documentAndFolderConfig is two resources that resource sets and relations refer

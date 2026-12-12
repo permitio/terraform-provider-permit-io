@@ -51,9 +51,23 @@ type deletedObjectCase struct {
 	readsBefore int
 	// deletePath is the path of the request that deletes the object at address.
 	deletePath string
+	// deleteMethod is the method of that request, DELETE when it is empty.
+	deleteMethod string
+	// createSendsDeleteRequest is set when creating the object sends a request with
+	// deleteMethod to deletePath too, as setting the conditions of a role and
+	// resetting them do.
+	createSendsDeleteRequest bool
 	// kept are the objects setup added, which are left after destroy unless the
 	// delete test removes them.
 	kept []string
+}
+
+// method returns the method of the request that deletes the case's object.
+func (c deletedObjectCase) method() string {
+	if c.deleteMethod == "" {
+		return http.MethodDelete
+	}
+	return c.deleteMethod
 }
 
 // TestReadRemovesObjectsDeletedOutsideTerraform deletes each resource type's object
@@ -106,6 +120,10 @@ func TestDeleteSucceedsWhenObjectIsAlreadyGone(t *testing.T) {
 			kept := slices.DeleteFunc(slices.Clone(c.kept), func(stored string) bool {
 				return slices.Contains(gone, stored)
 			})
+			createRequests := 0
+			if c.createSendsDeleteRequest {
+				createRequests = 1
+			}
 
 			resource.UnitTest(t, resource.TestCase{
 				ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
@@ -114,14 +132,14 @@ func TestDeleteSucceedsWhenObjectIsAlreadyGone(t *testing.T) {
 				},
 				CheckDestroy: resource.ComposeAggregateTestCheckFunc(
 					m.CheckStored(kept...),
-					checkRequestCount(m, http.MethodDelete, c.deletePath, 1),
+					checkRequestCount(m, c.method(), c.deletePath, createRequests+1),
 				),
 				Steps: []resource.TestStep{
 					{
 						Config: c.config,
 						Check: resource.ComposeAggregateTestCheckFunc(
 							checkMockHolds(m, c.stored),
-							checkRequestCount(m, http.MethodDelete, c.deletePath, 0),
+							checkRequestCount(m, c.method(), c.deletePath, createRequests),
 							func(*terraform.State) error {
 								m.DeleteStored(gone...)
 								return nil
@@ -189,7 +207,7 @@ func TestReadAndDeleteFailOnOtherErrors(t *testing.T) {
 					},
 					{
 						PreConfig: func() {
-							stop = m.FailRequests(http.MethodDelete, c.deletePath,
+							stop = m.FailRequests(c.method(), c.deletePath,
 								http.StatusInternalServerError, 0)
 						},
 						Config:      c.config,
@@ -410,32 +428,8 @@ resource "permitio_proxy_config" "billing" {
 				mockpermit.Resources, mockpermit.ResourceRoles, mockpermit.ResourceRelations,
 				mockpermit.ImplicitGrants,
 			},
-			setup: noSetup,
-			config: folderAndFileConfig + parentRelationConfig + `
-resource "permitio_role" "manager" {
-  key         = "manager"
-  name        = "Manager"
-  resource    = permitio_resource.folder.key
-  permissions = ["list"]
-  extends     = []
-}
-
-resource "permitio_role" "editor" {
-  key         = "editor"
-  name        = "Editor"
-  resource    = permitio_resource.file.key
-  permissions = ["read"]
-  extends     = []
-}
-
-resource "permitio_role_derivation" "manager_edits_files" {
-  resource    = permitio_resource.file.key
-  to_role     = permitio_role.editor.key
-  on_resource = permitio_resource.folder.key
-  role        = permitio_role.manager.key
-  linked_by   = permitio_relation.parent.key
-}
-`,
+			setup:   noSetup,
+			config:  derivedEditorConfig,
 			address: "permitio_role_derivation.manager_edits_files",
 			// The editor role's own read, which the derivation depends on, comes first.
 			readPath:    mockSchemaPath + "/resources/file/roles/editor",
@@ -614,6 +608,25 @@ resource "permitio_group_resource_instance_role_assignment" "readers" {
 			stored:     "groups/group:engineering",
 			deletePath: mockSchemaPath + "/groups/group:engineering",
 		},
+		{
+			// The conditions are kept on the role they apply to, so the role is what
+			// a change outside Terraform deletes, and destroy resets them with a PUT.
+			name: "role derivation conditions",
+			routes: []mockpermit.Routes{
+				mockpermit.Resources, mockpermit.ResourceRoles, mockpermit.ResourceRelations,
+				mockpermit.ImplicitGrants, mockpermit.RoleDerivationConditions,
+			},
+			setup:   noSetup,
+			config:  derivedEditorConfig + editorConditionsConfig,
+			address: "permitio_role_derivation_conditions.editor",
+			// The editor role's own read and the derivation's come first.
+			readPath:                 mockSchemaPath + "/resources/file/roles/editor",
+			readsBefore:              2,
+			stored:                   "resource_roles/file:editor",
+			deletePath:               editorConditionsPath,
+			deleteMethod:             http.MethodPut,
+			createSendsDeleteRequest: true,
+		},
 	}
 }
 
@@ -744,6 +757,52 @@ resource "permitio_relationship_tuple" "reports_holds_memo" {
   subject  = "folder:${permitio_resource_instance.reports.key}"
   relation = permitio_relation.parent.key
   object   = "file:${permitio_resource_instance.memo.key}"
+}
+`
+
+// derivedEditorConfig is folders with a manager role, files with an editor role,
+// and the derivation that makes folder managers editors of the files in their
+// folders.
+const derivedEditorConfig = folderAndFileConfig + parentRelationConfig + `
+resource "permitio_role" "manager" {
+  key         = "manager"
+  name        = "Manager"
+  resource    = permitio_resource.folder.key
+  permissions = ["list"]
+  extends     = []
+}
+
+resource "permitio_role" "editor" {
+  key         = "editor"
+  name        = "Editor"
+  resource    = permitio_resource.file.key
+  permissions = ["read"]
+  extends     = []
+}
+
+resource "permitio_role_derivation" "manager_edits_files" {
+  resource    = permitio_resource.file.key
+  to_role     = permitio_role.editor.key
+  on_resource = permitio_resource.folder.key
+  role        = permitio_role.manager.key
+  linked_by   = permitio_relation.parent.key
+}
+`
+
+// editorConditionsPath is the path of the conditions of the editor role of
+// derivedEditorConfig.
+const editorConditionsPath = mockSchemaPath +
+	"/resources/file/roles/editor/implicit_grants/conditions"
+
+// editorConditionsConfig is the conditions of the editor role of
+// derivedEditorConfig.
+const editorConditionsConfig = `
+resource "permitio_role_derivation_conditions" "editor" {
+  resource                  = permitio_resource.file.key
+  role                      = permitio_role.editor.key
+  no_direct_roles_on_object = true
+
+  depends_on = [permitio_role_derivation.manager_edits_files]
 }
 `
 

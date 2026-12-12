@@ -23,10 +23,10 @@ const examplesDir = "examples"
 const devOverridesWarning = "Provider development overrides are in effect"
 
 // minExampleDirs is the fewest example directories examples/ may hold: the
-// provider's, one for each of the 18 resources and 5 data sources, basic-example
+// provider's, one for each of the 19 resources and 5 data sources, basic-example
 // and rebac. Raise it when you add a directory, so that a deleted one fails the
 // test.
-const minExampleDirs = 26
+const minExampleDirs = 27
 
 // TestExamples builds the provider, points Terraform at the build with a
 // dev_overrides CLI configuration, and runs validate in every example directory,

@@ -84,8 +84,7 @@ func TestResourceRoleState(t *testing.T) {
 		"id": "` + editorID + `", "key": "editor", "name": "Editor",
 		"permissions": ["read"], "extends": [],
 		"resource": "document", "resource_id": "` + ObjectID(1) + `",
-		"granted_to": {"id": "` + editorID + `", "users_with_role": [],
-			"when": {"no_direct_roles_on_object": false}},
+		"granted_to": null,
 		"organization_id": "` + OrganizationID + `", "project_id": "` + ProjectID + `",
 		"environment_id": "` + EnvironmentID + `",
 		"created_at": "` + timestamp + `", "updated_at": "` + timestamp + `"

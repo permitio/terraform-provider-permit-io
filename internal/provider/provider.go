@@ -549,6 +549,7 @@ func (p *PermitProvider) Resources(_ context.Context) []func() resource.Resource
 		users.NewUserResource,
 		relationship_tuples.NewTupleResource,
 		groups.NewGroupResource,
+		role_derivations.NewRoleDerivationConditionsResource,
 	}
 }
 

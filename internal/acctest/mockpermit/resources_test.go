@@ -622,9 +622,7 @@ func TestResourceDeleteDeletesItsData(t *testing.T) {
 			send(t, m, http.MethodGet, deletedPath+"/roles/"+role, "", http.StatusNotFound)
 			created := send(t, m, http.MethodPost, deletedPath+"/roles",
 				`{"key": "`+role+`", "name": "N"}`, http.StatusOK)
-			wantFields(t, created, `{"permissions": [], "granted_to": {"id": "`+
-				str(created, "id")+`", "users_with_role": [],
-				"when": {"no_direct_roles_on_object": false}}}`)
+			wantFields(t, created, `{"permissions": [], "granted_to": null}`)
 		})
 	}
 }

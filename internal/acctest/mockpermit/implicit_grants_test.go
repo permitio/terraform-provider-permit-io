@@ -6,12 +6,14 @@ import (
 	"testing"
 )
 
-// newFilesAndFolders returns a mock with the file and folder resources, an editor
-// role on files, a manager role on folders, and the parent relation that links a
-// file to its folder, created in that order.
-func newFilesAndFolders(t *testing.T) *Server {
+// newFilesAndFolders returns a mock that serves sets besides the routes it uses,
+// with the file and folder resources, an editor role on files, a manager role on
+// folders, and the parent relation that links a file to its folder, created in
+// that order.
+func newFilesAndFolders(t *testing.T, sets ...Routes) *Server {
 	t.Helper()
-	m := New(t, Resources, ResourceRoles, ResourceRelations, ImplicitGrants)
+	m := New(t, append([]Routes{Resources, ResourceRoles, ResourceRelations, ImplicitGrants},
+		sets...)...)
 	send(t, m, http.MethodPost, resourcesPath, `{"key": "file", "name": "File",
 		"actions": {}}`, http.StatusOK)
 	send(t, m, http.MethodPost, resourcesPath, `{"key": "folder", "name": "Folder",
@@ -32,10 +34,7 @@ func TestImplicitGrantState(t *testing.T) {
 	send(t, m, http.MethodPost, resourcesPath+"/file/roles", `{"key": "viewer", "name": "V"}`,
 		http.StatusOK)
 	const grant = `{"role": "manager", "on_resource": "folder", "linked_by_relation": "parent"}`
-	noGrants := func(roleID string) string {
-		return `{"granted_to": {"id": "` + roleID + `", "users_with_role": [],
-			"when": {"no_direct_roles_on_object": false}}}`
-	}
+	const neverGranted = `{"granted_to": null}`
 
 	created := send(t, m, http.MethodPost, editor+"/implicit_grants", grant, http.StatusOK)
 
@@ -54,9 +53,9 @@ func TestImplicitGrantState(t *testing.T) {
 	}
 	rule, _ := rules[0].(map[string]any)
 	wantFields(t, rule, wantRule)
-	wantFields(t, send(t, m, http.MethodGet, viewer, "", http.StatusOK), noGrants(ObjectID(6)))
+	wantFields(t, send(t, m, http.MethodGet, viewer, "", http.StatusOK), neverGranted)
 	wantFields(t, send(t, m, http.MethodGet, resourcesPath+"/folder/roles/manager", "",
-		http.StatusOK), noGrants(ObjectID(4)))
+		http.StatusOK), neverGranted)
 	send(t, m, http.MethodPost, editor+"/implicit_grants", grant, http.StatusConflict)
 	wantStoredKeys(t, m, "implicit_grants/file:editor:folder:manager:parent",
 		"relations/file:parent", "resource_roles/file:editor", "resource_roles/file:viewer",
@@ -64,7 +63,10 @@ func TestImplicitGrantState(t *testing.T) {
 
 	send(t, m, http.MethodDelete, editor+"/implicit_grants", grant, http.StatusNoContent)
 
-	wantFields(t, send(t, m, http.MethodGet, editor, "", http.StatusOK), noGrants(ObjectID(3)))
+	// The role keeps the conditions of its derivations after the last one is gone.
+	wantFields(t, send(t, m, http.MethodGet, editor, "", http.StatusOK),
+		`{"granted_to": {"id": "`+ObjectID(3)+`", "users_with_role": [],
+			"when": {"no_direct_roles_on_object": false}}}`)
 	send(t, m, http.MethodDelete, editor+"/implicit_grants", grant, http.StatusNotFound)
 	wantStoredKeys(t, m, "relations/file:parent", "resource_roles/file:editor",
 		"resource_roles/file:viewer", "resource_roles/folder:manager", "resources/file",
