@@ -1,0 +1,8 @@
+# actionlint's list of workflow permission scopes has no "vulnerability-alerts", which
+# security-digest.yml grants so that its digest job can read the open Dependabot alerts.
+# The ignore is limited to that one message in that one file. Remove the entry when
+# actionlint lists the scope, or when the alerts are read with another permission.
+paths:
+  .github/workflows/security-digest.yml:
+    ignore:
+      - 'unknown permission scope "vulnerability-alerts"'

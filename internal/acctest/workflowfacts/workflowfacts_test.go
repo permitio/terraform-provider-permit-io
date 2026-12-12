@@ -124,3 +124,115 @@ func TestEveryJobChecksOutBeforeItRunsAScript(t *testing.T) {
 		}
 	}
 }
+
+// reportedWorkflow is the part of a workflow file that the Slack tests read: the
+// secrets a call declares, and each job's permissions and steps.
+type reportedWorkflow struct {
+	On struct {
+		WorkflowCall struct {
+			Secrets map[string]struct {
+				Required bool `yaml:"required"`
+			} `yaml:"secrets"`
+		} `yaml:"workflow_call"`
+	} `yaml:"on"`
+	Jobs map[string]struct {
+		Permissions map[string]string `yaml:"permissions"`
+		Steps       []struct {
+			If  string `yaml:"if"`
+			Run string `yaml:"run"`
+		} `yaml:"steps"`
+	} `yaml:"jobs"`
+}
+
+// loadReportedWorkflow reads the workflow file at path.
+func loadReportedWorkflow(t *testing.T, path string) reportedWorkflow {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var workflow reportedWorkflow
+	if err := yaml.Unmarshal(data, &workflow); err != nil {
+		t.Fatalf("%s: %v", path, err)
+	}
+	return workflow
+}
+
+// A failed CI run on a push to main is reported to Slack, and on no other run, since a
+// pull request's failure is already on the pull request and a release's on its tag.
+func TestCIReportsAFailedPushToMainOnly(t *testing.T) {
+	workflow := loadReportedWorkflow(t, filepath.Join(root, ".github", "workflows", "test.yml"))
+	if _, ok := workflow.On.WorkflowCall.Secrets["SLACK_WEBHOOK_URL"]; !ok {
+		t.Error("test.yml does not declare the SLACK_WEBHOOK_URL secret for its call")
+	}
+	if workflow.On.WorkflowCall.Secrets["SLACK_WEBHOOK_URL"].Required {
+		t.Error("SLACK_WEBHOOK_URL is required by test.yml's call, which a release " +
+			"makes without it")
+	}
+	reportSteps := 0
+	for _, step := range workflow.Jobs["ci"].Steps {
+		if !strings.Contains(step.Run, "report-ci-failure.sh") &&
+			!strings.Contains(step.Run, "report-post-slack.sh") {
+			continue
+		}
+		reportSteps++
+		for _, want := range []string{
+			"failure()", "!cancelled()", "github.event_name == 'push'", "github.ref == 'refs/heads/main'",
+		} {
+			if !strings.Contains(step.If, want) {
+				t.Errorf("step %q runs without %q in its condition", step.Run, want)
+			}
+		}
+	}
+	if reportSteps != 2 {
+		t.Errorf("the ci job has %d Slack report steps, want 2", reportSteps)
+	}
+}
+
+// The weekly security digest reads the open Dependabot and code scanning alerts, and the
+// latest secret scan run, so the job that runs the alert script needs the permission for
+// each. The twice-weekly vulnerability scan reports none of them and grants neither alert
+// scope, so the alert counts reach Slack once a week.
+func TestSecurityDigestReadsTheAlertsItReports(t *testing.T) {
+	workflows := filepath.Join(root, ".github", "workflows")
+	runners := 0
+	for path := range readFiles(t, workflows, ".yml") {
+		for name, job := range loadReportedWorkflow(t, path).Jobs {
+			runsAlerts := false
+			for _, step := range job.Steps {
+				if strings.Contains(step.Run, "report-security-alerts.sh") {
+					runsAlerts = true
+				}
+			}
+			if !runsAlerts {
+				continue
+			}
+			runners++
+			if filepath.Base(path) != "security-digest.yml" {
+				t.Errorf("%s: job %s runs report-security-alerts.sh; only the digest does",
+					path, name)
+			}
+			for scope, want := range map[string]string{
+				"vulnerability-alerts": "read",
+				"security-events":      "read",
+				"actions":              "read",
+			} {
+				if got := job.Permissions[scope]; got != want {
+					t.Errorf("%s: job %s has %s: %q, want %q", path, name, scope, got, want)
+				}
+			}
+		}
+	}
+	if runners != 1 {
+		t.Errorf("%d jobs run report-security-alerts.sh, want 1", runners)
+	}
+	scan := loadReportedWorkflow(t, filepath.Join(workflows, "vuln-weekly.yml"))
+	for name, job := range scan.Jobs {
+		for _, scope := range []string{"vulnerability-alerts", "security-events"} {
+			if got, ok := job.Permissions[scope]; ok {
+				t.Errorf("vuln-weekly.yml: job %s grants %s: %q, which it does not use",
+					name, scope, got)
+			}
+		}
+	}
+}

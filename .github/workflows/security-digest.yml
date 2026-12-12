@@ -1,8 +1,11 @@
 # Posts a weekly security digest to Slack through the SECURITY_SLACK_WEBHOOK_URL secret:
-# the Dependabot pull requests open for at least 14 days, the vulnerabilities accepted
-# in .github/vulnscan-accept.txt, and the result of the latest vulnerability scan. The
-# digest does not fail on what it reports; the run fails only when it cannot be read
-# or posted.
+# the Dependabot pull requests open for at least 14 days, the open Dependabot and code
+# scanning alerts with the high and critical ones named, the latest weekly secret scan's
+# result, the vulnerabilities accepted in .github/vulnscan-accept.txt, and the result of
+# the latest vulnerability scan. GitHub's own secret scanning alerts are not read. The
+# digest does not fail on what it reports. The run fails when an alert source, the pull
+# requests or the latest scan cannot be read, and the digest still posts then; it also
+# fails when the post to Slack fails.
 name: Security digest
 
 on:
@@ -28,11 +31,27 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-      actions: read
+      actions: read  # the latest vulnerability scan and weekly secret scan runs
+      vulnerability-alerts: read  # the open Dependabot alerts
+      security-events: read  # the open code scanning alerts
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
+      # Reads the open Dependabot and code scanning alerts and the latest weekly secret
+      # scan run into alerts.txt, and records the script's exit code: 2 when a source
+      # could not be read. The step passes either way, so the digest is still written
+      # and posted; the last step fails the run on that code.
+      - name: Read the open alerts and the secret scan
+        id: alerts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          SCAN_DIR: ${{ runner.temp }}
+        run: |
+          status=0
+          .github/scripts/report-security-alerts.sh || status=$?
+          echo "status=$status" >>"$GITHUB_OUTPUT"
       - name: Write the digest
         id: digest
         env:
@@ -40,6 +59,7 @@ jobs:
           REPOSITORY: ${{ github.repository }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           SCAN_DIR: ${{ runner.temp }}
+          ALERTS_STATUS: ${{ steps.alerts.outputs.status }}
         run: .github/scripts/report-security-digest.sh
       - name: Post the digest to Slack
         if: ${{ !cancelled() }}
@@ -47,3 +67,8 @@ jobs:
           SLACK_WEBHOOK_URL: ${{ secrets.SECURITY_SLACK_WEBHOOK_URL }}
           SECRET_NAME: SECURITY_SLACK_WEBHOOK_URL
         run: .github/scripts/report-post-slack.sh "$RUNNER_TEMP/slack.txt"
+      - name: Fail when an alert source could not be read
+        if: ${{ !cancelled() }}
+        env:
+          ALERTS_STATUS: ${{ steps.alerts.outputs.status }}
+        run: exit "${ALERTS_STATUS:-2}"

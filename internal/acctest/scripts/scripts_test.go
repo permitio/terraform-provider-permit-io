@@ -252,6 +252,10 @@ func TestVulnerabilityReportHeadlineAndStatus(t *testing.T) {
 			if !strings.Contains(slack, tt.wantLine) {
 				t.Errorf("Slack message %q does not contain %q", slack, tt.wantLine)
 			}
+			// The open alerts go to the weekly digest, not to the scan's message.
+			if strings.Contains(slack, "alerts") {
+				t.Errorf("Slack message %q reports alerts", slack)
+			}
 		})
 	}
 }

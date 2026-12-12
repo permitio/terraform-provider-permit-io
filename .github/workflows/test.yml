@@ -22,6 +22,10 @@ on:
         required: true
       PERMITIO_API_KEY_1_4:
         required: true
+      # Read only by the CI job's failure report on a push to main. A release's call
+      # does not pass it, and its tag push never reaches that report.
+      SLACK_WEBHOOK_URL:
+        required: false
 
 permissions: {}
 
@@ -915,3 +919,18 @@ jobs:
           EVENT: ${{ github.event_name }}
           EXPECTED_JOBS: 10
         run: .github/scripts/ci-check-needed-jobs.sh
+      # A push to main whose CI failed posts the jobs that did not succeed to Slack. The
+      # condition keeps pull requests, manual runs and a release's tag push out.
+      - name: Report the failed push to main
+        if: ${{ failure() && !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          REPOSITORY: ${{ github.repository }}
+          RUN_URL: ${{ github.event.repository.html_url }}/actions/runs/${{ github.run_id }}
+        run: .github/scripts/report-ci-failure.sh "$RUNNER_TEMP/slack.txt"
+      - name: Post the failure to Slack
+        if: ${{ failure() && !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          SECRET_NAME: SLACK_WEBHOOK_URL
+        run: .github/scripts/report-post-slack.sh "$RUNNER_TEMP/slack.txt"
