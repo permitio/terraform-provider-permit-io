@@ -70,16 +70,17 @@ func testAccAPIClient(ctx context.Context) (*apiclient.Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	scope, err := resolveAPIKeyScope(ctx, &cfg)
+	scope, organizationID, err := resolveAPIKeyScope(ctx, &cfg)
 	if err != nil {
 		return nil, err
 	}
 	return apiclient.New(apiclient.Config{
-		HTTPClient:    cfg.GetHTTPClient(),
-		URL:           cfg.GetApiUrl(),
-		Key:           cfg.GetToken(),
-		ProjectID:     scope.GetProject(),
-		EnvironmentID: scope.GetEnvironment(),
+		HTTPClient:     cfg.GetHTTPClient(),
+		URL:            cfg.GetApiUrl(),
+		Key:            cfg.GetToken(),
+		OrganizationID: organizationID,
+		ProjectID:      scope.GetProject(),
+		EnvironmentID:  scope.GetEnvironment(),
 	}), nil
 }
 

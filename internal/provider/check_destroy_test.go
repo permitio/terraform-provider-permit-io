@@ -109,6 +109,8 @@ func testAccObjectExists(
 			"group_instance_key", attrs["child_group"])
 	case "permitio_project":
 		return testAccProjectExists(ctx, attrs["key"])
+	case "permitio_api_key":
+		return testAccAPIKeyExists(ctx, attrs["id"])
 	default:
 		return false, fmt.Errorf("no destroy check for resource type %s", rs.Type)
 	}
@@ -327,6 +329,16 @@ func testAccEnvironmentExists(ctx context.Context, projectID, key string) (bool,
 	return testAccExistsFromErr(err)
 }
 
+// testAccAPIKeyExists reads the API key with ID id.
+func testAccAPIKeyExists(ctx context.Context, id string) (bool, error) {
+	api, err := testAccAPIClient(ctx)
+	if err != nil {
+		return false, err
+	}
+	err = api.Do(ctx, http.MethodGet, api.APIKeysURL(id), nil, nil)
+	return testAccExistsFromErr(err)
+}
+
 // testAccGroupListHas looks for an item whose field is value in the first page of
 // list, the users or the children of group: an acceptance test's group is its own
 // and has few of either. The item is gone when it is missing or the group is.
@@ -455,6 +467,7 @@ func TestCheckDestroy(t *testing.T) {
 		elementsGet    = "GET /v2/elements/proj/env/config/tfacc-1-users"
 		teamUsers      = "GET /v2/schema/proj/env/groups/tfacc-1-team/users"
 		teamChildren   = "GET /v2/schema/proj/env/groups/tfacc-1-team/children"
+		apiKeyGet      = "GET /v2/api-key/tfacc-1-key" //nolint:gosec // G101: a request, not a key.
 	)
 	state := testState(map[string]*terraform.ResourceState{
 		"permitio_resource.doc": testResourceState("permitio_resource",
@@ -529,6 +542,8 @@ func TestCheckDestroy(t *testing.T) {
 			map[string]string{"parent_group": "tfacc-1-team", "child_group": "tfacc-1-ops"}),
 		"permitio_project.billing": testResourceState("permitio_project",
 			map[string]string{"key": "tfacc-1-billing"}),
+		"permitio_api_key.ci": testResourceState("permitio_api_key",
+			map[string]string{"id": "tfacc-1-key", "name": "tfacc-1-ci"}),
 		"data.permitio_user_attribute.lookup": testResourceState("permitio_user_attribute",
 			map[string]string{"key": "tfacc_1_lookup"}),
 	})
@@ -884,6 +899,20 @@ func TestCheckDestroy(t *testing.T) {
 			},
 			wantErr: "checking that permitio_project.billing was destroyed",
 		},
+		{
+			name: "an API key that still exists fails",
+			replies: map[string]fakeReply{
+				apiKeyGet: {http.StatusOK, `{"id":"tfacc-1-key"}`},
+			},
+			wantErr: "permitio_api_key.ci still exists",
+		},
+		{
+			name: "an error reading an API key is not a 404",
+			replies: map[string]fakeReply{
+				apiKeyGet: {http.StatusForbidden, `{}`},
+			},
+			wantErr: "checking that permitio_api_key.ci was destroyed",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -906,7 +935,7 @@ func TestCheckDestroy(t *testing.T) {
 				proxyGet, relationGet, attributeGet, tenantGet, toRoleGet, instanceGet,
 				assignments, assignments, groupRoles, actionGroup, userGet, tuples,
 				groupGet, conditionsGet, environmentGet,
-				elementsGet, teamUsers, teamChildren, projectGet,
+				elementsGet, teamUsers, teamChildren, projectGet, apiKeyGet,
 			}))
 			if got := requests(); !slices.Equal(got, want) {
 				t.Errorf("requests = %q, want one lookup per managed object %q", got, want)

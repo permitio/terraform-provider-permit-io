@@ -42,13 +42,13 @@ operations:
   delete_organization_member: {status: excluded, reason: account-admin}
   update_organization_member: {status: excluded, reason: account-admin}
   # API Keys
-  get_environment_api_key: {status: excluded, reason: account-admin}
+  get_environment_api_key: {status: covered, surface: [data.permitio_environment_api_key], calls: ["api_keys.readEnvironmentKey (HTTP)"]}
   get_api_key_scope: {status: covered, surface: [provider], calls: [APIKeysApiService.GetApiKeyScope]}
   list_api_keys: {status: excluded, reason: account-admin}
-  create_api_key: {status: excluded, reason: account-admin}
-  get_api_key: {status: excluded, reason: account-admin}
-  delete_api_key: {status: excluded, reason: account-admin}
-  rotate_api_key: {status: excluded, reason: account-admin}
+  create_api_key: {status: covered, surface: [permitio_api_key], calls: ["api_keys.create (HTTP)"]}
+  get_api_key: {status: covered, surface: [permitio_api_key], calls: ["api_keys.read (HTTP)"]}
+  delete_api_key: {status: covered, surface: [permitio_api_key], calls: ["api_keys.delete (HTTP)"]}
+  rotate_api_key: {status: excluded, reason: imperative}
   # Organizations
   list_organizations: {status: excluded, reason: account-admin}
   create_organization: {status: excluded, reason: account-admin}
@@ -68,14 +68,14 @@ operations:
   # Projects
   list_projects: {status: equivalent, surface: [permitio_project], reason: list-variant}
   create_project: {status: covered, surface: [permitio_project], calls: ["projects.create (HTTP)"]}
-  get_project: {status: covered, surface: [provider, permitio_environment, permitio_project], calls: ["provider.readProject (HTTP)", "environments.readProject (HTTP)", "projects.read (HTTP)"]}
+  get_project: {status: covered, surface: [provider, permitio_environment, permitio_project, permitio_api_key], calls: ["provider.readProject (HTTP)", "environments.readProject (HTTP)", "projects.read (HTTP)", "api_keys.readProject (HTTP)"]}
   delete_project: {status: covered, surface: [permitio_project], calls: ["projects.delete (HTTP)"]}
   update_project: {status: covered, surface: [permitio_project], calls: ["projects.update (HTTP)"]}
   # Environments
   stats_environments: {status: excluded, reason: read-only}
   list_environments: {status: equivalent, surface: [permitio_environment], reason: list-variant}
   create_environment: {status: covered, surface: [permitio_environment], calls: ["environments.create (HTTP)"]}
-  get_environment: {status: covered, surface: [provider, permitio_environment], calls: ["environments.read (HTTP)", "provider.readEnvironment (HTTP)"]}
+  get_environment: {status: covered, surface: [provider, permitio_environment, permitio_api_key], calls: ["environments.read (HTTP)", "provider.readEnvironment (HTTP)", "api_keys.readEnvironment (HTTP)"]}
   delete_environment: {status: covered, surface: [permitio_environment], calls: ["environments.delete (HTTP)"]}
   update_environment: {status: covered, surface: [permitio_environment], calls: ["environments.update (HTTP)"]}
   copy_environment: {status: excluded, reason: imperative}

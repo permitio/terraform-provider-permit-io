@@ -22,6 +22,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/permitio/permit-golang/pkg/openapi"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/api_keys"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/apiclient"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/conditionsets"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/elements_configs"
@@ -279,23 +280,26 @@ func clientModels(clientRoutes map[string]route) map[string]reflect.Type {
 // that is not listed decodes its answer into the SDK's model of its route; a nil
 // type is a call whose answer the provider does not decode.
 var providerModels = map[string]reflect.Type{
-	"conditionsets.Create (HTTP)":       reflect.TypeFor[*conditionsets.ConditionSetRead](),
-	"conditionsets.Update (HTTP)":       reflect.TypeFor[*conditionsets.ConditionSetRead](),
-	"conditionsets.get (HTTP)":          reflect.TypeFor[*conditionsets.ConditionSetRead](),
-	"elements_configs.create (HTTP)":    nil,
-	"elements_configs.read (HTTP)":      reflect.TypeFor[*elements_configs.ConfigRead](),
-	"elements_configs.update (HTTP)":    nil,
-	"proxy_configs.create (HTTP)":       reflect.TypeFor[*proxy_configs.ProxyConfigRead](),
-	"proxy_configs.get (HTTP)":          reflect.TypeFor[*proxy_configs.ProxyConfigRead](),
-	"proxy_configs.update (HTTP)":       reflect.TypeFor[*proxy_configs.ProxyConfigRead](),
-	"relationship_tuples.create (HTTP)": reflect.TypeFor[*relationship_tuples.TupleRead](),
-	"relationship_tuples.find (HTTP)":   reflect.TypeFor[*tuplePage](),
-	"resources.ResourceCreate (HTTP)":   reflect.TypeFor[*resources.ResourceRead](),
-	"resources.ResourceRead (HTTP)":     reflect.TypeFor[*resources.ResourceRead](),
-	"resources.ResourceUpdate (HTTP)":   reflect.TypeFor[*resources.ResourceRead](),
-	"user_attributes.Create (HTTP)":     reflect.TypeFor[*user_attributes.AttributeRead](),
-	"user_attributes.Read (HTTP)":       reflect.TypeFor[*user_attributes.AttributeRead](),
-	"user_attributes.Update (HTTP)":     reflect.TypeFor[*user_attributes.AttributeRead](),
+	"api_keys.create (HTTP)":             reflect.TypeFor[*api_keys.APIKeyRead](),
+	"api_keys.read (HTTP)":               reflect.TypeFor[*api_keys.APIKeyRead](),
+	"api_keys.readEnvironmentKey (HTTP)": reflect.TypeFor[*api_keys.APIKeyRead](),
+	"conditionsets.Create (HTTP)":        reflect.TypeFor[*conditionsets.ConditionSetRead](),
+	"conditionsets.Update (HTTP)":        reflect.TypeFor[*conditionsets.ConditionSetRead](),
+	"conditionsets.get (HTTP)":           reflect.TypeFor[*conditionsets.ConditionSetRead](),
+	"elements_configs.create (HTTP)":     nil,
+	"elements_configs.read (HTTP)":       reflect.TypeFor[*elements_configs.ConfigRead](),
+	"elements_configs.update (HTTP)":     nil,
+	"proxy_configs.create (HTTP)":        reflect.TypeFor[*proxy_configs.ProxyConfigRead](),
+	"proxy_configs.get (HTTP)":           reflect.TypeFor[*proxy_configs.ProxyConfigRead](),
+	"proxy_configs.update (HTTP)":        reflect.TypeFor[*proxy_configs.ProxyConfigRead](),
+	"relationship_tuples.create (HTTP)":  reflect.TypeFor[*relationship_tuples.TupleRead](),
+	"relationship_tuples.find (HTTP)":    reflect.TypeFor[*tuplePage](),
+	"resources.ResourceCreate (HTTP)":    reflect.TypeFor[*resources.ResourceRead](),
+	"resources.ResourceRead (HTTP)":      reflect.TypeFor[*resources.ResourceRead](),
+	"resources.ResourceUpdate (HTTP)":    reflect.TypeFor[*resources.ResourceRead](),
+	"user_attributes.Create (HTTP)":      reflect.TypeFor[*user_attributes.AttributeRead](),
+	"user_attributes.Read (HTTP)":        reflect.TypeFor[*user_attributes.AttributeRead](),
+	"user_attributes.Update (HTTP)":      reflect.TypeFor[*user_attributes.AttributeRead](),
 }
 
 // tuplePage is a page of the relationship tuple list as the provider reads it.

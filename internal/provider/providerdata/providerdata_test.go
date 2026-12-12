@@ -50,22 +50,27 @@ func TestConfigure(t *testing.T) {
 			var resourceResp resource.ConfigureResponse
 			got := Configure(t.Context(),
 				resource.ConfigureRequest{ProviderData: tt.providerData}, &resourceResp)
-			checkConfigure(t, "Configure", got, resourceResp.Diagnostics, tt.want,
-				summary(tt.wantSummary, "Resource"), detail(tt.wantError, "resource"))
+			checkConfigure(t, "Configure", got, resourceResp.Diagnostics, outcome{
+				data: tt.want, summary: summary(tt.wantSummary, "Resource"),
+				detail: detail(tt.wantError, "resource"),
+			})
 
 			var dataSourceResp datasource.ConfigureResponse
 			got = ConfigureDataSource(t.Context(),
 				datasource.ConfigureRequest{ProviderData: tt.providerData}, &dataSourceResp)
-			checkConfigure(t, "ConfigureDataSource", got, dataSourceResp.Diagnostics, tt.want,
-				summary(tt.wantSummary, "Data Source"), detail(tt.wantError, "data source"))
+			checkConfigure(t, "ConfigureDataSource", got, dataSourceResp.Diagnostics, outcome{
+				data: tt.want, summary: summary(tt.wantSummary, "Data Source"),
+				detail: detail(tt.wantError, "data source"),
+			})
 		})
 	}
 }
 
 // TestConfigureWithoutEnvironment checks the provider data that
-// ConfigureWithoutEnvironment returns: none before the provider is configured, the
-// provider's data after, with an environment or without one, and none with an
-// error that names the type for anything else.
+// ConfigureWithoutEnvironment and ConfigureDataSourceWithoutEnvironment return:
+// none before the provider is configured, the provider's data after, with an
+// environment or without one, and none with an error that names the type for
+// anything else.
 func TestConfigureWithoutEnvironment(t *testing.T) {
 	data := &Data{API: apiclient.New(apiclient.Config{Key: "key", ProjectID: "proj",
 		EnvironmentID: "env"})}
@@ -90,11 +95,19 @@ func TestConfigureWithoutEnvironment(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			var resp resource.ConfigureResponse
+			var resourceResp resource.ConfigureResponse
 			got := ConfigureWithoutEnvironment(t.Context(),
-				resource.ConfigureRequest{ProviderData: tt.providerData}, &resp)
-			checkConfigure(t, "ConfigureWithoutEnvironment", got, resp.Diagnostics, tt.want,
-				"Unexpected Resource Configure Type", tt.wantError)
+				resource.ConfigureRequest{ProviderData: tt.providerData}, &resourceResp)
+			checkConfigure(t, "ConfigureWithoutEnvironment", got, resourceResp.Diagnostics,
+				outcome{data: tt.want, summary: "Unexpected Resource Configure Type",
+					detail: tt.wantError})
+
+			var dataSourceResp datasource.ConfigureResponse
+			got = ConfigureDataSourceWithoutEnvironment(t.Context(),
+				datasource.ConfigureRequest{ProviderData: tt.providerData}, &dataSourceResp)
+			checkConfigure(t, "ConfigureDataSourceWithoutEnvironment", got,
+				dataSourceResp.Diagnostics, outcome{data: tt.want,
+					summary: "Unexpected Data Source Configure Type", detail: tt.wantError})
 		})
 	}
 }
@@ -116,25 +129,32 @@ func detail(want, kind string) string {
 	return want
 }
 
-// checkConfigure fails the test unless the call named function returned want and
-// diags hold only an error with this summary and detail, or nothing when detail is
-// empty.
+// outcome is what a Configure function should give: its provider data, and the
+// summary and detail of its error, or no error when detail is empty.
+type outcome struct {
+	data            *Data
+	summary, detail string
+}
+
+// checkConfigure fails the test unless the call named function returned want.data
+// and diags hold only an error with want's summary and detail, or nothing when
+// want.detail is empty.
 func checkConfigure(t *testing.T, function string, got *Data, diags diag.Diagnostics,
-	want *Data, summary, detail string,
+	want outcome,
 ) {
 	t.Helper()
-	if got != want {
-		t.Errorf("%s() = %v, want %v", function, got, want)
+	if got != want.data {
+		t.Errorf("%s() = %v, want %v", function, got, want.data)
 	}
-	if detail == "" {
+	if want.detail == "" {
 		if len(diags) != 0 {
 			t.Errorf("%s() diagnostics = %v, want none", function, diags)
 		}
 		return
 	}
-	if len(diags) != 1 || !diags.HasError() || diags[0].Summary() != summary ||
-		!strings.Contains(diags[0].Detail(), detail) {
-		t.Errorf("%s() diagnostics = %v, want one error %q: %q", function, diags, summary,
-			detail)
+	if len(diags) != 1 || !diags.HasError() || diags[0].Summary() != want.summary ||
+		!strings.Contains(diags[0].Detail(), want.detail) {
+		t.Errorf("%s() diagnostics = %v, want one error %q: %q", function, diags,
+			want.summary, want.detail)
 	}
 }

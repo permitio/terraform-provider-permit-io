@@ -44,6 +44,89 @@
     }
   },
   "resources": {
+    "permitio_api_key": {
+      "version": 0,
+      "description": "Manages an API key of a Permit.io organization, project or environment, such as a key for a CI job or for the PDPs of an environment that the configuration creates. The Permit API cannot change an API key, so a change to any argument replaces it: Terraform deletes the key and creates another, with a new secret, and whatever uses the old secret stops working. The one exception is a change of `project` or `environment` between the key and the ID of the same project or environment, which changes only the state.\n\nThe provider's API key must be an admin key whose scope covers the new key: an organization-level key for a key of the organization, a key of the organization or of the project for a key of the project, and a key of the organization, of the project or of the environment for a key of the environment. The new key is a member key in the organization of the provider's API key. When Permit creates a key of an environment with the `write` or `admin` access level, it also adds a PDP configuration to the environment for it.\n\nThe key's secret is stored in plain text in the Terraform state, as is every attribute: keep the state where only those who may use the key can read it. Rotating the secret is not managed: Permit's rotation gives the key a new secret, which the next refresh reads into the state. See [the documentation](https://api.permit.io/v2/redoc#tag/API-Keys) for more information.",
+      "validate_config": true,
+      "modify_plan": true,
+      "import_state": true,
+      "attributes": {
+        "access_level": {
+          "type": "string",
+          "required": true,
+          "description": "What the key may do in what it belongs to: `admin`, `write` or `read`. Changing it replaces the key.",
+          "plan_modifiers": [
+            "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
+          ],
+          "validators": [
+            "value must be one of: [\"admin\" \"write\" \"read\"]"
+          ]
+        },
+        "created_at": {
+          "type": "string",
+          "computed": true,
+          "description": "When Permit created the API key, as an RFC 3339 timestamp.",
+          "plan_modifiers": [
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
+          ]
+        },
+        "environment": {
+          "type": "string",
+          "optional": true,
+          "description": "The key or ID of the environment, in `project`, that the key belongs to, such as `permitio_environment.staging.key`. Required when `object_type` is `env`, and not allowed otherwise. The provider reads the environment to send its ID, and an import sets its key. Changing it to another environment replaces the key; changing it between the key and the ID of the same environment does not. When its value is known only during the apply, Terraform plans to replace the key. Must not be empty.",
+          "validators": [
+            "string length must be at least 1"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "computed": true,
+          "description": "The ID Permit assigns to the API key, with which it is imported.",
+          "plan_modifiers": [
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
+          ]
+        },
+        "name": {
+          "type": "string",
+          "optional": true,
+          "description": "The name of the API key, which Permit shows in its list of keys. Changing it replaces the key. Must not be empty.",
+          "plan_modifiers": [
+            "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
+          ],
+          "validators": [
+            "string length must be at least 1"
+          ]
+        },
+        "object_type": {
+          "type": "string",
+          "required": true,
+          "description": "What the key belongs to: `org` for the organization of the provider's API key, `project` for the project that `project` names, or `env` for the environment that `project` and `environment` name. A key of the organization takes neither, a key of a project takes `project` only, and a key of an environment takes both. Changing it replaces the key.",
+          "plan_modifiers": [
+            "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
+          ],
+          "validators": [
+            "value must be one of: [\"org\" \"project\" \"env\"]"
+          ]
+        },
+        "project": {
+          "type": "string",
+          "optional": true,
+          "description": "The key or ID of the project that the key, or its environment, belongs to, such as `billing`. Required when `object_type` is `project` or `env`, and not allowed when it is `org`. The provider reads the project to send its ID, and an import sets its key. Changing it to another project replaces the key; changing it between the key and the ID of the same project does not. When its value is known only during the apply, such as an attribute of a resource that the same apply creates, Terraform plans to replace the key. Must not be empty.",
+          "validators": [
+            "string length must be at least 1"
+          ]
+        },
+        "secret": {
+          "type": "string",
+          "computed": true,
+          "sensitive": true,
+          "description": "The secret of the API key, which a client sends to the Permit API or a PDP to authenticate, such as `permit_key_...`. It is stored in plain text in the state.",
+          "plan_modifiers": [
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
+          ]
+        }
+      }
+    },
     "permitio_condition_set_rule": {
       "version": 0,
       "description": "Grants a permission to the users in a user set on the resources in a resource set. Every argument forces replacement: changing one removes the rule and creates a new one. See [our documentation](https://api.permit.io/v2/redoc#tag/Condition-Set-Rules) for more information on condition set rules.",
@@ -1979,6 +2062,39 @@
           "optional": true,
           "computed": true,
           "description": "`userset` for a user set or `resourceset` for a resource set. Setting it does not filter the lookup: Permit's value replaces it."
+        }
+      }
+    },
+    "permitio_environment_api_key": {
+      "version": 0,
+      "description": "Reads the API key that Permit makes for each environment, which the environment's PDPs use, such as to deploy a PDP for an environment that the configuration creates. The key's secret is stored in plain text in the Terraform state: keep the state where only those who may use the key can read it. The provider's API key must cover the environment: a key of its organization, of its project or of the environment itself. See [the documentation](https://api.permit.io/v2/redoc#tag/API-Keys) for more information.",
+      "attributes": {
+        "environment": {
+          "type": "string",
+          "required": true,
+          "description": "The key or ID of the environment, such as `permitio_environment.staging.key`. Must not be empty.",
+          "validators": [
+            "string length must be at least 1"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "computed": true,
+          "description": "The ID of the environment's API key."
+        },
+        "project": {
+          "type": "string",
+          "optional": true,
+          "description": "The key or ID of the environment's project. Defaults to the provider's project: the project of its API key, or the one its `project` argument names. With an organization-level API key and no `project` in the provider, it is required. Must not be empty.",
+          "validators": [
+            "string length must be at least 1"
+          ]
+        },
+        "secret": {
+          "type": "string",
+          "computed": true,
+          "sensitive": true,
+          "description": "The secret of the environment's API key, which a PDP of the environment sends to authenticate. It is stored in plain text in the state."
         }
       }
     },

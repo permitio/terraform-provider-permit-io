@@ -123,6 +123,9 @@ var upgradeExpectations = map[string]upgradeExpectation{
 	"permitio_group_nesting.engineering_platform": {
 		excluded: true, why: "added in 1.1.0: v0.0.27 has no permitio_group_nesting",
 	},
+	"permitio_api_key.ci": {
+		excluded: true, why: "added in 1.1.0: v0.0.27 has no permitio_api_key",
+	},
 	"permitio_role_derivation_conditions.document_editor": {
 		excluded: true,
 		why:      "added in 1.1.0: v0.0.27 has no permitio_role_derivation_conditions",

@@ -22,6 +22,7 @@ import (
 // TestRouteSetsAreListed checks this list against the package source, so the
 // coverage tests below see every set.
 var routeSets = map[string]Routes{
+	"APIKeys":                  APIKeys,
 	"ConditionSetRules":        ConditionSetRules,
 	"ConditionSets":            ConditionSets,
 	"ElementsConfigs":          ElementsConfigs,

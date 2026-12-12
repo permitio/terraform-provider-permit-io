@@ -162,6 +162,10 @@ func TestDataSourceReadErrorsShowStatusAndMessage(t *testing.T) {
 		{"user attribute", mockpermit.ResourceAttributes,
 			`data "permitio_user_attribute" "ghost" { key = "ghost" }`,
 			mockSchemaPath + "/resources/__user/attributes/ghost", `user attribute "ghost"`},
+		{"environment API key", mockpermit.APIKeys,
+			`data "permitio_environment_api_key" "ghost" { environment = "ghost" }`,
+			mockAPIKeysPath + "/" + mockpermit.ProjectID + "/ghost",
+			`environment API key "` + mockpermit.ProjectID + `:ghost"`},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -393,6 +397,10 @@ func apiErrorCases() map[string]apiErrorCase {
 				path: "/v2/projects/billing",
 				from: `name = "Billing"`, to: `name = "Payments"`,
 			},
+		},
+		"API key": {
+			object:     `API key "ci"`,
+			createPath: mockAPIKeysPath,
 		},
 	}
 }

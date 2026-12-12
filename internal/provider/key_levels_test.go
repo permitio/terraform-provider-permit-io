@@ -85,8 +85,9 @@ func stringBlock(arguments map[string]string) map[string]tftypes.Value {
 // TestConfigureByKeyLevel configures the provider with a key of each level and the
 // project and environment settings it takes, from the provider block and from the
 // environment variables, by key and by ID. The provider's own requests and the
-// SDK's then work in the IDs of the project and environment, and the provider
-// reads each project and environment a setting names once.
+// SDK's then work in the IDs of the project and environment, the provider's own
+// client has the organization ID of the key's scope, and the provider reads each
+// project and environment a setting names once.
 func TestConfigureByKeyLevel(t *testing.T) {
 	const (
 		projectPath     = "/v2/projects/"
@@ -217,6 +218,9 @@ func TestConfigureByKeyLevel(t *testing.T) {
 			}
 			if got := data.API.EnvironmentID(); got != tt.wantEnvironment {
 				t.Errorf("EnvironmentID() = %q, want %q", got, tt.wantEnvironment)
+			}
+			if got := data.API.OrganizationID(); got != mockpermit.OrganizationID {
+				t.Errorf("OrganizationID() = %q, want %q", got, mockpermit.OrganizationID)
 			}
 			checkReads(t, m, tt.wantReads)
 			if tt.wantEnvironment == "" {
@@ -943,7 +947,7 @@ func testAccKeyScope(t *testing.T) (*permitConfig.PermitContext, *apiclient.Clie
 		t.Fatalf("reading the provider settings: %v", diags)
 	}
 	cfg := newClientConfig(settings.apiKey, settings.apiURL, settings.timeout, "test")
-	scope, err := resolveAPIKeyScope(t.Context(), cfg)
+	scope, _, err := resolveAPIKeyScope(t.Context(), cfg)
 	if err != nil {
 		t.Fatalf("reading the API key scope: %v", err)
 	}

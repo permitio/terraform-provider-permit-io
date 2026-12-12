@@ -23,6 +23,7 @@ import (
 	permitConfig "github.com/permitio/permit-golang/pkg/config"
 	"github.com/permitio/permit-golang/pkg/openapi"
 	"github.com/permitio/permit-golang/pkg/permit"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/api_keys"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/apiclient"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
 	conditionsetrules "github.com/permitio/terraform-provider-permit-io/internal/provider/conditionset_rules"
@@ -230,7 +231,7 @@ func (p *PermitProvider) Configure(ctx context.Context, req provider.ConfigureRe
 
 	tflog.Debug(ctx, "Instantiating Permit.io client")
 	clientConfig := newClientConfig(settings.apiKey, settings.apiURL, settings.timeout, p.version)
-	scope, err := resolveAPIKeyScope(ctx, clientConfig)
+	scope, organizationID, err := resolveAPIKeyScope(ctx, clientConfig)
 	if err != nil {
 		resp.Diagnostics.AddError("Unable to read the Permit.io API key scope",
 			common.RedactCredentials(
@@ -241,9 +242,10 @@ func (p *PermitProvider) Configure(ctx context.Context, req provider.ConfigureRe
 	// The requests the provider sends itself instead of through the SDK go through
 	// the SDK client's HTTP client, to the same URL with the same key.
 	connection := apiclient.Config{
-		HTTPClient: clientConfig.GetHTTPClient(),
-		URL:        clientConfig.GetApiUrl(),
-		Key:        clientConfig.GetToken(),
+		HTTPClient:     clientConfig.GetHTTPClient(),
+		URL:            clientConfig.GetApiUrl(),
+		Key:            clientConfig.GetToken(),
+		OrganizationID: organizationID,
 	}
 	permitContext, diags := resolveTarget(ctx, apiclient.New(connection), scope, settings)
 	resp.Diagnostics.Append(diags...)
@@ -472,9 +474,10 @@ const apiKeyScopePath = "/v2/api-key/scope" //nolint:gosec // G101: a URL path, 
 
 // resolveAPIKeyScope asks the Permit API which organization, project and
 // environment the API key belongs to, and returns the key's level and the IDs of
-// its project and environment, each "" when the key has none. The SDK needs the
-// answer for every call, and the requests the provider sends itself need the
-// project and environment IDs.
+// its project and environment, each "" when the key has none, and the ID of its
+// organization. The SDK needs the answer for every call, the requests the provider
+// sends itself need the project and environment IDs, and the request that creates
+// an API key needs the organization ID.
 // Asking here fails Configure, before any object is read, with the API's status,
 // its message and a hint. Left to ask on its first call, the SDK reports a failure
 // without the API's message. An error answer is returned as a common.APIStatusError,
@@ -482,7 +485,7 @@ const apiKeyScopePath = "/v2/api-key/scope" //nolint:gosec // G101: a URL path, 
 // describes it as it describes the errors of the provider's other requests.
 func resolveAPIKeyScope(
 	ctx context.Context, cfg *permitConfig.PermitConfig,
-) (*permitConfig.PermitContext, error) {
+) (*permitConfig.PermitContext, string, error) {
 	client := openapi.NewAPIClient(api.NewClientConfig(cfg))
 	scope, httpResp, err := client.APIKeysApi.GetApiKeyScope(ctx).Execute()
 	if err != nil {
@@ -491,19 +494,22 @@ func resolveAPIKeyScope(
 			errors.As(err, &apiErr) {
 			err = common.NewAPIStatusError(httpResp.StatusCode, apiErr.Body(), cfg.GetToken())
 		}
-		return nil, fmt.Errorf("GET %s: %w", apiKeyScopePath, err)
+		return nil, "", fmt.Errorf("GET %s: %w", apiKeyScopePath, err)
 	}
+	organizationID := scope.GetOrganizationId()
 	projectID, environmentID := scope.GetProjectId(), scope.GetEnvironmentId()
 	// A scope with an environment and no project, which the API does not send,
 	// counts as organization-level.
 	switch {
 	case projectID != "" && environmentID != "":
 		return permitConfig.NewPermitContext(permitConfig.EnvironmentAPIKeyLevel, projectID,
-			environmentID), nil
+			environmentID), organizationID, nil
 	case projectID != "":
-		return permitConfig.NewPermitContext(permitConfig.ProjectAPIKeyLevel, projectID, ""), nil
+		return permitConfig.NewPermitContext(permitConfig.ProjectAPIKeyLevel, projectID, ""),
+			organizationID, nil
 	default:
-		return permitConfig.NewPermitContext(permitConfig.OrganizationAPIKeyLevel, "", ""), nil
+		return permitConfig.NewPermitContext(permitConfig.OrganizationAPIKeyLevel, "", ""),
+			organizationID, nil
 	}
 }
 
@@ -563,6 +569,7 @@ func (p *PermitProvider) Resources(_ context.Context) []func() resource.Resource
 		groups.NewMemberResource,
 		groups.NewNestingResource,
 		projects.NewProjectResource,
+		api_keys.NewAPIKeyResource,
 	}
 }
 
@@ -573,6 +580,7 @@ func (p *PermitProvider) DataSources(_ context.Context) []func() datasource.Data
 		conditionsets.NewConditionSetDataSource,
 		users.NewUserDataSource,
 		user_attributes.NewUserAttributeDataSource,
+		api_keys.NewEnvironmentKeyDataSource,
 	}
 }
 

@@ -24,6 +24,8 @@ const (
 	mockElementsPath = "/v2/elements/" + mockpermit.ProjectID + "/" + mockpermit.EnvironmentID
 	// mockEnvironmentsPath is where the environments of the mock's project are.
 	mockEnvironmentsPath = "/v2/projects/" + mockpermit.ProjectID + "/envs"
+	// mockAPIKeysPath is where the mock serves the API keys.
+	mockAPIKeysPath = "/v2/api-key" //nolint:gosec // G101: a URL path, not a key.
 )
 
 // deletedObjectCase is one resource type in the tests of objects deleted outside
@@ -692,8 +694,32 @@ resource "permitio_group_resource_instance_role_assignment" "readers" {
 			stored:     "projects/billing",
 			deletePath: "/v2/projects/billing",
 		},
+		{
+			// The mock stores a named API key under its name; the ID is the first
+			// the mock gives.
+			name:       "API key",
+			routes:     []mockpermit.Routes{mockpermit.APIKeys},
+			setup:      noSetup,
+			config:     ciAPIKeyConfig,
+			address:    "permitio_api_key.ci",
+			readPath:   mockAPIKeysPath + "/${id}",
+			stored:     "api_keys/ci",
+			deletePath: mockAPIKeysPath + "/" + mockpermit.ObjectID(1),
+		},
 	}
 }
+
+// ciAPIKeyConfig is an API key of the mock's environment, named by the keys of
+// the environment and its project.
+const ciAPIKeyConfig = `
+resource "permitio_api_key" "ci" {
+  name         = "ci"
+  object_type  = "env"
+  project      = "` + mockpermit.ProjectKey + `"
+  environment  = "` + mockpermit.EnvironmentKey + `"
+  access_level = "read"
+}
+`
 
 // usersElementsConfig is a user management Elements config that shows the admin
 // role at the first level and has a webhook without a bearer token, which an

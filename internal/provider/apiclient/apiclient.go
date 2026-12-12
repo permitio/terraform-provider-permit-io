@@ -29,6 +29,8 @@ type Config struct {
 	URL string
 	// Key is the API key, which every request carries and every error redacts.
 	Key string
+	// OrganizationID is the ID of the organization of the API key's scope.
+	OrganizationID string
 	// ProjectID and EnvironmentID are the IDs of the project and environment that
 	// the provider manages: those of the API key's scope, or those its project and
 	// environment arguments name. Each is empty when the provider has none, which a
@@ -45,6 +47,11 @@ type Client struct {
 // New returns a client that sends its requests through config.
 func New(config Config) *Client {
 	return &Client{config: config}
+}
+
+// OrganizationID returns the ID of the organization of the API key's scope.
+func (c *Client) OrganizationID() string {
+	return c.config.OrganizationID
 }
 
 // ProjectID returns the ID of the project that the provider manages, or "" when
@@ -82,6 +89,12 @@ func (c *Client) ElementsURL(segments ...string) string {
 // of a URL that needs one.
 func (c *Client) ProjectsURL(segments ...string) string {
 	return c.config.URL + "/v2/projects" + joinSegments(segments)
+}
+
+// APIKeysURL returns the URL of segments under /v2/api-key, with each segment
+// escaped as one path segment.
+func (c *Client) APIKeysURL(segments ...string) string {
+	return c.config.URL + "/v2/api-key" + joinSegments(segments)
 }
 
 // scopedURL returns the URL of segments under /v2/<area>/<project>/<environment>.

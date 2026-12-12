@@ -392,6 +392,9 @@ func TestURLs(t *testing.T) {
 		{"projects", client.ProjectsURL("p/1", "envs"),
 			"https://api.example.com/v2/projects/p%2F1/envs"},
 		{"projects without segments", client.ProjectsURL(), "https://api.example.com/v2/projects"},
+		{"API keys", client.APIKeysURL("p/1", "e 1"),
+			"https://api.example.com/v2/api-key/p%2F1/e%201"},
+		{"API keys without segments", client.APIKeysURL(), "https://api.example.com/v2/api-key"},
 	}
 	for _, tt := range tests {
 		if tt.got != tt.want {
@@ -400,19 +403,21 @@ func TestURLs(t *testing.T) {
 	}
 }
 
-// TestScopeIDs checks that the client returns the project and environment IDs of
-// its configuration, and "" for each it has none of.
+// TestScopeIDs checks that the client returns the organization, project and
+// environment IDs of its configuration, and "" for each it has none of.
 func TestScopeIDs(t *testing.T) {
-	client := New(Config{ProjectID: "proj", EnvironmentID: "env"})
-	project, environment := client.ProjectID(), client.EnvironmentID()
-	if project != "proj" || environment != "env" {
-		t.Errorf("ProjectID(), EnvironmentID() = %q, %q, want \"proj\", \"env\"", project,
-			environment)
+	client := New(Config{OrganizationID: "org", ProjectID: "proj", EnvironmentID: "env"})
+	organization, project, environment := client.OrganizationID(), client.ProjectID(),
+		client.EnvironmentID()
+	if organization != "org" || project != "proj" || environment != "env" {
+		t.Errorf("OrganizationID(), ProjectID(), EnvironmentID() = %q, %q, %q, want "+
+			"\"org\", \"proj\", \"env\"", organization, project, environment)
 	}
 	client = New(Config{})
-	if project, environment = client.ProjectID(), client.EnvironmentID(); project != "" ||
-		environment != "" {
-		t.Errorf("ProjectID(), EnvironmentID() without a scope = %q, %q, want none",
-			project, environment)
+	organization, project, environment = client.OrganizationID(), client.ProjectID(),
+		client.EnvironmentID()
+	if organization != "" || project != "" || environment != "" {
+		t.Errorf("OrganizationID(), ProjectID(), EnvironmentID() without a scope = %q, %q, "+
+			"%q, want none", organization, project, environment)
 	}
 }

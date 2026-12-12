@@ -238,6 +238,49 @@ resource "permitio_project" "this" {
 				{"key", "payments"}, {"urn_namespace", "billing-eu"},
 			},
 		},
+		{
+			// Every argument of an API key forces replacement, but a change of
+			// project or environment between the key and the ID of the same one
+			// updates only the state, so Update does not fail like a replace-only
+			// resource's.
+			resourceType: "permitio_api_key",
+			routes:       []mockpermit.Routes{mockpermit.APIKeys, mockpermit.Environments},
+			config: func(v map[string]string) string {
+				// Only a key of an environment takes environment, so the change of
+				// object_type to project removes it too.
+				environment := ""
+				if v["object_type"] == "env" {
+					environment = fmt.Sprintf("  environment  = %q\n", v["environment"])
+				}
+				return fmt.Sprintf(`
+resource "permitio_environment" "other" {
+  project = %q
+  key     = %q
+  name    = "Other"
+}
+
+resource "permitio_api_key" "this" {
+  name         = %q
+  object_type  = %q
+  project      = %q
+%s  access_level = %q
+  depends_on   = [permitio_environment.other]
+}
+`, mockpermit.OtherProjectKey, mockpermit.OtherEnvironmentKey, v["name"],
+					v["object_type"], v["project"], environment, v["access_level"])
+			},
+			base: map[string]string{
+				"name": "ci", "object_type": "env", "project": mockpermit.ProjectKey,
+				"environment": mockpermit.EnvironmentKey, "access_level": "read",
+			},
+			// The other environment's key names an environment of the mock's
+			// project and of the other project, which the configuration creates.
+			changes: []attributeChange{
+				{"name", "build"}, {"access_level", "write"},
+				{"environment", mockpermit.OtherEnvironmentKey},
+				{"project", mockpermit.OtherProjectKey}, {"object_type", "project"},
+			},
+		},
 	}
 }
 

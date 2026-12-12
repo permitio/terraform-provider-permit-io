@@ -53,6 +53,17 @@ func ConfigureWithoutEnvironment(
 	return providerData(request.ProviderData, "Resource", &response.Diagnostics)
 }
 
+// ConfigureDataSourceWithoutEnvironment returns the provider data of a data source
+// that reads objects outside the provider's environment, such as the API key of an
+// environment it names, or nil before the provider is configured, when Terraform
+// validates a configuration. Unlike ConfigureDataSource, it takes provider data
+// without an environment.
+func ConfigureDataSourceWithoutEnvironment(
+	_ context.Context, request datasource.ConfigureRequest, response *datasource.ConfigureResponse,
+) *Data {
+	return providerData(request.ProviderData, "Data Source", &response.Diagnostics)
+}
+
 // environmentData returns data as the provider data, as providerData does. It adds
 // an error to diags and returns nil for provider data without an environment,
 // which a project-level or organization-level API key gives when no environment is

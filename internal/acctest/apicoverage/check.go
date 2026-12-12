@@ -14,10 +14,10 @@ type minimums struct {
 
 // defaultMinimums hold for the Permit API spec, the SDK and the provider as they
 // are. The spec has 263 operations with 43 tags, the SDK's generated client 178
-// operations, and the provider 45 SDK call sites, 24 resources and 5 data sources.
+// operations, and the provider 45 SDK call sites, 25 resources and 6 data sources.
 var defaultMinimums = minimums{
-	operations: 250, tags: 40, sdkCallSites: 40, clientOperations: 150, resources: 24,
-	dataSources: 5,
+	operations: 250, tags: 40, sdkCallSites: 40, clientOperations: 150, resources: 25,
+	dataSources: 6,
 }
 
 // specSentinels returns why a spec is too small to be the Permit API's.
