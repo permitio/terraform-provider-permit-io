@@ -4,6 +4,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -132,4 +133,37 @@ func checkExampleDeclares(t *testing.T, path, kind, name string) {
 		}
 	}
 	t.Errorf("%s declares no %s %q block", path, kind, name)
+}
+
+// importCommand matches a terraform import command in an example import.sh and
+// captures the address it imports into.
+var importCommand = regexp.MustCompile(`(?m)^terraform import (\S+) `)
+
+// TestExampleImportAddressesAreUnique fails when one import.sh imports two objects
+// into the same address: Terraform refuses the second import, because the address
+// is already in the state, so a reader who runs the commands as written fails.
+func TestExampleImportAddressesAreUnique(t *testing.T) {
+	scripts, err := filepath.Glob(filepath.Join(examplesDir, "resources", "*", "import.sh"))
+	if err != nil {
+		t.Fatalf("finding the import examples: %v", err)
+	}
+	if len(scripts) == 0 {
+		t.Fatalf("found no %s/resources/*/import.sh; the examples were moved or deleted",
+			examplesDir)
+	}
+	for _, script := range scripts {
+		content, err := os.ReadFile(script)
+		if err != nil {
+			t.Fatalf("reading %s: %v", script, err)
+		}
+		seen := map[string]bool{}
+		for _, match := range importCommand.FindAllStringSubmatch(string(content), -1) {
+			address := match[1]
+			if seen[address] {
+				t.Errorf("%s imports into %s twice; give each import its own address, "+
+					"such as one that the example's resource.tf declares", script, address)
+			}
+			seen[address] = true
+		}
+	}
 }
