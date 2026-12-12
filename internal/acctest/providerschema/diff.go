@@ -58,6 +58,11 @@ func (c Change) String() string {
 // or plan modifier, or another changed default, is listed as non-breaking. Attributes and
 // blocks under a removed or added parent are covered by the parent's change and
 // not listed again.
+//
+// Diff compares schemas, not code: a check added inside an existing ValidateConfig
+// or ModifyPlan method, or a validator or plan modifier that changes what it does
+// while its Go type and description stay the same, is not reported. Review those by
+// hand.
 func Diff(base, head Snapshot) []Change {
 	d := differ{}
 	d.subject = "provider"
