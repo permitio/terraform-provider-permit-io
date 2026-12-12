@@ -239,17 +239,17 @@ func TestAccResourceInstanceRoleAssignment(t *testing.T) {
 // permitio_group_resource_instance_role_assignment assigns a resource role to a group
 // on a resource instance, keeps it through a refresh that plans nothing and an
 // import by group:role:resource:resource_instance:tenant, with the tenant by key or
-// by ID, and removes it when it leaves the configuration while the group, role and
-// instance still exist. An import with a tenant that is not the group's fails. A
-// permitio_group of the tenant makes the group, and the assignment names it by the
-// group's key, so Terraform creates the group first and destroys it last. The group
-// has the default group resource type, group, which Permit creates with its member
-// role when they do not exist, and which the test neither makes nor removes.
+// by ID, which stores the tenant's key, and removes it when it leaves the
+// configuration while the group, role and instance still exist. An import with a
+// tenant that is not the group's fails. A permitio_group of the tenant makes the
+// group, and the assignment names it by the group's key, so Terraform creates the
+// group first and destroys it last. The group has the default group resource type,
+// group, which Permit creates with its member role when they do not exist, and
+// which the test neither makes nor removes.
 func TestAccGroupResourceInstanceRoleAssignment(t *testing.T) {
 	testID := acctest.RandomWithPrefix(testAccKeyPrefix)
 	objects := newTestAccAssignmentObjects(testID)
 	group := testID + "-team"
-	var tenantID string
 	const address = "permitio_group_resource_instance_role_assignment.team"
 	withGroup := objects.config(fmt.Sprintf(`
 		resource "permitio_group" "team" {
@@ -305,18 +305,15 @@ func TestAccGroupResourceInstanceRoleAssignment(t *testing.T) {
 				ResourceName: address,
 				ImportState:  true,
 				ImportStateIdFunc: func(s *terraform.State) (string, error) {
-					tenantID = s.RootModule().Resources["permitio_tenant.acme"].Primary.ID
+					tenantID := s.RootModule().Resources["permitio_tenant.acme"].Primary.ID
+					if tenantID == "" || tenantID == objects.tenant {
+						return "", fmt.Errorf("the tenant's id is %q, want its ID", tenantID)
+					}
 					return strings.Join([]string{
 						group, objects.role, objects.resource, objects.instance, tenantID,
 					}, ":"), nil
 				},
-				ImportStateCheck: func(states []*terraform.InstanceState) error {
-					if len(states) != 1 || states[0].Attributes["tenant"] != tenantID {
-						return fmt.Errorf("imported %v, want one assignment with tenant %s",
-							states, tenantID)
-					}
-					return nil
-				},
+				ImportStateVerify: true,
 			},
 			{
 				ResourceName: address,
