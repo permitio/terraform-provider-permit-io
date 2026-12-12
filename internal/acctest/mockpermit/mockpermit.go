@@ -152,6 +152,9 @@ type Server struct {
 	muxes []*http.ServeMux
 	// keyLevel is the level of the API key whose scope the fake reports.
 	keyLevel KeyLevel
+	// deletedEnvironmentKeys maps "project ID:environment key" to the ID of the
+	// environment with that key that Environments deleted; see Environments.
+	deletedEnvironmentKeys map[string]string
 }
 
 // New starts a fake Permit API that serves the API key scope and the given route
@@ -164,9 +167,10 @@ type Server struct {
 func New(t testing.TB, sets ...Routes) *Server {
 	t.Helper()
 	s := &Server{
-		t:       t,
-		hits:    map[string]int{},
-		objects: map[string]map[string]map[string]any{},
+		t:                      t,
+		hits:                   map[string]int{},
+		objects:                map[string]map[string]map[string]any{},
+		deletedEnvironmentKeys: map[string]string{},
 	}
 	// The SDK asks for the scope on its own, so this route names no operation.
 	s.handle(route{pattern: "GET " + scopePath, handle: (*Server).getAPIKeyScope})

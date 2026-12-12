@@ -118,7 +118,18 @@ func (d *EnvironmentKeyDataSource) Read(ctx context.Context, request datasource.
 		return
 	}
 
-	read, err := d.client.readEnvironmentKey(ctx, project, environment)
+	// The key's read resolves an environment named by key through a cache that a
+	// delete does not clear, so it would answer 404 for an hour for a new
+	// environment with a deleted one's key; the environment's own read does not.
+	scope, err := d.client.readEnvironment(ctx, project, environment)
+	if err != nil {
+		response.Diagnostics.AddError("Unable to read "+environmentKeyObjectType,
+			common.APIErrorDetail("read", environmentKeyObjectType, project+":"+environment,
+				err))
+		return
+	}
+
+	read, err := d.client.readEnvironmentKey(ctx, project, scope.ID)
 	if err != nil {
 		response.Diagnostics.AddError("Unable to read "+environmentKeyObjectType,
 			common.APIErrorDetail("read", environmentKeyObjectType, project+":"+environment,

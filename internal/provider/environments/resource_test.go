@@ -92,7 +92,7 @@ resource "permitio_environment" "staging" {
 					resource.TestCheckNoResourceAttr(address, "description"),
 					resource.TestCheckNoResourceAttr(address, "custom_branch_name"),
 					resource.TestCheckResourceAttr(address, "project", mockpermit.ProjectID),
-					m.CheckRequests(http.MethodPatch, environmentsPath+"/staging",
+					m.CheckRequests(http.MethodPatch, environmentsPath+"/"+mockpermit.ObjectID(1),
 						`{"name": "Stage", "description": null, "custom_branch_name": null}`),
 				),
 			},
@@ -111,9 +111,44 @@ resource "permitio_environment" "staging" {
 		},
 	})
 
-	if got := len(m.Requests(http.MethodDelete, environmentsPath+"/staging")); got != 1 {
+	deletes := m.Requests(http.MethodDelete, environmentsPath+"/"+mockpermit.ObjectID(1))
+	if got := len(deletes); got != 1 {
 		t.Errorf("destroy sent %d deletes of the environment, want 1", got)
 	}
+}
+
+// TestEnvironmentRecreatedWithTheSameKey replaces an environment with one of the
+// same key, then updates and destroys the new one. The API resolves an environment
+// named by key through a cache that a delete does not clear, so for an hour an
+// update or a delete by the key answers 404 for the old environment; the provider
+// sends both by ID, so the update reaches the new environment and the destroy
+// deletes it instead of taking the 404 as already deleted.
+func TestEnvironmentRecreatedWithTheSameKey(t *testing.T) {
+	m := mockpermit.New(t, mockpermit.Environments)
+	m.SetKeyLevel(mockpermit.ProjectLevel)
+
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: providerFactories,
+		CheckDestroy:             m.CheckEmpty,
+		Steps: []resource.TestStep{
+			{Config: stagingConfig("")},
+			{
+				Config: stagingConfig(""),
+				Taint:  []string{address},
+				Check:  resource.TestCheckResourceAttr(address, "id", mockpermit.ObjectID(2)),
+			},
+			{
+				Config: stagingConfig(`description = "Recreated"`),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(address, "description", "Recreated"),
+					m.CheckRequests(http.MethodPatch,
+						environmentsPath+"/"+mockpermit.ObjectID(2),
+						`{"name": "Staging", "description": "Recreated",
+						"custom_branch_name": null}`),
+				),
+			},
+		},
+	})
 }
 
 // TestEnvironmentProjectByKeyOrID creates an environment in the project that its

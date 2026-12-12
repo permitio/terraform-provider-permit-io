@@ -321,7 +321,7 @@ resource "permitio_environment" "this" {
 `
 	elementsPath := "/v2/elements/" + mockpermit.ProjectID + "/" + mockpermit.EnvironmentID +
 		"/config/this"
-	environmentPath := "/v2/projects/" + mockpermit.ProjectID + "/envs/this"
+	environmentPath := "/v2/projects/" + mockpermit.ProjectID + "/envs/" + mockpermit.ObjectID(1)
 	actionGroupConfig := documentResourceConfig + `
 resource "permitio_resource_action_group" "this" {
   resource = permitio_resource.document.key

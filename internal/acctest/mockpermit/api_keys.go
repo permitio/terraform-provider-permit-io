@@ -31,7 +31,8 @@ const apiKeyCollection = "api_keys"
 //
 // The environment's own key, which the API gives each environment, is not stored:
 // its ID and secret are EnvironmentAPIKeyID and EnvironmentAPIKeySecret of the
-// environment's ID, and it is not found once the environment is gone. The
+// environment's ID, and it is not found once the environment is gone, nor by the
+// key of an environment that the fake deleted (see Environments). The
 // wildcards of the project and environment routes are named project and
 // environment, not proj_id and env_id as the API names them, because inScope fails
 // the test for a proj_id or env_id other than the fake's, and these routes read any
@@ -227,6 +228,9 @@ func (s *Server) pathAPIKey(w http.ResponseWriter, r *http.Request) (
 func (s *Server) getEnvironmentAPIKey(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.deletedEnvironmentKey(w, r) {
+		return
+	}
 	_, environment, ok := s.pathEnvironment(w, r)
 	if !ok {
 		return

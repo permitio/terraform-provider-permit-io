@@ -397,7 +397,7 @@ func (r *EnvironmentResource) Update(ctx context.Context, request resource.Updat
 		return
 	}
 
-	updated, err := r.client.update(ctx, state.projectRef(), state.Key.ValueString(),
+	updated, err := r.client.update(ctx, state.projectRef(), state.Id.ValueString(),
 		environmentUpdate{
 			Name:             plan.Name.ValueString(),
 			Description:      plan.Description.ValueStringPointer(),
@@ -414,6 +414,11 @@ func (r *EnvironmentResource) Update(ctx context.Context, request resource.Updat
 
 // Delete deletes the environment with everything in it. An environment that is
 // already gone counts as deleted.
+//
+// Update and Delete name the environment by ID: the API resolves an environment
+// that a path names by key through a cache that a delete does not clear, so for an
+// hour after an environment is deleted, an update or a delete by its key of a new
+// environment with the same key answers 404.
 func (r *EnvironmentResource) Delete(ctx context.Context, request resource.DeleteRequest,
 	response *resource.DeleteResponse,
 ) {
@@ -423,7 +428,7 @@ func (r *EnvironmentResource) Delete(ctx context.Context, request resource.Delet
 		return
 	}
 
-	err := r.client.delete(ctx, state.projectRef(), state.Key.ValueString())
+	err := r.client.delete(ctx, state.projectRef(), state.Id.ValueString())
 	if err != nil && !common.IsNotFoundErr(err) {
 		response.Diagnostics.AddError("Unable to delete "+objectType,
 			common.APIErrorDetail("delete", objectType, state.Key.ValueString(), err))

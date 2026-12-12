@@ -653,7 +653,7 @@ resource "permitio_group_resource_instance_role_assignment" "readers" {
 			address:    "permitio_environment.staging",
 			readPath:   mockEnvironmentsPath + "/staging",
 			stored:     "environments/" + mockpermit.ProjectKey + ":staging",
-			deletePath: mockEnvironmentsPath + "/staging",
+			deletePath: mockEnvironmentsPath + "/" + mockpermit.ObjectID(1),
 		},
 		{
 			// Removing a user who is not a member succeeds, as in the API.

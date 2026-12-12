@@ -54,12 +54,12 @@ func (c *apiKeyClient) readEnvironment(ctx context.Context, project, environment
 }
 
 // readEnvironmentKey returns the API key that Permit made for the environment
-// named environment in the project named project, each by key or ID, with its
+// with ID environmentID in the project named project, by key or ID, with its
 // secret.
-func (c *apiKeyClient) readEnvironmentKey(ctx context.Context, project, environment string) (
+func (c *apiKeyClient) readEnvironmentKey(ctx context.Context, project, environmentID string) (
 	APIKeyRead, error,
 ) {
 	var read APIKeyRead
-	err := c.api.Do(ctx, http.MethodGet, c.api.APIKeysURL(project, environment), nil, &read)
+	err := c.api.Do(ctx, http.MethodGet, c.api.APIKeysURL(project, environmentID), nil, &read)
 	return read, err
 }

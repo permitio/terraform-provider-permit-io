@@ -30,6 +30,14 @@ var builtInEnvironments = map[string]string{
 // other objects in EnvironmentID. It also reads a project by key or ID, as
 // ScopeLookups does, with which permitio_environment tells a project that does not
 // exist from one the environment is not in. The patterns are written out whole.
+//
+// The API keeps the environment that a key names in a cache for an hour, and a
+// delete clears only the entry by ID, so once an environment is deleted, a request
+// that names a new environment of the project with the same key by that key
+// resolves to the deleted one and answers 404: an update, a delete and the read of
+// the environment's own API key (see APIKeys) do, while a read of the environment
+// itself does not use the cache. The fake answers so for every key of an
+// environment it deleted, for the rest of the test.
 var Environments = Routes{
 	{
 		"POST " + projectPattern + "/envs", "environments.create (HTTP)",
@@ -109,6 +117,9 @@ func (s *Server) updateEnvironment(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.deletedEnvironmentKey(w, r) {
+		return
+	}
 	storedKey, environment, ok := s.pathEnvironment(w, r)
 	if !ok || !s.storedEnvironment(w, r, storedKey, "updates") {
 		return
@@ -120,12 +131,35 @@ func (s *Server) updateEnvironment(w http.ResponseWriter, r *http.Request) {
 func (s *Server) deleteEnvironment(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	storedKey, _, ok := s.pathEnvironment(w, r)
+	if s.deletedEnvironmentKey(w, r) {
+		return
+	}
+	storedKey, environment, ok := s.pathEnvironment(w, r)
 	if !ok || !s.storedEnvironment(w, r, storedKey, "deletes") {
 		return
 	}
 	delete(s.collection(environmentCollection), storedKey)
+	s.deletedEnvironmentKeys[childKey(str(environment, "project_id"), str(environment, "key"))] =
+		str(environment, "id")
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// deletedEnvironmentKey answers 404 and returns true when the path names by key an
+// environment of its project that the fake deleted, as the API's cache of
+// environments by key does; see Environments. The caller holds s.mu.
+func (s *Server) deletedEnvironmentKey(w http.ResponseWriter, r *http.Request) bool {
+	projectID, _, found := s.projectIDKey(r.PathValue("project"))
+	if !found {
+		return false
+	}
+	deletedID, deleted := s.deletedEnvironmentKeys[childKey(projectID,
+		r.PathValue("environment"))]
+	if !deleted {
+		return false
+	}
+	s.writeError(w, http.StatusNotFound, "NOT_FOUND",
+		"environment "+deletedID+" not found")
+	return true
 }
 
 // environmentFieldsValid answers 422 and returns false when the body has a name

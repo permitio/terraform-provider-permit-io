@@ -70,6 +70,46 @@ func TestEnvironmentState(t *testing.T) {
 	wantStoredKeys(t, m, "environments/"+OtherProjectKey+":staging")
 }
 
+// TestEnvironmentKeyOfADeletedEnvironment deletes an environment and creates
+// another with its key in the same project, and checks that an update, a delete
+// and the read of the environment's own API key that name it by that key answer
+// 404, as the API's cache of environments by key does, while a read by key and
+// every request by its ID reach the new environment, and the key of a deleted
+// environment of another project is not affected.
+func TestEnvironmentKeyOfADeletedEnvironment(t *testing.T) {
+	m := New(t, Environments, APIKeys)
+
+	send(t, m, http.MethodPost, environmentsPath, `{"key": "staging", "name": "Staging"}`,
+		http.StatusOK)
+	send(t, m, http.MethodPost, otherEnvironmentsPath, `{"key": "dev", "name": "Dev"}`,
+		http.StatusOK)
+	send(t, m, http.MethodDelete, environmentsPath+"/staging", "", http.StatusNoContent)
+	send(t, m, http.MethodPost, environmentsPath, `{"key": "staging", "name": "Again"}`,
+		http.StatusOK)
+	recreated := environmentsPath + "/" + ObjectID(3)
+
+	wantFields(t, send(t, m, http.MethodGet, environmentsPath+"/staging", "",
+		http.StatusOK), `{"id": "`+ObjectID(3)+`", "name": "Again"}`)
+	wantFields(t, send(t, m, http.MethodPatch, environmentsPath+"/staging",
+		`{"name": "Stale"}`, http.StatusNotFound), `{"error_code": "NOT_FOUND"}`)
+	send(t, m, http.MethodGet, "/v2/api-key/"+ProjectID+"/staging", "", http.StatusNotFound)
+	send(t, m, http.MethodDelete, environmentsPath+"/staging", "", http.StatusNotFound)
+	wantStoredKeys(t, m, "environments/"+OtherProjectKey+":dev",
+		"environments/"+ProjectKey+":staging")
+
+	wantFields(t, send(t, m, http.MethodPatch, recreated, `{"name": "Fresh"}`,
+		http.StatusOK), `{"name": "Fresh"}`)
+	wantFields(t, send(t, m, http.MethodGet, "/v2/api-key/"+ProjectID+"/"+ObjectID(3), "",
+		http.StatusOK), `{"environment_id": "`+ObjectID(3)+`"}`)
+	send(t, m, http.MethodDelete, recreated, "", http.StatusNoContent)
+	send(t, m, http.MethodDelete, otherEnvironmentsPath+"/dev", "", http.StatusNoContent)
+	send(t, m, http.MethodPost, otherEnvironmentsPath, `{"key": "staging", "name": "S"}`,
+		http.StatusOK)
+	send(t, m, http.MethodPatch, otherEnvironmentsPath+"/staging", `{"name": "T"}`,
+		http.StatusOK)
+	wantStoredKeys(t, m, "environments/"+OtherProjectKey+":staging")
+}
+
 // TestEnvironmentBuiltIns reads the environments the fake keeps without storing
 // them, through Environments as through ScopeLookups, and checks that an update or
 // a delete of one fails the test, and that the other project has none of them.

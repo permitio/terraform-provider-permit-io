@@ -12,9 +12,9 @@ import (
 const dataSourceAddress = "data.permitio_environment_api_key.pdp"
 
 // TestEnvironmentAPIKeyInTheProviderProject reads the key of the environment of
-// the provider's API key, by key, in the provider's project, which the data source
-// leaves out, and checks the read's path, the key's ID and secret, and that the
-// project stays unset.
+// the provider's API key, named by key, in the provider's project, which the data
+// source leaves out, and checks that the key is read by the environment's ID, the
+// key's ID and secret, and that the project stays unset.
 func TestEnvironmentAPIKeyInTheProviderProject(t *testing.T) {
 	m := mockpermit.New(t, mockpermit.APIKeys)
 
@@ -35,7 +35,7 @@ data "permitio_environment_api_key" "pdp" {
 						mockpermit.EnvironmentAPIKeySecret(mockpermit.EnvironmentID)),
 					resource.TestCheckNoResourceAttr(dataSourceAddress, "project"),
 					checkReads(m, apiKeysPath+"/"+mockpermit.ProjectID+
-						"/"+mockpermit.EnvironmentKey, 1),
+						"/"+mockpermit.EnvironmentID, 1),
 				),
 			},
 		},
@@ -81,6 +81,48 @@ data "permitio_environment_api_key" "pdp" {
 	})
 }
 
+// TestEnvironmentAPIKeyOfARecreatedEnvironment reads the key of an environment
+// that the data source names by key, replaces the environment with one of the same
+// key and reads again. The API resolves an environment named by key in the key's
+// read through a cache that a delete does not clear, so the data source reads the
+// environment by key first and the key by the environment's ID.
+func TestEnvironmentAPIKeyOfARecreatedEnvironment(t *testing.T) {
+	m := mockpermit.New(t, mockpermit.APIKeys, mockpermit.Environments)
+	m.SetKeyLevel(mockpermit.ProjectLevel)
+	config := `
+resource "permitio_environment" "dev" {
+  key  = "dev"
+  name = "Development"
+}
+
+data "permitio_environment_api_key" "pdp" {
+  environment = permitio_environment.dev.key
+}
+`
+
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: providerFactories,
+		CheckDestroy:             m.CheckEmpty,
+		Steps: []resource.TestStep{
+			{Config: config},
+			{
+				Config: config,
+				Taint:  []string{"permitio_environment.dev"},
+			},
+			{
+				Config: config,
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(dataSourceAddress, "environment", "dev"),
+					resource.TestCheckResourceAttr(dataSourceAddress, "id",
+						mockpermit.EnvironmentAPIKeyID(mockpermit.ObjectID(2))),
+					resource.TestCheckResourceAttr(dataSourceAddress, "secret",
+						mockpermit.EnvironmentAPIKeySecret(mockpermit.ObjectID(2))),
+				),
+			},
+		},
+	})
+}
+
 // TestEnvironmentAPIKeyNeedsAProject checks that, with an organization-level
 // provider key and no project in the provider, a data source without a project
 // fails before any read, with an error that says where to set one.
@@ -110,28 +152,36 @@ data "permitio_environment_api_key" "pdp" {
 	}
 }
 
-// TestEnvironmentAPIKeyReadFails checks that a read of an environment's key that
-// fails reports the project and environment it read.
+// TestEnvironmentAPIKeyReadFails checks that a failed read of the environment,
+// which the data source reads first to find its ID, or of its key reports the
+// project and environment that the data source names.
 func TestEnvironmentAPIKeyReadFails(t *testing.T) {
-	m := mockpermit.New(t, mockpermit.APIKeys)
-	t.Cleanup(m.FailRequests(http.MethodGet,
-		apiKeysPath+"/"+mockpermit.ProjectID+"/"+mockpermit.EnvironmentKey,
-		http.StatusInternalServerError, 0))
+	for name, failing := range map[string]string{
+		"environment": "/v2/projects/" + mockpermit.ProjectID + "/envs/" +
+			mockpermit.EnvironmentKey,
+		"key": apiKeysPath + "/" + mockpermit.ProjectID + "/" + mockpermit.EnvironmentID,
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := mockpermit.New(t, mockpermit.APIKeys)
+			t.Cleanup(m.FailRequests(http.MethodGet, failing, http.StatusInternalServerError, 0))
 
-	resource.UnitTest(t, resource.TestCase{
-		ProtoV6ProviderFactories: providerFactories,
-		CheckDestroy:             m.CheckEmpty,
-		Steps: []resource.TestStep{
-			{
-				Config: `
+			resource.UnitTest(t, resource.TestCase{
+				ProtoV6ProviderFactories: providerFactories,
+				CheckDestroy:             m.CheckEmpty,
+				Steps: []resource.TestStep{
+					{
+						Config: `
 data "permitio_environment_api_key" "pdp" {
   environment = "` + mockpermit.EnvironmentKey + `"
 }
 `,
-				ExpectError: regexp.MustCompile(`Unable to read environment API key(?s:.*)` +
-					`Unable\s+to\s+read\s+environment\s+API\s+key\s+"` + mockpermit.ProjectID +
-					`:` + mockpermit.EnvironmentKey + `":\s+500\s+Internal\s+Server\s+Error`),
-			},
-		},
-	})
+						ExpectError: regexp.MustCompile(
+							`Unable to read environment API key(?s:.*)Unable\s+to\s+read\s+` +
+								`environment\s+API\s+key\s+"` + mockpermit.ProjectID + `:` +
+								mockpermit.EnvironmentKey + `":\s+500\s+Internal\s+Server\s+Error`),
+					},
+				},
+			})
+		})
+	}
 }
