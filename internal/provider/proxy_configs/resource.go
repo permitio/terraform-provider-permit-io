@@ -157,7 +157,10 @@ func (c *proxyConfigResource) Schema(_ context.Context, _ resource.SchemaRequest
 					"list's order: an update also removes the rules added outside Terraform. " +
 					"Terraform does not detect rules reordered outside Terraform: the state keeps " +
 					"the list's order, and the next update of the proxy config restores it in " +
-					"Permit.",
+					"Permit. To group the rules by application, build the list from a map of " +
+					"applications with a for expression and `flatten()`, as the example shows: " +
+					"the `url` and `http_method` pair must then be unique across all " +
+					"applications.",
 				Validators: []validator.List{
 					uniqueMappingRulesValidator{},
 				},
