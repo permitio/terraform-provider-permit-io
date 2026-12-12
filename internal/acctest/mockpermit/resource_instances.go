@@ -14,7 +14,8 @@ const (
 // ResourceInstances serves the resource instance operations
 // permitio_resource_instance calls: create, and get, update and delete by
 // resource:key or ID. A create body names the resource and the tenant by key, and
-// the fake returns the keys and IDs of both, as the API does. An instance without
+// the fake returns the keys and IDs of both, as the API does. A create refuses a
+// key that does not match the spec's pattern. An instance without
 // attributes has the spec's default of none. A PATCH with attributes replaces them
 // whole, so attributes {} clear them, and one without keeps them, as the API does.
 // A delete takes the instance's relationship tuples with it, as the API does. The
@@ -44,9 +45,10 @@ func (s *Server) createResourceInstance(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	key, resourceKey, tenantKey := str(body, "key"), str(body, "resource"), str(body, "tenant")
-	if key == "" || resourceKey == "" || tenantKey == "" {
+	if !apiKeyForm.MatchString(key) || resourceKey == "" || tenantKey == "" {
 		s.writeError(w, http.StatusUnprocessableEntity, "UNPROCESSABLE_ENTITY",
-			"key, resource and tenant are required")
+			"key, resource and tenant are required, and key holds only letters, digits, - "+
+				"and _")
 		return
 	}
 	s.mu.Lock()
