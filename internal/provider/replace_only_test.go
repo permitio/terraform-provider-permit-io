@@ -384,8 +384,84 @@ resource "permitio_group" "this" {
 				{"key", "design"}, {"tenant", "globex"}, {"resource_type", "team"},
 			},
 		},
+		{
+			resourceType: "permitio_group_member",
+			routes: []mockpermit.Routes{
+				mockpermit.Resources, mockpermit.ResourceRoles, mockpermit.Tenants,
+				mockpermit.Groups, mockpermit.Users, mockpermit.GroupMembers,
+			},
+			setup: noSetup,
+			config: func(v map[string]string) string {
+				return threeGroupsConfig + `
+resource "permitio_user" "alice" {
+  key = "alice"
+}
+
+resource "permitio_user" "bob" {
+  key = "bob"
+}
+` + fmt.Sprintf(`
+resource "permitio_group_member" "this" {
+  group = permitio_group.%s.key
+  user  = permitio_user.%s.key
+}
+`, v["group"], v["user"])
+			},
+			base:    map[string]string{"group": "engineering", "user": "alice"},
+			changes: []attributeChange{{"group", "design"}, {"user", "bob"}},
+		},
+		{
+			resourceType: "permitio_group_nesting",
+			routes: []mockpermit.Routes{
+				mockpermit.Resources, mockpermit.ResourceRoles, mockpermit.Tenants,
+				mockpermit.Groups, mockpermit.GroupNesting,
+			},
+			setup: noSetup,
+			config: func(v map[string]string) string {
+				return threeGroupsConfig + fmt.Sprintf(`
+resource "permitio_group_nesting" "this" {
+  parent_group = permitio_group.%s.key
+  child_group  = permitio_group.%s.key
+}
+`, v["parent_group"], v["child_group"])
+			},
+			base: map[string]string{"parent_group": "engineering", "child_group": "platform"},
+			changes: []attributeChange{
+				{"parent_group", "design"}, {"child_group", "engineering"},
+			},
+		},
 	}
 }
+
+// threeGroupsConfig is the engineering, design and platform groups of acme, of the
+// resource type group.
+const threeGroupsConfig = tenantsConfig + `
+resource "permitio_resource" "group" {
+  key  = "group"
+  name = "Group"
+  actions = {
+    join = { name = "Join" }
+  }
+}
+
+resource "permitio_group" "engineering" {
+  key           = "engineering"
+  tenant        = permitio_tenant.acme.key
+  resource_type = permitio_resource.group.key
+}
+
+resource "permitio_group" "design" {
+  key           = "design"
+  tenant        = permitio_tenant.acme.key
+  resource_type = permitio_resource.group.key
+}
+
+resource "permitio_group" "platform" {
+  key           = "platform"
+  tenant        = permitio_tenant.acme.key
+  resource_type = permitio_resource.group.key
+}
+`
 
 // groupTypesConfig is two resource types of groups, group and team. Permit adds
 // the member role that a group's members hold.

@@ -40,3 +40,35 @@ func (g groupRead) resourceType() string {
 	}
 	return *g.ResourceType
 }
+
+// memberModel is the state of a permitio_group_member.
+type memberModel struct {
+	Id    types.String `tfsdk:"id"`
+	Group types.String `tfsdk:"group"`
+	User  types.String `tfsdk:"user"`
+}
+
+// memberBody is the body of the requests that add a user to a group and remove
+// it, a GroupAssignUser.
+type memberBody struct {
+	Tenant string `json:"tenant"`
+}
+
+// listedMember is a user of a group, as the group's user list gives it.
+type listedMember struct {
+	ID  string `json:"id"`
+	Key string `json:"key"`
+}
+
+// nestingModel is the state of a permitio_group_nesting.
+type nestingModel struct {
+	Id          types.String `tfsdk:"id"`
+	ParentGroup types.String `tfsdk:"parent_group"`
+	ChildGroup  types.String `tfsdk:"child_group"`
+}
+
+// childBody is the body of the requests that make a group the child of another and
+// undo it, a GroupAssignment.
+type childBody struct {
+	Key string `json:"group_instance_key"`
+}

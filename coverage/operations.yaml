@@ -154,10 +154,10 @@ operations:
   update_user_attribute: {status: equivalent, surface: [permitio_user_attribute], reason: alternate-form}
   # Groups
   list_direct_group: {status: equivalent, surface: [permitio_group], reason: list-variant}
-  get_direct_group: {status: covered, surface: [permitio_group, permitio_group_resource_instance_role_assignment], calls: ["groups.read (HTTP)", "group_resource_instance_role_assignments.groupTenant (HTTP)"]}
-  list_group_children: {status: excluded, reason: not-planned}
-  list_group_parents: {status: excluded, reason: not-planned}
-  list_group_users: {status: excluded, reason: not-planned}
+  get_direct_group: {status: covered, surface: [permitio_group, permitio_group_resource_instance_role_assignment, permitio_group_member], calls: ["groups.read (HTTP)", "group_resource_instance_role_assignments.groupTenant (HTTP)"]}
+  list_group_children: {status: covered, surface: [permitio_group_nesting], calls: ["groups.findChild (HTTP)"]}
+  list_group_parents: {status: equivalent, surface: [permitio_group_nesting], reason: list-variant}
+  list_group_users: {status: covered, surface: [permitio_group_member], calls: ["groups.hasMember (HTTP)"]}
   list_group_roles: {status: covered, surface: [permitio_group_resource_instance_role_assignment], calls: ["group_resource_instance_role_assignments.findRole (HTTP)"]}
   assign_role_to_group: {status: covered, surface: [permitio_group_resource_instance_role_assignment], calls: ["group_resource_instance_role_assignments.Create (HTTP)"]}
   remove_role_from_group: {status: covered, surface: [permitio_group_resource_instance_role_assignment], calls: ["group_resource_instance_role_assignments.Delete (HTTP)"]}
@@ -165,10 +165,10 @@ operations:
   delete_group: {status: covered, surface: [permitio_group], calls: ["groups.delete (HTTP)"]}
   list_group: {status: excluded, reason: deprecated}
   create_group: {status: covered, surface: [permitio_group], calls: ["groups.create (HTTP)"]}
-  assign_user_to_group: {status: excluded, reason: not-planned}
-  remove_user_from_group: {status: excluded, reason: not-planned}
-  assign_group_to_group: {status: excluded, reason: not-planned}
-  remove_group_from_group: {status: excluded, reason: not-planned}
+  assign_user_to_group: {status: covered, surface: [permitio_group_member], calls: ["groups.addMember (HTTP)"]}
+  remove_user_from_group: {status: covered, surface: [permitio_group_member], calls: ["groups.removeMember (HTTP)"]}
+  assign_group_to_group: {status: covered, surface: [permitio_group_nesting], calls: ["groups.addChild (HTTP)"]}
+  remove_group_from_group: {status: covered, surface: [permitio_group_nesting], calls: ["groups.removeChild (HTTP)"]}
   # Users
   list_users: {status: equivalent, surface: [permitio_user, data.permitio_user], reason: list-variant}
   create_user: {status: covered, surface: [permitio_user], calls: ["users.create (HTTP)"]}

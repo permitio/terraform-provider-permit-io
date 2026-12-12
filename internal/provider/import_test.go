@@ -57,6 +57,8 @@ func importCases() map[string]importCase {
 		"role derivation conditions": {id: "file:editor", identifier: "role"},
 		"Elements config":            {id: "users"},
 		"environment":                {id: "staging"},
+		"group member":               {id: "engineering:alice"},
+		"group nesting":              {id: "engineering:platform"},
 	}
 }
 
@@ -169,6 +171,16 @@ func TestImportRejectsMalformedIDs(t *testing.T) {
 		"permitio_environment": {
 			ids:    []string{"", "billing:staging:x", ":staging", "billing:"},
 			format: `"project:environment" or "environment"`,
+		},
+		"permitio_group_member": {
+			ids:    []string{"", "engineering", "engineering:alice:x", ":alice", "engineering:"},
+			format: `"group:user"`,
+		},
+		"permitio_group_nesting": {
+			ids: []string{
+				"", "engineering", "engineering:platform:x", ":platform", "engineering:",
+			},
+			format: `"parent_group:child_group"`,
 		},
 		// The IDs below are checked against the example of the format that the
 		// errors of these resource types give.

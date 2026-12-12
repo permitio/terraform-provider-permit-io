@@ -1,6 +1,7 @@
 // Package groups implements permitio_group, a group of users that roles are
 // assigned to as one, which Permit keeps as a resource instance of a group
-// resource type.
+// resource type; permitio_group_member, a user's membership of a group; and
+// permitio_group_nesting, a group nested in another.
 package groups
 
 import (

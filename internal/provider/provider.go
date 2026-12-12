@@ -559,6 +559,8 @@ func (p *PermitProvider) Resources(_ context.Context) []func() resource.Resource
 		role_derivations.NewRoleDerivationConditionsResource,
 		elements_configs.NewElementsConfigResource,
 		environments.NewEnvironmentResource,
+		groups.NewMemberResource,
+		groups.NewNestingResource,
 	}
 }
 

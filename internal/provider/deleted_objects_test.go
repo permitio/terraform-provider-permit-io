@@ -651,6 +651,37 @@ resource "permitio_group_resource_instance_role_assignment" "readers" {
 			stored:     "environments/" + mockpermit.ProjectKey + ":staging",
 			deletePath: mockEnvironmentsPath + "/staging",
 		},
+		{
+			// Removing a user who is not a member succeeds, as in the API.
+			name: "group member",
+			routes: []mockpermit.Routes{
+				mockpermit.Resources, mockpermit.ResourceRoles, mockpermit.Tenants,
+				mockpermit.Groups, mockpermit.Users, mockpermit.GroupMembers,
+			},
+			setup:      noSetup,
+			config:     engineeringGroupConfig + aliceMemberConfig,
+			address:    "permitio_group_member.alice",
+			readPath:   mockSchemaPath + "/groups/engineering/users",
+			stored:     "group_members/group:engineering:alice",
+			deletePath: mockSchemaPath + "/groups/engineering/users/alice",
+		},
+		{
+			name: "group nesting",
+			routes: []mockpermit.Routes{
+				mockpermit.Resources, mockpermit.ResourceRoles, mockpermit.Tenants,
+				mockpermit.Groups, mockpermit.GroupNesting,
+			},
+			setup:    noSetup,
+			config:   engineeringGroupConfig + platformNestingConfig,
+			address:  "permitio_group_nesting.engineering_platform",
+			readPath: mockSchemaPath + "/groups/engineering/children",
+			stored:   "group_links/group:engineering:group:platform",
+			// What the API answers to undoing a nesting that does not exist is
+			// unconfirmed. It answers 404 when the parent is gone, which takes its
+			// links with it.
+			goneBeforeDestroy: []string{"groups/group:engineering"},
+			deletePath:        mockSchemaPath + "/groups/engineering/assign_group",
+		},
 	}
 }
 
@@ -755,6 +786,34 @@ resource "permitio_group" "engineering" {
   key           = "engineering"
   tenant        = permitio_tenant.acme.key
   resource_type = permitio_resource.group.key
+}
+`
+
+// aliceMemberConfig is the user alice, a member of the engineering group of
+// engineeringGroupConfig.
+const aliceMemberConfig = `
+resource "permitio_user" "alice" {
+  key = "alice"
+}
+
+resource "permitio_group_member" "alice" {
+  group = permitio_group.engineering.key
+  user  = permitio_user.alice.key
+}
+`
+
+// platformNestingConfig is the platform group of acme, nested in the engineering
+// group of engineeringGroupConfig.
+const platformNestingConfig = `
+resource "permitio_group" "platform" {
+  key           = "platform"
+  tenant        = permitio_tenant.acme.key
+  resource_type = permitio_resource.group.key
+}
+
+resource "permitio_group_nesting" "engineering_platform" {
+  parent_group = permitio_group.engineering.key
+  child_group  = permitio_group.platform.key
 }
 `
 

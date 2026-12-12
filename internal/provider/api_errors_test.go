@@ -376,5 +376,15 @@ func apiErrorCases() map[string]apiErrorCase {
 				from: `name = "Staging"`, to: `name = "Stage"`,
 			},
 		},
+		"group member": {
+			object:       `group member "engineering:alice"`,
+			createPath:   mockSchemaPath + "/groups/engineering/users/alice",
+			createMethod: http.MethodPut,
+		},
+		"group nesting": {
+			object:       `group nesting "engineering:platform"`,
+			createPath:   mockSchemaPath + "/groups/engineering/assign_group",
+			createMethod: http.MethodPut,
+		},
 	}
 }

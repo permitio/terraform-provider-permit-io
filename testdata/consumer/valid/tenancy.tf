@@ -63,6 +63,22 @@ resource "permitio_group_resource_instance_role_assignment" "writers_own_policie
   tenant            = permitio_tenant.main.key
 }
 
+resource "permitio_group" "reviewers" {
+  key    = "reviewers"
+  tenant = permitio_tenant.main.key
+}
+
+# The members of reviewers become members of writers.
+resource "permitio_group_nesting" "reviewers_writers" {
+  parent_group = permitio_group.reviewers.key
+  child_group  = permitio_group.writers.key
+}
+
+resource "permitio_group_member" "deploy_bot_reviews" {
+  group = permitio_group.reviewers.key
+  user  = permitio_user.deploy_bot.key
+}
+
 resource "permitio_tenant" "billing_staging" {
   provider = permitio.billing_staging
   key      = "main"

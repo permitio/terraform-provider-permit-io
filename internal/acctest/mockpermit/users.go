@@ -28,8 +28,9 @@ var emailDisplayNameForm = regexp.MustCompile(`^[^<>]*<([^<>]*)>\s*$`)
 // it has, an explicit null included, and replaces the attributes whole, as the API
 // replaces a tenant's. Like the API, it stores an email without a display name or
 // the spaces around the address, and with the domain in lowercase. Deleting a user
-// deletes its role assignments, as the API does. The fake leaves the user's roles and tenants out of the user it returns,
-// since the provider never reads them, and fails the test on a create that sets
+// deletes its role assignments and its group memberships, as the API does. The
+// fake leaves the user's roles and tenants out of the user it returns, since the
+// provider never reads them, and fails the test on a create that sets
 // role_assignments, which it does not model, and on null attributes, whose effect
 // is unconfirmed.
 var Users = Routes{
@@ -122,6 +123,10 @@ func (s *Server) deleteUser(w http.ResponseWriter, r *http.Request) {
 	maps.DeleteFunc(s.collection(roleAssignmentCollection),
 		func(_ string, assignment map[string]any) bool {
 			return assignment["user_id"] == user["id"]
+		})
+	maps.DeleteFunc(s.collection(groupMemberCollection),
+		func(_ string, member map[string]any) bool {
+			return member["id"] == user["id"]
 		})
 	delete(s.collection(userCollection), str(user, "key"))
 	w.WriteHeader(http.StatusNoContent)

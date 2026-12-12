@@ -47,6 +47,9 @@ var keyOnlyArguments = map[string][]string{
 	"permitio_elements_config": {},
 	// An environment's project takes a key or an ID.
 	"permitio_environment": {},
+	// A group's and a user's key can be a UUID.
+	"permitio_group_member":  {},
+	"permitio_group_nesting": {},
 }
 
 // TestKeyOnlyArgumentsRejectIDs validates, through the provider's protocol server
@@ -113,10 +116,11 @@ func testKeyOnlyArgumentsRejectID(t *testing.T, id string) {
 	// action group's own key, name, description and attributes, the user's key, email,
 	// names and attributes, a relationship tuple's subject, object and tenant, the
 	// group's own key and tenant, an Elements config's key, name, type and settings,
-	// and the environment's project, key, name, description and custom branch name.
-	// These do not raise "Expected a key, got an ID"; a tuple's subject and object
-	// still reject a bare ID, with "Invalid resource instance".
-	const minAccepted = 37
+	// the environment's project, key, name, description and custom branch name, a
+	// group member's group and user, and a group nesting's two groups. These do not
+	// raise "Expected a key, got an ID"; a tuple's subject and object still reject a
+	// bare ID, with "Invalid resource instance".
+	const minAccepted = 41
 	if accepted < minAccepted {
 		t.Errorf("DID NOT RUN: %d other arguments accepted an ID, want at least %d",
 			accepted, minAccepted)

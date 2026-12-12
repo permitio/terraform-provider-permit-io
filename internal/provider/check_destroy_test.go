@@ -101,6 +101,11 @@ func testAccObjectExists(
 		return testAccElementsConfigExists(ctx, attrs["key"])
 	case "permitio_environment":
 		return testAccEnvironmentExists(ctx, attrs["project_id"], attrs["key"])
+	case "permitio_group_member":
+		return testAccGroupListHas(ctx, attrs["group"], "users", "key", attrs["user"])
+	case "permitio_group_nesting":
+		return testAccGroupListHas(ctx, attrs["parent_group"], "children",
+			"group_instance_key", attrs["child_group"])
 	default:
 		return false, fmt.Errorf("no destroy check for resource type %s", rs.Type)
 	}
@@ -307,6 +312,31 @@ func testAccEnvironmentExists(ctx context.Context, projectID, key string) (bool,
 	return testAccExistsFromErr(err)
 }
 
+// testAccGroupListHas looks for an item whose field is value in the first page of
+// list, the users or the children of group: an acceptance test's group is its own
+// and has few of either. The item is gone when it is missing or the group is.
+func testAccGroupListHas(ctx context.Context, group, list, field, value string) (bool, error) {
+	api, err := testAccAPIClient(ctx)
+	if err != nil {
+		return false, err
+	}
+	var page struct {
+		Data []map[string]any `json:"data"`
+	}
+	err = api.Do(ctx, http.MethodGet,
+		api.SchemaURL("groups", group, list)+"?page=1&per_page=100", nil, &page)
+	if err != nil {
+		return testAccExistsFromErr(fmt.Errorf("listing the %s of group %s: %w", list, group,
+			err))
+	}
+	for _, item := range page.Data {
+		if item[field] == value {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 func testAccExistsFromErr(err error) (bool, error) {
 	if err == nil {
 		return true, nil
@@ -397,6 +427,8 @@ func TestCheckDestroy(t *testing.T) {
 		conditionsGet  = "GET /v2/schema/proj/env/resources/tfacc-1-file/roles/tfacc-1-editor"
 		environmentGet = "GET /v2/projects/tfacc-1-project-id/envs/tfacc-1-staging"
 		elementsGet    = "GET /v2/elements/proj/env/config/tfacc-1-users"
+		teamUsers      = "GET /v2/schema/proj/env/groups/tfacc-1-team/users"
+		teamChildren   = "GET /v2/schema/proj/env/groups/tfacc-1-team/children"
 	)
 	state := testState(map[string]*terraform.ResourceState{
 		"permitio_resource.doc": testResourceState("permitio_resource",
@@ -465,6 +497,10 @@ func TestCheckDestroy(t *testing.T) {
 				"key": "tfacc-1-staging", "project": "tfacc-1-project",
 				"project_id": "tfacc-1-project-id",
 			}),
+		"permitio_group_member.alice": testResourceState("permitio_group_member",
+			map[string]string{"group": "tfacc-1-team", "user": "tfacc-1-alice"}),
+		"permitio_group_nesting.team_ops": testResourceState("permitio_group_nesting",
+			map[string]string{"parent_group": "tfacc-1-team", "child_group": "tfacc-1-ops"}),
 		"data.permitio_user_attribute.lookup": testResourceState("permitio_user_attribute",
 			map[string]string{"key": "tfacc_1_lookup"}),
 	})
@@ -739,6 +775,42 @@ func TestCheckDestroy(t *testing.T) {
 			},
 			wantErr: "checking that permitio_environment.staging was destroyed",
 		},
+		{
+			name: "a group member that still exists fails",
+			replies: map[string]fakeReply{teamUsers: {http.StatusOK,
+				`{"data":[{"id":"u1","key":"tfacc-1-bob"},{"id":"u2","key":"tfacc-1-alice"}]}`}},
+			wantErr: "permitio_group_member.alice still exists",
+		},
+		{
+			name: "other users of the group pass",
+			replies: map[string]fakeReply{teamUsers: {http.StatusOK,
+				`{"data":[{"id":"u1","key":"tfacc-1-bob"}]}`}},
+		},
+		{
+			name: "an error listing the group's users is not a 404",
+			replies: map[string]fakeReply{
+				teamUsers: {http.StatusInternalServerError, `{}`},
+			},
+			wantErr: "listing the users of group tfacc-1-team",
+		},
+		{
+			name: "a group nesting that still exists fails",
+			replies: map[string]fakeReply{teamChildren: {http.StatusOK,
+				`{"data":[{"group_instance_key":"tfacc-1-ops"}]}`}},
+			wantErr: "permitio_group_nesting.team_ops still exists",
+		},
+		{
+			name: "other children of the group pass",
+			replies: map[string]fakeReply{teamChildren: {http.StatusOK,
+				`{"data":[{"group_instance_key":"tfacc-1-sales"}]}`}},
+		},
+		{
+			name: "an error listing the group's children is not a 404",
+			replies: map[string]fakeReply{
+				teamChildren: {http.StatusInternalServerError, `{}`},
+			},
+			wantErr: "listing the children of group tfacc-1-team",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -761,7 +833,7 @@ func TestCheckDestroy(t *testing.T) {
 				proxyGet, relationGet, attributeGet, tenantGet, toRoleGet, instanceGet,
 				assignments, assignments, groupRoles, actionGroup, userGet, tuples,
 				groupGet, conditionsGet, environmentGet,
-				elementsGet,
+				elementsGet, teamUsers, teamChildren,
 			}))
 			if got := requests(); !slices.Equal(got, want) {
 				t.Errorf("requests = %q, want one lookup per managed object %q", got, want)

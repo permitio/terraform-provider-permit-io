@@ -285,8 +285,9 @@ func (s *Server) StoredKeys() []string {
 
 // DeleteStored removes objects from the fake the way a change outside Terraform
 // would, each written "collection/key" as StoredKeys lists it. A resource, a
-// resource instance or a resource role goes with what the API deletes with it, as
-// on a DELETE request; see Resources, ResourceInstances and ResourceRoles. It
+// resource instance, a resource role or a group goes with what the API deletes
+// with it, as on a DELETE request; see Resources, ResourceInstances,
+// ResourceRoles and Groups. It
 // fails the test when it is given nothing or an object that is not stored, so a
 // test cannot pass by deleting nothing.
 func (s *Server) DeleteStored(stored ...string) {
@@ -308,6 +309,8 @@ func (s *Server) DeleteStored(stored ...string) {
 			s.deleteInstance(object)
 		case collection == resourceRoleCollection:
 			s.deleteResourceRole(key)
+		case collection == groupCollection:
+			s.deleteGroupData(key, object)
 		default:
 			delete(s.objects[collection], key)
 		}

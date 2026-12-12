@@ -114,6 +114,12 @@ var upgradeExpectations = map[string]upgradeExpectation{
 	"permitio_role.viewer":                           noChange,
 	"permitio_role_assignment.alice":                 noChange,
 	"permitio_role_derivation.owner_edits_documents": noChange,
+	"permitio_group_member.alice": {
+		excluded: true, why: "added in 1.1.0: v0.0.27 has no permitio_group_member",
+	},
+	"permitio_group_nesting.engineering_platform": {
+		excluded: true, why: "added in 1.1.0: v0.0.27 has no permitio_group_nesting",
+	},
 	"permitio_role_derivation_conditions.document_editor": {
 		excluded: true,
 		why:      "added in 1.1.0: v0.0.27 has no permitio_role_derivation_conditions",

@@ -3,6 +3,7 @@ package groups
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/apiclient"
@@ -54,4 +55,91 @@ func (c *groupClient) tenantKey(ctx context.Context, keyOrID string) (string, er
 		return "", errors.New("the API answered without the tenant's key")
 	}
 	return tenant.Key, nil
+}
+
+// maxListPages bounds how many pages hasMember and findChild read, so that an API
+// that keeps answering with full pages cannot keep a refresh listing forever. It
+// allows 100,000 users or children of one group.
+const maxListPages = 1000
+
+// listPerPage is the largest page size the group users and children lists accept.
+const listPerPage = 100
+
+// addMember makes the user with key user a member of the group of the resource
+// type group with key group. The API requires a tenant and ignores it, so tenant
+// is the group's.
+func (c *groupClient) addMember(ctx context.Context, group, user, tenant string) error {
+	return c.api.Do(ctx, http.MethodPut, c.api.SchemaURL("groups", group, "users", user),
+		memberBody{Tenant: tenant}, nil)
+}
+
+// removeMember removes the user with key user from the group with key group. The
+// API answers success when the user is not a member.
+func (c *groupClient) removeMember(ctx context.Context, group, user, tenant string) error {
+	return c.api.Do(ctx, http.MethodDelete, c.api.SchemaURL("groups", group, "users", user),
+		memberBody{Tenant: tenant}, nil)
+}
+
+// hasMember walks the users of the group with key group once and reports whether
+// the user with key or ID user is one of them.
+func (c *groupClient) hasMember(ctx context.Context, group, user string) (bool, error) {
+	list := apiclient.List{
+		URL: c.api.SchemaURL("groups", group, "users"), PerPage: listPerPage,
+		MaxPages: maxListPages,
+	}
+	found, err := apiclient.WalkPages(ctx, c.api, list, func(item listedMember) bool {
+		return item.Key == user || item.ID == user
+	})
+	if err != nil {
+		return false, fmt.Errorf("list users of group %q: %w", group, err)
+	}
+	return found, nil
+}
+
+// findMember reports, as hasMember does, whether the user with key or ID user is a
+// member of the group with key group. The pages are not a snapshot of the users:
+// a user removed during the walk shifts later users onto pages already read. A
+// miss gets one more walk before the user counts as no member.
+func (c *groupClient) findMember(ctx context.Context, group, user string) (bool, error) {
+	found, err := c.hasMember(ctx, group, user)
+	if err == nil && !found {
+		found, err = c.hasMember(ctx, group, user)
+	}
+	return found, err
+}
+
+// addChild makes the group with key child a child of the group with key parent.
+// The API answers 409 when it already is, which includes a retry of a PUT that
+// the API applied before the attempt failed.
+func (c *groupClient) addChild(ctx context.Context, parent, child string) error {
+	return c.api.Do(ctx, http.MethodPut, c.api.SchemaURL("groups", parent, "assign_group"),
+		childBody{Key: child}, nil)
+}
+
+// removeChild undoes addChild.
+func (c *groupClient) removeChild(ctx context.Context, parent, child string) error {
+	return c.api.Do(ctx, http.MethodDelete, c.api.SchemaURL("groups", parent, "assign_group"),
+		childBody{Key: child}, nil)
+}
+
+// findChild walks the children of the group with key parent and reports whether
+// the group of the resource type group with key or ID child is one of them. A miss
+// gets one more walk, as in findMember.
+func (c *groupClient) findChild(ctx context.Context, parent, child string) (bool, error) {
+	list := apiclient.List{
+		URL: c.api.SchemaURL("groups", parent, "children"), PerPage: listPerPage,
+		MaxPages: maxListPages,
+	}
+	isChild := func(item groupRead) bool {
+		return (item.Key == child || item.ID == child) &&
+			item.resourceType() == defaultResourceType
+	}
+	found, err := apiclient.WalkPages(ctx, c.api, list, isChild)
+	if err == nil && !found {
+		found, err = apiclient.WalkPages(ctx, c.api, list, isChild)
+	}
+	if err != nil {
+		return false, fmt.Errorf("list children of group %q: %w", parent, err)
+	}
+	return found, nil
 }

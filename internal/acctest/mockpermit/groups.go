@@ -30,9 +30,9 @@ const (
 // type's member role, with no permissions, when the type has none, and deletes the
 // role with the last resource instance of the type. It answers 409 on a key that a
 // group or a resource instance of the type already has. A delete also removes the
-// group's members and its links to other groups, which the fake does not model; it
-// fails the test on the delete of a group that still has roles, since what the API
-// does with them is unconfirmed. The patterns are written out whole.
+// group's members and its links to other groups, as the API does (see GroupMembers
+// and GroupNesting); it fails the test on the delete of a group that still has
+// roles, since what the API does with them is unconfirmed. The patterns are written out whole.
 var Groups = Routes{
 	{
 		"POST /v2/schema/{proj_id}/{env_id}/groups",
@@ -122,12 +122,27 @@ func (s *Server) deleteGroup(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	s.deleteGroupData(storedKey, group)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// deleteGroupData deletes group, stored under storedKey, with its members and its
+// links to other groups, and its type's member role when no other resource
+// instance of the type is left, as the API does. The caller holds s.mu.
+func (s *Server) deleteGroupData(storedKey string, group map[string]any) {
 	delete(s.collection(groupCollection), storedKey)
+	maps.DeleteFunc(s.collection(groupMemberCollection),
+		func(memberKey string, _ map[string]any) bool {
+			return strings.HasPrefix(memberKey, childKey(storedKey, ""))
+		})
+	maps.DeleteFunc(s.collection(groupLinkCollection),
+		func(_ string, link map[string]any) bool {
+			return link["parent"] == storedKey || link["child"] == storedKey
+		})
 	typeKey := str(group, "group_resource_type_key")
 	if !s.hasInstances(typeKey) {
 		delete(s.collection(resourceRoleCollection), childKey(typeKey, groupMemberRole))
 	}
-	w.WriteHeader(http.StatusNoContent)
 }
 
 // hasInstances reports whether a group or another resource instance of the
