@@ -251,6 +251,7 @@ operations:
   deny_access_request: {status: excluded, reason: not-ga}
   cancel_access_request: {status: excluded, reason: not-ga}
   # Policy Decision Points
+  get_edge_pdp_key: {status: excluded, reason: pdp-runtime}
   list_pdp_configs: {status: excluded, reason: pdp-runtime}
   get_pdp_config_values: {status: excluded, reason: pdp-runtime}
   enable_debug_audit_logs: {status: excluded, reason: imperative}
@@ -337,7 +338,6 @@ operations:
   # Audit Log Replay
   run_audit_log_replay: {status: excluded, reason: imperative}
   # OPAL Data ( EAP )
-  get_all_data_optimized: {status: excluded, reason: not-ga}
   get_all_data: {status: excluded, reason: not-ga}
   get_all_users_data: {status: excluded, reason: not-ga}
   get_all_role_assignments_data: {status: excluded, reason: not-ga}
@@ -366,22 +366,12 @@ known_decode_failures:
     error: object_array is not a valid AttributeType
     note: The SDK's AttributeType enum lacks object_array, so a resource with such
       an attribute cannot be read.
-  - variant: ProxyConfigRead.secret as HeadersAuth
+  - variant: ProxyConfigRead.secret as object
     models: ['*models.ProxyConfigRead']
-    error: type HeadersAuth is not a JSON Schema type
-    note: No fixture can be built, since the spec types secret as HeadersAuth,
-      BasicAuth or BearerAuth, which are not JSON Schema types, so this check never
-      decodes a Headers secret. The SDK reads secret as a string and cannot read a
-      Headers secret, an object; TestSDKCannotReadHeadersSecret checks that
-      directly.
-  - variant: ProxyConfigRead.secret as BasicAuth
-    models: ['*models.ProxyConfigRead']
-    error: type BasicAuth is not a JSON Schema type
-    note: No fixture can be built, since BasicAuth is not a JSON Schema type.
-  - variant: ProxyConfigRead.secret as BearerAuth
-    models: ['*models.ProxyConfigRead']
-    error: type BearerAuth is not a JSON Schema type
-    note: No fixture can be built, since BearerAuth is not a JSON Schema type.
+    error: cannot unmarshal object
+    note: The spec types secret as a map of strings for Headers, a string for
+      Basic and Bearer, or null. The SDK reads secret as a string, so it cannot
+      read a proxy config with a Headers secret.
   - variant: ResponseListRoleAssignmentsV2FactsProjIdEnvIdRoleAssignmentsGet as PaginatedResult_RoleAssignmentRead_
     models: ['*models.ResponseListRoleAssignmentsV2FactsProjIdEnvIdRoleAssignmentsGet']
     error: data failed to match schemas in anyOf

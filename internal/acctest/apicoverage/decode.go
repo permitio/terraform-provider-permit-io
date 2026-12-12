@@ -185,7 +185,9 @@ func checkUnit(schemas map[string]any, unit *decodeUnit) []variantResult {
 
 // runVariants builds and decodes the base fixture, then a fixture for each other
 // alternative of each choice the base fixture makes, and so on for the choices
-// that only the alternatives of a choice have.
+// that only the alternatives of a choice have. A fixture other than the base one
+// that fails is not varied further: its variants keep the choice that fails, so
+// they would only repeat its failure.
 func runVariants(schemas map[string]any, unit *decodeUnit,
 	defaults map[string]int,
 ) []variantResult {
@@ -213,6 +215,9 @@ func runVariants(schemas map[string]any, unit *decodeUnit,
 			result.err = decodeInto(unit.goType, value)
 		}
 		results = append(results, result)
+		if result.err != nil && result.depth > 0 {
+			continue
+		}
 
 		met := map[string]bool{}
 		for _, point := range g.met {
