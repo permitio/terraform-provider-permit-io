@@ -1,0 +1,1 @@
+main.tf:13: Invalid Attribute Value Match: Attribute elements_type value must be one of: ["user_management" "audit_log" "approval_flow" "approval_management"]

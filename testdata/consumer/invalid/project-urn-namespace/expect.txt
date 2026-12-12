@@ -1,0 +1,1 @@
+main.tf:13: Invalid Attribute Value Match: Attribute urn_namespace must start with at least two lower-case letters, digits or -, got: Billing

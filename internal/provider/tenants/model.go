@@ -24,16 +24,15 @@ type tenantModel struct {
 }
 
 // tfModelFromTenantRead returns the model of the tenant the API answered with.
-// priorAttributes is the attributes of the plan or the prior state, which the
-// model keeps when the API holds the same attributes; see
-// common.OptionalJSONObjectValue.
-func tfModelFromTenantRead(m models.TenantRead, priorAttributes jsontypes.Normalized,
-) (tenantModel, error) {
+// prior is the plan or the prior state. The model keeps prior's attributes when
+// the API holds the same attributes (see common.OptionalJSONObjectValue), and
+// prior's description as descriptionValue says.
+func tfModelFromTenantRead(m models.TenantRead, prior tenantModel) (tenantModel, error) {
 	r := tenantModel{}
 	r.Id = types.StringValue(m.Id)
 	r.Key = types.StringValue(m.Key)
 	r.Name = types.StringValue(m.Name)
-	r.Description = types.StringPointerValue(m.Description)
+	r.Description = descriptionValue(m.Description, prior.Description)
 	r.EnvironmentId = types.StringValue(m.EnvironmentId)
 	r.ProjectId = types.StringValue(m.ProjectId)
 	r.OrganizationId = types.StringValue(m.OrganizationId)
@@ -41,11 +40,22 @@ func tfModelFromTenantRead(m models.TenantRead, priorAttributes jsontypes.Normal
 	r.UpdatedAt = types.StringValue(m.UpdatedAt.String())
 	r.LastActionAt = types.StringValue(m.LastActionAt.String())
 
-	attributes, err := common.OptionalJSONObjectValue(m.Attributes, priorAttributes)
+	attributes, err := common.OptionalJSONObjectValue(m.Attributes, prior.Attributes)
 	if err != nil {
 		return tenantModel{}, fmt.Errorf("encoding the attributes: %w", err)
 	}
 	r.Attributes = attributes
 
 	return r, nil
+}
+
+// descriptionValue returns the description of a tenant that the API answered
+// with, where prior is the description of the plan or the prior state. A
+// description is cleared by setting it to "", so when prior is "" and the API
+// answers with no description, the value stays "" and matches the plan.
+func descriptionValue(api *string, prior types.String) types.String {
+	if api == nil && prior.Equal(types.StringValue("")) {
+		return prior
+	}
+	return types.StringPointerValue(api)
 }

@@ -11,3 +11,6 @@ extend-exclude = [
 [default.extend-words]
 # gpg's fingerprint record in --with-colons output, which the release signature check reads.
 fpr = "fpr"
+# The Unicode category of decimal digits in a regular expression, \p{Nd}, which the
+# Elements config settings validator matches.
+Nd = "Nd"

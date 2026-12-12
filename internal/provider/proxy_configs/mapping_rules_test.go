@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -253,6 +255,106 @@ func TestProxyConfigRejectsDuplicateMappingRules(t *testing.T) {
 	if requests := m.Requests(http.MethodPost, proxyConfigsPath); len(requests) != 0 {
 		t.Errorf("the provider sent %d creates, want none", len(requests))
 	}
+}
+
+// TestProxyConfigRulesGroupedByApplication builds the mapping rules from a map of
+// applications with a for expression and flatten(), as the resource's example
+// does, and changes the map: it removes one application, whose rules the update
+// must delete with should_delete, changes the url of a rule, which removes the old
+// rule and adds the new one, and empties the map. flatten() lists the rules by
+// application in key order. After each apply the plan must be empty.
+func TestProxyConfigRulesGroupedByApplication(t *testing.T) {
+	m := mockpermit.New(t, mockpermit.ProxyConfigs)
+	invoicesV2Get := testRule{"https://billing.example.com/v2/invoices", "get"}
+	steps := []struct {
+		name         string
+		applications map[string][]testRule
+		planned      []testRule
+	}{
+		{
+			name: "create",
+			applications: map[string][]testRule{
+				"refunds":   {refundsGet, refundsPost},
+				"invoicing": {invoicesGet, invoicesPost},
+			},
+			planned: []testRule{invoicesGet, invoicesPost, refundsGet, refundsPost},
+		},
+		{
+			name:         "remove an application",
+			applications: map[string][]testRule{"invoicing": {invoicesGet, invoicesPost}},
+			planned:      []testRule{invoicesGet, invoicesPost},
+		},
+		{
+			name:         "change a url",
+			applications: map[string][]testRule{"invoicing": {invoicesV2Get, invoicesPost}},
+			planned:      []testRule{invoicesV2Get, invoicesPost},
+		},
+		{name: "remove every application", planned: []testRule{}},
+	}
+
+	var testSteps []resource.TestStep
+	var previous []testRule
+	for i, step := range steps {
+		checks := []resource.TestCheckFunc{
+			checkStateRules(step.name, step.planned),
+			checkStoredRules(m, step.name, step.planned),
+		}
+		if i > 0 {
+			checks = append(checks, checkUpdate(m, step.name, i, previous, step.planned))
+		}
+		previous = step.planned
+		testSteps = append(testSteps, resource.TestStep{
+			Config: proxyConfigWithApplications(step.applications),
+			Check:  resource.ComposeAggregateTestCheckFunc(checks...),
+			ConfigPlanChecks: resource.ConfigPlanChecks{
+				PostApplyPostRefresh: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
+			},
+		})
+	}
+
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: providerFactories,
+		CheckDestroy:             m.CheckEmpty,
+		Steps:                    testSteps,
+	})
+}
+
+// proxyConfigWithApplications returns the configuration of the Bearer proxy config
+// that proxyConfigWithRules returns, with mapping rules built from a local map of
+// these applications.
+func proxyConfigWithApplications(applications map[string][]testRule) string {
+	var locals strings.Builder
+	for _, name := range slices.Sorted(maps.Keys(applications)) {
+		fmt.Fprintf(&locals, "\n    %s = [", name)
+		for _, rule := range applications[name] {
+			fmt.Fprintf(&locals, "\n      { url = %q, http_method = %q },", rule.url, rule.method)
+		}
+		locals.WriteString("\n    ]")
+	}
+	return `
+locals {
+  applications = {` + locals.String() + `
+  }
+}
+
+resource "permitio_proxy_config" "billing" {
+  key            = "billing"
+  name           = "Billing API"
+  auth_mechanism = "Bearer"
+  auth_secret = {
+    bearer = "example-bearer-token"
+  }
+  mapping_rules = flatten([
+    for application, rules in local.applications : [
+      for rule in rules : {
+        url         = rule.url
+        http_method = rule.http_method
+        resource    = "invoice"
+      }
+    ]
+  ])
+}
+`
 }
 
 // checkStateRules checks that the state holds the rules in this order.

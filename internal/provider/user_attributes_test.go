@@ -105,7 +105,9 @@ func testAccDeleteUserAttribute(t *testing.T, key string) {
 }
 
 func TestAccUserAttributeAllTypes(t *testing.T) {
-	for _, attributeType := range []string{"bool", "number", "string", "time", "array", "json"} {
+	for _, attributeType := range []string{
+		"bool", "number", "string", "time", "array", "json", "object", "object_array",
+	} {
 		t.Run(attributeType, func(t *testing.T) {
 			resourceName := "permitio_user_attribute.test_" + attributeType
 			description := "acceptance test for type " + attributeType

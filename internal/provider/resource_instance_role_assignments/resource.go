@@ -2,16 +2,15 @@ package resource_instance_role_assignments
 
 import (
 	"context"
-	"fmt"
+	"strings"
+
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
-	"github.com/permitio/permit-golang/pkg/permit"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
-	"github.com/permitio/terraform-provider-permit-io/internal/provider/config"
-	"strings"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/providerdata"
 )
 
 var (
@@ -28,21 +27,16 @@ type ResourceInstanceRoleAssignmentResource struct {
 	client resourceInstanceRoleAssignmentClient
 }
 
-func (r *ResourceInstanceRoleAssignmentResource) Configure(_ context.Context, request resource.ConfigureRequest, response *resource.ConfigureResponse) {
-	if request.ProviderData == nil {
+func (r *ResourceInstanceRoleAssignmentResource) Configure(
+	ctx context.Context, request resource.ConfigureRequest, response *resource.ConfigureResponse,
+) {
+	data := providerdata.Configure(ctx, request, response)
+	if data == nil {
 		return
 	}
-	permitClient, ok := request.ProviderData.(*permit.Client)
-	if !ok {
-		response.Diagnostics.AddError(
-			"Unexpected Resource Configure Type",
-			fmt.Sprintf("Expected *permit.Client, got: %T.", request.ProviderData),
-		)
-		return
-	}
-	// Read lists the assignment through the connection the provider's Configure
-	// stored with the SDK client, since the SDK cannot filter the list by instance.
-	r.client = resourceInstanceRoleAssignmentClient{client: permitClient, api: config.GetAPI()}
+	// Read lists the assignment through the provider's own connection, since the
+	// SDK cannot filter the list by instance.
+	r.client = resourceInstanceRoleAssignmentClient{client: data.Client, api: data.API}
 }
 
 func (r *ResourceInstanceRoleAssignmentResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {

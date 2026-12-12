@@ -2,10 +2,11 @@ package roles
 
 import (
 	"context"
-	"fmt"
+
+	"github.com/hashicorp/terraform-plugin-framework-jsontypes/jsontypes"
 	"github.com/hashicorp/terraform-plugin-framework/types"
-	"github.com/permitio/permit-golang/pkg/permit"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/providerdata"
 
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/datasource/schema"
@@ -25,18 +26,11 @@ type RoleDataSource struct {
 }
 
 func (d *RoleDataSource) Configure(ctx context.Context, request datasource.ConfigureRequest, response *datasource.ConfigureResponse) {
-	if request.ProviderData == nil {
+	data := providerdata.ConfigureDataSource(ctx, request, response)
+	if data == nil {
 		return
 	}
-	client, ok := request.ProviderData.(*permit.Client)
-	if !ok {
-		response.Diagnostics.AddError(
-			"Unexpected Data Source Configure Type",
-			fmt.Sprintf("Expected *permit.Client, got: %T. Please report this issue to the provider developers.", request.ProviderData),
-		)
-		return
-	}
-	d.client.client = client
+	d.client = roleClient{client: data.Client, api: data.API}
 }
 
 func (d *RoleDataSource) Metadata(_ context.Context, req datasource.MetadataRequest, resp *datasource.MetadataResponse) {
@@ -107,6 +101,13 @@ func (d *RoleDataSource) Schema(_ context.Context, _ datasource.SchemaRequest, r
 				MarkdownDescription: "The keys of the roles whose permissions this role " +
 					"inherits. " + common.LookupOnlyInputNote,
 			},
+			"attributes": schema.StringAttribute{
+				Optional:   true,
+				Computed:   true,
+				CustomType: jsontypes.NormalizedType{},
+				MarkdownDescription: "The attributes of the role as a JSON object, or null " +
+					"when it has none. " + common.LookupOnlyInputNote,
+			},
 			"resource": schema.StringAttribute{
 				Optional: true,
 				Computed: true,
@@ -132,7 +133,7 @@ func (d *RoleDataSource) Read(ctx context.Context, request datasource.ReadReques
 		return
 	}
 
-	roleRead, err := d.client.Read(ctx, data.Key.ValueString(), data.Resource.ValueStringPointer())
+	roleRead, err := d.client.Read(ctx, data)
 
 	if err != nil {
 		response.Diagnostics.AddError(

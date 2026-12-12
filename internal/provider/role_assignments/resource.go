@@ -2,15 +2,15 @@ package role_assignments
 
 import (
 	"context"
-	"fmt"
+	"strings"
+
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
-	"github.com/permitio/permit-golang/pkg/permit"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
-	"strings"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/providerdata"
 )
 
 var (
@@ -27,19 +27,14 @@ type RoleAssignmentResource struct {
 	client roleAssignmentClient
 }
 
-func (r *RoleAssignmentResource) Configure(_ context.Context, request resource.ConfigureRequest, response *resource.ConfigureResponse) {
-	if request.ProviderData == nil {
+func (r *RoleAssignmentResource) Configure(
+	ctx context.Context, request resource.ConfigureRequest, response *resource.ConfigureResponse,
+) {
+	data := providerdata.Configure(ctx, request, response)
+	if data == nil {
 		return
 	}
-	permitClient, ok := request.ProviderData.(*permit.Client)
-	if !ok {
-		response.Diagnostics.AddError(
-			"Unexpected Resource Configure Type",
-			fmt.Sprintf("Expected *permit.Client, got: %T.", request.ProviderData),
-		)
-		return
-	}
-	r.client = roleAssignmentClient{client: permitClient}
+	r.client = roleAssignmentClient{client: data.Client}
 }
 
 func (r *RoleAssignmentResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {

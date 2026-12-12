@@ -34,7 +34,8 @@ resource "permitio_resource" "document" {
       description = "Create or change a document"
     }
     delete = {
-      name = "Delete"
+      name       = "Delete"
+      attributes = jsonencode({ risk = "high" })
     }
   }
   attributes = {
@@ -44,6 +45,14 @@ resource "permitio_resource" "document" {
     }
     classified = {
       type = "bool"
+    }
+    reviewer = {
+      type        = "object"
+      description = "The user who reviewed the document, with their team and role"
+    }
+    approvers = {
+      type        = "object_array"
+      description = "The users who approved the document, each with their role"
     }
   }
 }
@@ -82,7 +91,8 @@ Required:
 
 Optional:
 
-- `description` (String) A description of the action.
+- `attributes` (String) Arbitrary attributes of the action in JSON format. A JSON object, such as `jsonencode({ risk = "high" })`. Differences in whitespace and key order from the object Permit returns do not show as changes. Leaving the argument out keeps the attributes the action has in Permit, including ones set outside Terraform; set it to `jsonencode({})` to clear them.
+- `description` (String) A description of the action. Removing it clears the description in Permit.
 
 Read-Only:
 
@@ -94,11 +104,11 @@ Read-Only:
 
 Required:
 
-- `type` (String) The type of the attribute: `bool`, `number`, `string`, `time`, `array` or `json`.
+- `type` (String) The type of the attribute: `bool`, `number`, `string`, `time`, `array`, `json`, `object` or `object_array`.
 
 Optional:
 
-- `description` (String) A description of the attribute.
+- `description` (String) A description of the attribute. Removing it clears the description in Permit.
 
 ## Import
 

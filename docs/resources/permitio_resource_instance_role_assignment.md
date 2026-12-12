@@ -48,8 +48,8 @@ resource "permitio_resource_instance" "quarterly_report" {
   tenant   = permitio_tenant.acme.key
 }
 
-# Jane can edit this one document. The provider does not manage users: user is
-# the key of a user in Permit.
+# Jane can edit this one document. user is the key of a user in Permit: one an
+# application syncs, or the key attribute of a permitio_user.
 resource "permitio_resource_instance_role_assignment" "jane_edits_quarterly_report" {
   user              = "jane@example.com"
   role              = permitio_role.document_editor.key

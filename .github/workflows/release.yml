@@ -14,7 +14,7 @@ name: Release
 on:
   push:
     tags:
-      - 'v*'
+      - 'v[0-9]*'
 
 permissions: {}
 
@@ -70,20 +70,18 @@ jobs:
 
   # A called workflow's jobs get at most what this job grants, and GitHub refuses
   # the whole run when one asks for more, even a job that will be skipped. So this
-  # job grants every permission a test.yml job asks for; the prek job checks it.
+  # job grants every permission a checks.yml job asks for; the prek job checks it.
   tests:
     name: Tests
     needs: tag
     permissions:
       contents: read
-      pull-requests: write  # for test.yml's dependency review, which a release run skips
-    uses: ./.github/workflows/test.yml # zizmor: ignore[self-repository] actionlint v1.7.12 rejects the $/ form
+      pull-requests: write  # for checks.yml's dependency review, which a release run skips
+    # zizmor's self-repository finding is ignored: actionlint v1.7.12 rejects the $/ form.
+    uses: ./.github/workflows/checks.yml  # zizmor: ignore[self-repository]
     secrets:
-      PERMITIO_API_KEY_1_0: ${{ secrets.PERMITIO_API_KEY_1_0 }}
-      PERMITIO_API_KEY_1_1: ${{ secrets.PERMITIO_API_KEY_1_1 }}
-      PERMITIO_API_KEY_1_2: ${{ secrets.PERMITIO_API_KEY_1_2 }}
-      PERMITIO_API_KEY_1_3: ${{ secrets.PERMITIO_API_KEY_1_3 }}
-      PERMITIO_API_KEY_1_4: ${{ secrets.PERMITIO_API_KEY_1_4 }}
+      PERMITIO_PROJECT_API_KEY: ${{ secrets.PERMITIO_PROJECT_API_KEY }}
+      PERMITIO_ORG_API_KEY: ${{ secrets.PERMITIO_ORG_API_KEY }}
 
   # Builds the release as it will be published, but unsigned and unpublished.
   build:
@@ -274,8 +272,9 @@ jobs:
   # Builds the release again, signs it and uploads it as a draft. The draft is
   # published only when its files pass the same check, with the signature, and
   # its checksums equal those of the build that was scanned and checked. The
-  # release environment holds this job until a required reviewer approves it, and
-  # deploys only from v* tags. No other job reads the signing secrets. Any step
+  # release environment holds this job until a required reviewer approves it. Its tag
+  # policy is a repository setting that this workflow does not check. No other job reads
+  # the signing secrets. Any step
   # here can read the key, so the only actions are checkout, setup-go and the GPG
   # import; GoReleaser, checked against its pinned checksum, is installed before the
   # key is imported; and nothing builds or runs code from a module cache that another
@@ -318,7 +317,8 @@ jobs:
         run: |
           .github/scripts/check-release-artifacts.sh -s -t "$TAG" dist
           .github/scripts/release-compare-checksums.sh \
-            "dist/terraform-provider-permit-io_${TAG#v}_SHA256SUMS" "$RUNNER_TEMP/checked_SHA256SUMS"
+            "dist/terraform-provider-permit-io_${TAG#v}_SHA256SUMS" \
+            "$RUNNER_TEMP/checked_SHA256SUMS"
       - name: Publish the draft
         env:
           GH_TOKEN: ${{ github.token }}
@@ -379,8 +379,10 @@ jobs:
           RESULTS: ${{ toJSON(needs) }}
           TAG: ${{ github.ref_name }}
           REPOSITORY: ${{ github.repository }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          RELEASE_URL: ${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ github.ref_name }}
+          RUN_URL: >-
+            ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RELEASE_URL: >-
+            ${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ github.ref_name }}
         run: .github/scripts/report-release-notice.sh "$RUNNER_TEMP/slack.txt"
       - name: Post the message to Slack
         env:

@@ -3,14 +3,41 @@
 page_title: "permit-io Provider"
 subcategory: ""
 description: |-
-  Manage the authorization policy of a Permit.io environment with Terraform.
+  Manage the authorization policy, users and tenants of a Permit.io environment, and Permit.io projects, environments and API keys, with Terraform.
 ---
 
 # permit-io Provider
 
-[Permit.io](https://www.permit.io) is an authorization service. This provider manages the authorization policy of one Permit.io environment as Terraform configuration: resources with their actions and attributes, roles, relations and role derivations, condition sets and their rules, user attributes, tenants, resource instances, role assignments and proxy configs. Its data sources read existing resources, roles, condition sets, user attributes and users. The provider works on the environment its API key belongs to, so it needs an environment-level API key, set in `api_key` or in the `PERMITIO_API_KEY` environment variable.
+[Permit.io](https://www.permit.io) is an authorization service. This provider manages Permit.io objects as Terraform configuration: the authorization policy and the users, groups and tenants of one environment, and projects, their environments, API keys and policy repositories.
 
-To upgrade from 0.0.x, follow the [version 1 upgrade guide](https://registry.terraform.io/providers/permitio/permit-io/latest/docs/guides/version-1-upgrade).
+## Resource types and data sources
+
+| Area | Resource types | Data sources |
+|------|----------------|--------------|
+| Policy | `permitio_resource`, `permitio_resource_action_group`, `permitio_role`, `permitio_user_attribute`, `permitio_user_set`, `permitio_resource_set`, `permitio_condition_set_rule` | `permitio_resource`, `permitio_role`, `permitio_user_attribute`, `permitio_condition_set` |
+| Relationships | `permitio_relation`, `permitio_role_derivation`, `permitio_role_derivation_conditions`, `permitio_resource_instance`, `permitio_relationship_tuple` | |
+| Users, groups and tenants | `permitio_tenant`, `permitio_user`, `permitio_group`, `permitio_group_member`, `permitio_group_nesting` | `permitio_user` |
+| Role assignments | `permitio_role_assignment`, `permitio_resource_instance_role_assignment`, `permitio_group_resource_instance_role_assignment` | |
+| Applications | `permitio_proxy_config`, `permitio_elements_config` (early access) | |
+| Projects and environments | `permitio_project`, `permitio_environment`, `permitio_api_key`, `permitio_policy_repo` | `permitio_environment_api_key` |
+
+The resource types and data sources of the first five areas work in the environment the provider manages. Those of projects and environments work outside it, and each page says which API key it needs: creating a project needs an organization-level key, creating an environment and managing a policy repository a project-level or organization-level key, and creating an API key an admin key whose scope covers the new key.
+
+1.1.0 adds `permitio_user`, `permitio_group`, `permitio_group_member`, `permitio_group_nesting`, `permitio_relationship_tuple`, `permitio_resource_action_group`, `permitio_role_derivation_conditions`, `permitio_elements_config`, `permitio_project`, `permitio_environment`, `permitio_api_key` and `permitio_policy_repo`, and the `permitio_environment_api_key` data source.
+
+## API keys and environments
+
+The provider manages one environment. Which one depends on the level of its API key, set in `api_key` or in the `PERMITIO_API_KEY` environment variable, and on `project` and `environment`, or the `PERMITIO_PROJECT` and `PERMITIO_ENVIRONMENT` environment variables, each the key or ID of a project or an environment:
+
+| API key | `project` | `environment` | Environment the provider manages |
+|---------|-----------|---------------|----------------------------------|
+| Environment-level | Optional; must name the key's project | Optional; must name the key's environment | The key's environment |
+| Project-level | Optional; must name the key's project | Needed by the resource types and data sources that work in an environment | `environment`, in the key's project |
+| Organization-level | Needed with `environment` | Needed by the resource types and data sources that work in an environment | `environment`, in `project` |
+
+When the provider starts, it reads the key's scope and checks each project and environment that these arguments name. It reads each one, except the ID of the key's own project or environment. With an environment-level key, it checks `project` by reading the key's environment in that project, and never reads a project. A project or environment that doesn't exist, that the key can't read, or that isn't the key's fails there, before the provider reads or changes any object. With a project-level or organization-level key and no environment, the resource types and data sources that work in an environment fail with `Missing Permit.io environment`, and those of projects and environments work. The `project` argument of `permitio_environment`, `permitio_policy_repo` and the `permitio_environment_api_key` data source defaults to the provider's project: the project of a project-level key, or the one the provider's `project` names. Before 1.1.0, the provider took environment-level keys only.
+
+To upgrade from 0.0.x, follow the [version 1 upgrade guide](https://registry.terraform.io/providers/permitio/permit-io/latest/docs/guides/version-1-upgrade). Its section [Upgrading from 1.0.x to 1.1.0](https://registry.terraform.io/providers/permitio/permit-io/latest/docs/guides/version-1-upgrade#upgrading-from-10x-to-110) lists what 1.1.0 fixes and what it changes for a 1.0.x configuration.
 
 ## Supported versions
 
@@ -34,22 +61,192 @@ terraform {
 }
 
 variable "permitio_api_key" {
-  description = "An environment-level Permit.io API key."
+  description = "A Permit.io API key."
   type        = string
   sensitive   = true
 }
 
 # api_key can be left out when the PERMITIO_API_KEY environment variable is set.
+# With an organization-level key, set project and environment; with a project-level key,
+# set environment to manage objects inside an environment. The PERMITIO_PROJECT and
+# PERMITIO_ENVIRONMENT environment variables can set them instead.
 provider "permitio" {
   api_key = var.permitio_api_key
 }
 ```
+
+### An environment-level key
+
+With an environment-level key, the provider manages the key's environment. This configuration adds users to groups, nests one group in another and gives a group a role on a resource instance:
+
+```terraform
+terraform {
+  required_providers {
+    permitio = {
+      source = "permitio/permit-io"
+    }
+  }
+}
+
+# An environment-level API key in the PERMITIO_API_KEY environment variable: the
+# provider manages the key's environment.
+provider "permitio" {}
+
+resource "permitio_tenant" "acme" {
+  key  = "acme"
+  name = "Acme"
+}
+
+resource "permitio_resource" "document" {
+  key  = "document"
+  name = "Document"
+  actions = {
+    read  = { name = "Read" }
+    write = { name = "Write" }
+  }
+}
+
+resource "permitio_role" "document_editor" {
+  key         = "editor"
+  name        = "Editor"
+  resource    = permitio_resource.document.key
+  permissions = ["read", "write"]
+}
+
+resource "permitio_resource_instance" "roadmap" {
+  key      = "roadmap"
+  resource = permitio_resource.document.key
+  tenant   = permitio_tenant.acme.key
+}
+
+resource "permitio_user" "alice" {
+  key        = "alice@example.com"
+  email      = "alice@example.com"
+  first_name = "Alice"
+}
+
+resource "permitio_user" "bob" {
+  key        = "bob@example.com"
+  email      = "bob@example.com"
+  first_name = "Bob"
+}
+
+resource "permitio_group" "engineering" {
+  key    = "engineering"
+  tenant = permitio_tenant.acme.key
+}
+
+resource "permitio_group" "platform" {
+  key    = "platform"
+  tenant = permitio_tenant.acme.key
+}
+
+resource "permitio_group_member" "alice_in_engineering" {
+  group = permitio_group.engineering.key
+  user  = permitio_user.alice.key
+}
+
+resource "permitio_group_member" "bob_in_platform" {
+  group = permitio_group.platform.key
+  user  = permitio_user.bob.key
+}
+
+# Permit makes the members of engineering members of platform, so Alice gets the
+# roles assigned to platform too.
+resource "permitio_group_nesting" "engineering_in_platform" {
+  parent_group = permitio_group.engineering.key
+  child_group  = permitio_group.platform.key
+}
+
+# Every member of platform, Alice and Bob, can edit the roadmap document.
+resource "permitio_group_resource_instance_role_assignment" "platform_edits_roadmap" {
+  group             = permitio_group.platform.key
+  role              = permitio_role.document_editor.key
+  resource          = permitio_resource.document.key
+  resource_instance = permitio_resource_instance.roadmap.key
+  tenant            = permitio_tenant.acme.key
+}
+```
+
+### A project-level key
+
+With a project-level key, the provider manages the environments and API keys of the key's project, and, in a provider configuration with `environment`, the objects in that environment. With an organization-level key, a `permitio_project` creates the project too, as its page shows.
+
+```terraform
+terraform {
+  required_providers {
+    permitio = {
+      source = "permitio/permit-io"
+    }
+  }
+}
+
+# A project-level API key with the admin access level in the PERMITIO_API_KEY
+# environment variable. Without environment, the provider manages the key's
+# project: its environments, API keys and policy repositories, but no object
+# inside an environment.
+provider "permitio" {}
+
+resource "permitio_environment" "staging" {
+  key         = "staging"
+  name        = "Staging"
+  description = "Deployed from the main branch before production"
+
+  # Destroying an environment deletes everything in it. Remove this setting
+  # before you destroy the environment on purpose.
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+# The API key that Permit made for the environment, for the PDPs that serve it.
+data "permitio_environment_api_key" "staging" {
+  environment = permitio_environment.staging.key
+}
+
+# A read-only key of the environment for a CI job that checks permissions.
+resource "permitio_api_key" "staging_ci" {
+  name         = "ci-staging"
+  object_type  = "env"
+  project      = permitio_environment.staging.project
+  environment  = permitio_environment.staging.key
+  access_level = "read"
+}
+
+output "staging_pdp_api_key" {
+  value     = data.permitio_environment_api_key.staging.secret
+  sensitive = true
+}
+
+output "staging_ci_api_key" {
+  value     = permitio_api_key.staging_ci.secret
+  sensitive = true
+}
+
+# A second configuration of the provider, with the same key, manages the objects
+# in one environment of the project. The provider reads that environment when it
+# starts, so it must exist before the plan, as one made in the Permit UI does.
+provider "permitio" {
+  alias       = "production"
+  environment = "production"
+}
+
+resource "permitio_tenant" "acme" {
+  provider = permitio.production
+  key      = "acme"
+  name     = "Acme"
+}
+```
+
+The [examples directory](https://github.com/permitio/terraform-provider-permit-io/tree/main/examples) holds these and other configurations, which the provider's tests validate.
 
 <!-- schema generated by tfplugindocs -->
 ## Schema
 
 ### Optional
 
-- `api_key` (String, Sensitive) An environment-level API key for the Permit.io API; the provider manages the environment the key belongs to, and fails with a project-level or organization-level key. Can also be set with the `PERMITIO_API_KEY` environment variable; a value set here takes precedence. The provider needs a key from one of the two.
+- `api_key` (String, Sensitive) An API key for the Permit.io API: an environment-level, project-level or organization-level key. With an environment-level key, the provider manages the key's environment. With a project-level key, it manages the environment that `environment` names in the key's project. With an organization-level key, it manages the environment that `project` and `environment` name. Can also be set with the `PERMITIO_API_KEY` environment variable; a value set here takes precedence. The provider needs a key from one of the two.
 - `api_url` (String) The base URL of the Permit.io API: an `http` or `https` URL with a host, an optional port and nothing after them but an optional trailing `/`. With an `http` URL of a host other than `localhost` or a loopback address, the provider warns that it sends the API key unencrypted. Defaults to `https://api.permit.io`. Can also be set with the `PERMITIO_API_URL` environment variable; a value set here takes precedence.
+- `environment` (String) The key or ID of the Permit.io environment to manage, in the project of a project-level API key, or in `project` with an organization-level key. With either key, the resource types and data sources that work in an environment fail without it; `permitio_project`, `permitio_environment`, `permitio_api_key`, `permitio_policy_repo` and the `permitio_environment_api_key` data source work without it. With an environment-level key, it is optional and must name the key's environment, or the provider fails. Can also be set with the `PERMITIO_ENVIRONMENT` environment variable; a value set here takes precedence. Must not be empty.
+- `project` (String) The key or ID of the Permit.io project of the environment to manage. With an organization-level API key, `environment` needs it. With a project-level or environment-level key, it is optional and must name the key's project, or the provider fails. Can also be set with the `PERMITIO_PROJECT` environment variable; a value set here takes precedence. Must not be empty.
 - `timeout` (Number) The time limit, in seconds, for each request to the Permit.io API, its retries included. The provider sends a request again after a 429 response; after a 502, 503 or 504 response or a connection that broke before the response, for GET, HEAD, OPTIONS, PUT and DELETE requests; and after a connection that could not be opened, unless the host name does not resolve. Before each retry it waits for the response's `Retry-After`, or else 1 second, doubled for each later retry; a wait is at most 16 seconds, plus up to a quarter more so that parallel requests do not retry in step. It starts a retry only when the time limit leaves room for the wait and another attempt of at least 1 second, and it sends a request at most 6 times. Must be greater than 0. Defaults to `10`. Can also be set with the `PERMITIO_TIMEOUT` environment variable; a value set here takes precedence.

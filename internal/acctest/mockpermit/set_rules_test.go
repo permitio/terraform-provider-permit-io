@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -200,16 +201,6 @@ func TestSetRuleUnconfirmedBehaviour(t *testing.T) {
 			wantError: "already granted",
 		},
 		{
-			name: "is_role set", method: http.MethodPost, wantError: "sets is_role",
-			body: `{"user_set": "reviewers", "permission": "document:write",
-				"resource_set": "drafts", "is_role": true}`,
-		},
-		{
-			name: "is_resource set", method: http.MethodDelete, wantError: "sets is_resource",
-			body: `{"user_set": "reviewers", "permission": "document:read",
-				"resource_set": "drafts", "is_resource": true}`,
-		},
-		{
 			name: "user set by ID", method: http.MethodPost,
 			wantError: "names the user set " + ObjectID(5) + " by ID",
 			body: `{"user_set": "` + ObjectID(5) + `", "permission": "document:write",
@@ -361,6 +352,203 @@ func TestSetRuleListUnmodelledParameter(t *testing.T) {
 			if len(got) != 1 || !strings.Contains(got[0], want) ||
 				strings.Contains(got[0], "unconfirmed") {
 				t.Errorf("test errors = %q, want one containing %q", got, want)
+			}
+		})
+	}
+}
+
+// newRolesForRules returns newSetsForRules's mock, which also serves roles, with
+// the top-level role editor (ID 7) and the role reviewer of documents (ID 8).
+func newRolesForRules(t *testing.T, tb testing.TB) *Server {
+	t.Helper()
+	m := New(tb, Resources, Roles, ResourceRoles, ConditionSets, ConditionSetRules)
+	send(t, m, http.MethodPost, resourcesPath, `{"key": "document", "name": "Document",
+		"actions": {"read": {"name": "Read"}, "write": {"name": "Write"}}}`, http.StatusOK)
+	send(t, m, http.MethodPost, resourcesPath, `{"key": "folder", "name": "Folder",
+		"actions": {}}`, http.StatusOK)
+	send(t, m, http.MethodPost, conditionSetsPath, `{"key": "reviewers", "name": "Reviewers"}`,
+		http.StatusOK)
+	send(t, m, http.MethodPost, conditionSetsPath, `{"key": "drafts", "name": "Drafts",
+		"type": "resourceset", "resource_id": "document"}`, http.StatusOK)
+	send(t, m, http.MethodPost, rolesPath, `{"key": "editor", "name": "Editor"}`, http.StatusOK)
+	send(t, m, http.MethodPost, resourcesPath+"/document/roles",
+		`{"key": "reviewer", "name": "Reviewer"}`, http.StatusOK)
+	return m
+}
+
+// TestSetRuleForRoleOrResource assigns, lists and unassigns a rule for each
+// combination of is_role and is_resource, and checks that the fake answers and
+// lists each with the keys of the sets the API generates for the role and the
+// resource, and takes those keys with or without the flags.
+func TestSetRuleForRoleOrResource(t *testing.T) {
+	tests := []struct {
+		name string
+		// body names the user set, the permission and the resource set, and sets
+		// the flags.
+		body            string
+		wantUserSet     string
+		wantResourceSet string
+	}{
+		{
+			name: "neither", wantUserSet: "reviewers", wantResourceSet: "drafts",
+			body: `{"user_set": "reviewers", "permission": "document:read",
+				"resource_set": "drafts", "is_role": false, "is_resource": false}`,
+		},
+		{
+			name: "is_role", wantUserSet: "__autogen_editor", wantResourceSet: "drafts",
+			body: `{"user_set": "editor", "permission": "document:read",
+				"resource_set": "drafts", "is_role": true, "is_resource": false}`,
+		},
+		{
+			name: "is_resource", wantUserSet: "reviewers", wantResourceSet: "__autogen_document",
+			body: `{"user_set": "reviewers", "permission": "document:read",
+				"resource_set": "document", "is_role": false, "is_resource": true}`,
+		},
+		{
+			name: "is_role and is_resource", wantUserSet: "__autogen_editor",
+			wantResourceSet: "__autogen_document",
+			body: `{"user_set": "editor", "permission": "` + ObjectID(2) + `",
+				"resource_set": "document", "is_role": true, "is_resource": true}`,
+		},
+		{
+			name: "generated keys with the flags", wantUserSet: "__autogen_editor",
+			wantResourceSet: "__autogen_document",
+			body: `{"user_set": "__autogen_editor", "permission": "document:read",
+				"resource_set": "__autogen_document", "is_role": true, "is_resource": true}`,
+		},
+		{
+			name: "generated keys without the flags", wantUserSet: "__autogen_editor",
+			wantResourceSet: "__autogen_document",
+			body: `{"user_set": "__autogen_editor", "permission": "document:read",
+				"resource_set": "__autogen_document"}`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := newRolesForRules(t, t)
+			storedKey := tt.wantUserSet + ",document:read," + tt.wantResourceSet
+
+			created := sendList(t, m, http.MethodPost, setRulesPath, tt.body)
+
+			if len(created) != 1 {
+				t.Fatalf("POST %s returned %v, want one rule", setRulesPath, created)
+			}
+			rule, _ := created[0].(map[string]any)
+			wantFields(t, rule, `{"key": "`+storedKey+`", "user_set": "`+tt.wantUserSet+`",
+				"permission": "document:read", "resource_set": "`+tt.wantResourceSet+`"}`)
+			listed := sendList(t, m, http.MethodGet, ruleQuery("user_set", tt.wantUserSet,
+				"permission", "read", "resource_set", tt.wantResourceSet), "")
+			if !reflect.DeepEqual(listed, []any{rule}) {
+				t.Errorf("GET by the generated keys = %v, want %v", listed, []any{rule})
+			}
+			wantStoredKeys(t, m, "condition_sets/drafts", "condition_sets/reviewers",
+				"resource_roles/document:reviewer", "resources/document", "resources/folder",
+				"roles/editor", "set_rules/"+storedKey)
+
+			send(t, m, http.MethodDelete, setRulesPath, tt.body, http.StatusNoContent)
+
+			wantStoredKeys(t, m, "condition_sets/drafts", "condition_sets/reviewers",
+				"resource_roles/document:reviewer", "resources/document", "resources/folder",
+				"roles/editor")
+		})
+	}
+}
+
+// TestSetRuleForRoleOrResourceErrors checks the answer to a body whose flags are
+// not booleans, or that names with a flag a role or a resource that does not
+// exist, or a role of a resource, which has no generated user set.
+func TestSetRuleForRoleOrResourceErrors(t *testing.T) {
+	tests := []struct {
+		name       string
+		body       string
+		wantStatus int
+	}{
+		{
+			name: "is_role not a boolean", wantStatus: http.StatusUnprocessableEntity,
+			body: `{"user_set": "editor", "permission": "document:read",
+				"resource_set": "drafts", "is_role": "true"}`,
+		},
+		{
+			name: "is_resource not a boolean", wantStatus: http.StatusUnprocessableEntity,
+			body: `{"user_set": "reviewers", "permission": "document:read",
+				"resource_set": "document", "is_resource": 1}`,
+		},
+		{
+			name: "unknown role", wantStatus: http.StatusNotFound,
+			body: `{"user_set": "admin", "permission": "document:read",
+				"resource_set": "drafts", "is_role": true}`,
+		},
+		{
+			name: "role of a resource", wantStatus: http.StatusNotFound,
+			body: `{"user_set": "reviewer", "permission": "document:read",
+				"resource_set": "drafts", "is_role": true}`,
+		},
+		{
+			name: "user set with is_role", wantStatus: http.StatusNotFound,
+			body: `{"user_set": "reviewers", "permission": "document:read",
+				"resource_set": "drafts", "is_role": true}`,
+		},
+		{
+			name: "role without is_role", wantStatus: http.StatusNotFound,
+			body: `{"user_set": "editor", "permission": "document:read",
+				"resource_set": "drafts"}`,
+		},
+		{
+			name: "unknown resource", wantStatus: http.StatusNotFound,
+			body: `{"user_set": "reviewers", "permission": "page:read",
+				"resource_set": "page", "is_resource": true}`,
+		},
+		{
+			name: "resource set with is_resource", wantStatus: http.StatusNotFound,
+			body: `{"user_set": "reviewers", "permission": "document:read",
+				"resource_set": "drafts", "is_resource": true}`,
+		},
+		{
+			name: "action of another resource", wantStatus: http.StatusNotFound,
+			body: `{"user_set": "reviewers", "permission": "document:read",
+				"resource_set": "folder", "is_resource": true}`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			for _, method := range []string{http.MethodPost, http.MethodDelete} {
+				m := newRolesForRules(t, t)
+
+				send(t, m, method, setRulesPath, tt.body, tt.wantStatus)
+
+				wantStoredKeys(t, m, "condition_sets/drafts", "condition_sets/reviewers",
+					"resource_roles/document:reviewer", "resources/document",
+					"resources/folder", "roles/editor")
+			}
+		})
+	}
+}
+
+// TestSetRuleOfADeletedRoleOrResource checks that the fake fails the test, rather
+// than serve a stale rule, on a list that would return a rule that names the
+// generated set of a role or a resource that was deleted. The rule stays stored.
+func TestSetRuleOfADeletedRoleOrResource(t *testing.T) {
+	const rule = `{"user_set": "editor", "permission": "document:read",
+		"resource_set": "document", "is_role": true, "is_resource": true}`
+	for _, deleted := range []string{rolesPath + "/editor", resourcesPath + "/document"} {
+		t.Run(deleted, func(t *testing.T) {
+			rec := &errorRecorder{TB: t}
+			m := newRolesForRules(t, rec)
+			sendList(t, m, http.MethodPost, setRulesPath, rule)
+			send(t, m, http.MethodDelete, deleted, "", http.StatusNoContent)
+
+			send(t, m, http.MethodGet, ruleQuery("permission", "read"), "",
+				http.StatusNotImplemented)
+
+			got := rec.take()
+			const want = "the rule __autogen_editor,document:read,__autogen_document " +
+				"matches the query, but its user set or resource set"
+			if len(got) != 1 || !strings.Contains(got[0], want) {
+				t.Errorf("test errors = %q, want one containing %q", got, want)
+			}
+			if !slices.Contains(m.StoredKeys(),
+				"set_rules/__autogen_editor,document:read,__autogen_document") {
+				t.Errorf("stored keys %q lack the rule", m.StoredKeys())
 			}
 		})
 	}

@@ -650,14 +650,160 @@ func TestSlackMessageLinksAndCapsFindings(t *testing.T) {
 	}
 }
 
-func TestSlackMessageNotWritableExits2(t *testing.T) {
-	scanner := &fakeScanner{results: map[string]result{
-		"./...": {stdout: fixture(t, "source-clean.json")},
-	}}
-	slack := filepath.Join(t.TempDir(), "missing-dir", "slack.txt")
-	code, _, stderr := runSplit(t, scanner, "-mode", "source", "-slack", slack, "./...")
-	if code != exitDidNotRun {
-		t.Fatalf("exit %d, want %d", code, exitDidNotRun)
+func TestSlackMessageEscapesVulnerabilityText(t *testing.T) {
+	r := &report{
+		opts: options{mode: modeSource, targets: []string{"./..."}},
+		code: exitFindings,
+		unaccepted: []*vuln{{
+			id:      "GO-2026-0001",
+			module:  "example.com/m&n",
+			version: "v1.0.0",
+			fixed:   "v1.0.1<",
+			summary: "<!channel> a & b <https://example.invalid|pkg.go.dev>",
+		}},
+		stale:    []string{"GO-2026-<0002>"},
+		problems: []string{"govulncheck: <!here> & failed"},
 	}
-	assertContains(t, stderr, "slack message", "DID NOT COMPLETE")
+	slack := r.slack()
+	assertContains(t, slack,
+		"example.com/m&amp;n v1.0.0, fixed in v1.0.1&lt;: "+
+			"&lt;!channel&gt; a &amp; b &lt;https://example.invalid|pkg.go.dev&gt; "+
+			"<https://pkg.go.dev/vuln/GO-2026-0001|GO-2026-0001>",
+		"stale accept entry: GO-2026-&lt;0002&gt;",
+		"govulncheck: &lt;!here&gt; &amp; failed")
+	if strings.Contains(slack, "<!") {
+		t.Errorf("the Slack message has an unescaped mention:\n%s", slack)
+	}
+}
+
+// TestMessageFileNotWritableExits2 gives -slack and then -comment a file in a
+// directory that does not exist, and checks that the scan exits 2 and names the
+// message it could not write.
+func TestMessageFileNotWritableExits2(t *testing.T) {
+	messages := map[string]string{"-slack": "slack message", "-comment": "comment message"}
+	for flag, message := range messages {
+		t.Run(flag, func(t *testing.T) {
+			scanner := &fakeScanner{results: map[string]result{
+				"./...": {stdout: fixture(t, "source-clean.json")},
+			}}
+			file := filepath.Join(t.TempDir(), "missing-dir", "message.txt")
+			code, _, stderr := runSplit(t, scanner, "-mode", "source", flag, file, "./...")
+			if code != exitDidNotRun {
+				t.Fatalf("exit %d, want %d", code, exitDidNotRun)
+			}
+			assertContains(t, stderr, message, "DID NOT COMPLETE")
+		})
+	}
+}
+
+func TestCommentMessageForEachVerdict(t *testing.T) {
+	bins := binaries(t, 1)
+	tests := map[string]struct {
+		args    []string
+		results map[string]result
+		want    []string
+		exit    int
+	}{
+		"passed": {
+			args:    []string{"-mode", "source", "./..."},
+			results: map[string]result{"./...": {stdout: fixture(t, "source-clean.json")}},
+			want:    []string{"**Source vulnerability scan: passed**, 0 accepted."},
+			exit:    exitClean,
+		},
+		"findings": {
+			args:    []string{"-mode", "binary", "-binaries", "1", bins[0]},
+			results: map[string]result{bins[0]: {stdout: fixture(t, "binary-called.json")}},
+			want: []string{
+				"**Release binaries vulnerability scan: 2 to fix**, 0 accepted, 0 stale accept entries.",
+				"- [GO-2024-2611](https://pkg.go.dev/vuln/GO-2024-2611) ",
+			},
+			exit: exitFindings,
+		},
+		"did not complete": {
+			args:    []string{"-mode", "source", "./..."},
+			results: map[string]result{"./...": {stderr: "loading packages: boom", code: 1}},
+			want: []string{
+				"**Source vulnerability scan did not complete.**",
+				"- ./...: govulncheck exit 1: loading packages: boom",
+			},
+			exit: exitDidNotRun,
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			comment := filepath.Join(t.TempDir(), "comment.md")
+			args := append([]string{"-comment", comment}, tt.args...)
+			code, _, _ := runSplit(t, &fakeScanner{results: tt.results}, args...)
+			if code != tt.exit {
+				t.Fatalf("exit %d, want %d", code, tt.exit)
+			}
+			data, err := os.ReadFile(comment)
+			if err != nil {
+				t.Fatalf("read comment message: %v", err)
+			}
+			for _, want := range tt.want {
+				assertContains(t, string(data), want)
+			}
+		})
+	}
+}
+
+func TestCommentMessageEscapesVulnerabilityText(t *testing.T) {
+	r := &report{
+		opts: options{mode: modeSource, targets: []string{"./..."}},
+		code: exitFindings,
+		unaccepted: []*vuln{{
+			id:      "GO-2026-0001",
+			module:  "example.com/m",
+			version: "v1.0.0",
+			summary: "ping @org/team <b>x</b> [link](https://example.invalid) `code` *em* | tbl",
+		}},
+	}
+	comment := r.comment()
+	assertContains(t, comment,
+		`\@org/team`, `\<b\>x\</b\>`, "\\[link\\](https://example.invalid)", "\\`code\\`",
+		`\*em\*`, `\| tbl`)
+	if strings.Contains(comment, "ping @org") {
+		t.Errorf("the comment has an unescaped mention:\n%s", comment)
+	}
+}
+
+func TestCommentMessageCapsFindings(t *testing.T) {
+	r := &report{
+		opts: options{mode: modeSource, targets: []string{"./..."}},
+		code: exitFindings,
+	}
+	for i := range 16 {
+		r.unaccepted = append(r.unaccepted, &vuln{
+			id: "GO-2026-" + strings.Repeat("0", 3) + string(rune('A'+i)), module: "m", version: "v1",
+		})
+	}
+	comment := r.comment()
+	assertContains(t, comment, "- and 1 more; see the job summary.")
+	if strings.Contains(comment, "GO-2026-000P") {
+		t.Errorf("the comment lists the sixteenth finding; it lists %d at most", slackMaxFindings)
+	}
+}
+
+func TestCommentMessageSaysWhenGovulncheckFoundVulnerabilitiesWithoutAList(t *testing.T) {
+	r := &report{
+		opts:  options{mode: modeSource, targets: []string{"./..."}},
+		code:  exitFindings,
+		exit3: true,
+	}
+	assertContains(t, r.comment(), "- govulncheck reported vulnerabilities; see the job summary.")
+
+	r.unaccepted = []*vuln{{id: "GO-2026-0001", module: "m", version: "v1", summary: "s"}}
+	if strings.Contains(r.comment(), "govulncheck reported vulnerabilities") {
+		t.Errorf("the comment repeats the exit-3 line when it already lists a finding")
+	}
+}
+
+func TestCommentMessageKeepsEachProblemOnOneLine(t *testing.T) {
+	r := &report{
+		opts:     options{mode: modeSource, targets: []string{"./..."}},
+		code:     exitDidNotRun,
+		problems: []string{"./...: govulncheck exit 1: loading packages:\nboom\r\nagain"},
+	}
+	assertContains(t, r.comment(), "- ./...: govulncheck exit 1: loading packages: boom again\n")
 }

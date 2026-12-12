@@ -13,13 +13,12 @@ resource "permitio_role" "document_editor" {
   permissions = ["read", "write"]
 }
 
-# A resource role grants an action group of its resource by the group's key. The
-# group is made in Permit; the provider doesn't manage action groups.
+# A resource role grants an action group of its resource by the group's key.
 resource "permitio_role" "document_reviewer" {
   key         = "reviewer"
   name        = "Reviewer"
   resource    = permitio_resource.document.key
-  permissions = ["read", "reviewers"]
+  permissions = ["read", permitio_resource_action_group.reviewers.key]
 }
 
 resource "permitio_relation" "parent" {
@@ -37,4 +36,13 @@ resource "permitio_role_derivation" "owner_edits_documents" {
   to_role     = permitio_role.document_editor.key
   resource    = permitio_resource.document.key
   linked_by   = permitio_relation.parent.key
+}
+
+# Folder owners do not edit a document on which they have a role of their own.
+resource "permitio_role_derivation_conditions" "document_editors" {
+  resource                  = permitio_resource.document.key
+  role                      = permitio_role.document_editor.key
+  no_direct_roles_on_object = true
+
+  depends_on = [permitio_role_derivation.owner_edits_documents]
 }

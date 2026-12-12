@@ -38,6 +38,10 @@ const (
 	reasonDeprecated = "deprecated"
 )
 
+// reasonDeferred excludes an operation until something the entry's note names,
+// such as a user's request, brings it in.
+const reasonDeferred = "deferred"
+
 // reasons is the vocabulary of triage reasons, with the status each one explains.
 // The header of coverage/operations.yaml says what each one means.
 var reasons = map[string]string{
@@ -52,7 +56,7 @@ var reasons = map[string]string{
 	"read-only":      statusExcluded,
 	"imperative":     statusExcluded,
 	"pdp-runtime":    statusExcluded,
-	"not-planned":    statusExcluded,
+	reasonDeferred:   statusExcluded,
 }
 
 // triageFile is coverage/operations.yaml.
@@ -72,9 +76,9 @@ type triageEntry struct {
 	// Calls are the provider calls that send a covered operation.
 	Calls  []string `yaml:"calls"`
 	Reason string   `yaml:"reason"`
-	// Note says in words what is planned for a planned operation, and how the
-	// provider will move off a covered operation the spec deprecates or marks not
-	// GA.
+	// Note says in words what is planned for a planned operation, what would bring
+	// in a deferred one, and how the provider will move off a covered operation the
+	// spec deprecates or marks not GA.
 	Note string `yaml:"note"`
 }
 
@@ -182,6 +186,10 @@ func (e triageEntry) validate() []string {
 	}
 	if e.Status == statusPlanned && !e.hasNote() {
 		problems = append(problems, "a planned operation needs a note that says what is planned")
+	}
+	if e.Reason == reasonDeferred && !e.hasNote() {
+		problems = append(problems, "a deferred operation needs a note that names what would "+
+			"bring it in")
 	}
 	return problems
 }

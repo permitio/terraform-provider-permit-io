@@ -238,7 +238,7 @@ func TestParseGateArgsDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if opts.workers != 2 || opts.coefficient != 5 || opts.cap.Minutes() != 5 ||
+	if opts.workers != 2 || opts.coefficient != 5 || opts.cap.Minutes() != 10 ||
 		opts.memoryMiB != 4096 || opts.threshold != 90 || opts.coverageThreshold != 70 ||
 		opts.summary != "/tmp/summary.md" {
 		t.Errorf("defaults: %+v", opts)
@@ -291,7 +291,7 @@ func TestGremlinsEnv(t *testing.T) {
 		"HOME=/home/u", "GIT_CONFIG_KEY_0=a.b", "GIT_CONFIG_VALUE_0=c",
 		"PATH=/tmp/w/bin" + string(os.PathListSeparator) + "/bin",
 		"GOFLAGS=-mod=mod -skip=^TestAcc[A-Z] -p=2 " +
-			"'-exec=/opt/mutationgate exec -cap=5m0s -memory-mib=1536 -log=/tmp/w/events.log'",
+			"'-exec=/opt/mutationgate exec -cap=10m0s -memory-mib=1536 -log=/tmp/w/events.log'",
 		"GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_CONFIG_NOSYSTEM=1",
 		"GIT_CONFIG_KEY_2=diff.context", "GIT_CONFIG_VALUE_2=0", "GIT_CONFIG_COUNT=3",
 	}

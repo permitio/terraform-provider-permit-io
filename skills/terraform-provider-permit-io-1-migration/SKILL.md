@@ -123,11 +123,16 @@ module from a registry or a Git repository is outside the scan: check that its o
 
 ## 3. Update the version constraint
 
-For each P1 finding, set `version = "~> 1.0"` in the `required_providers` entry whose `source`
-is `permitio/permit-io`, and remove any `version` from `provider "permitio"` blocks. A P1
+For each P1 finding, set the `version` it names, usually `"~> 1.0"`, in the
+`required_providers` entry whose `source` is `permitio/permit-io`, and remove any `version`
+from `provider "permitio"` blocks. For a constraint that already requires a later 1.x
+release, the finding keeps that floor, such as `"~> 1.1"` for `">= 1.1"`. A P1
 finding marked NEEDS-REVIEW means the scanner couldn't read the constraint, or a module uses
 the provider with no `required_providers` entry: find where the version is constrained before
-editing. If a module is shared with configurations that stay on 0.0.x, ask first.
+editing. If a module is shared with configurations that stay on 0.0.x, ask first. When the
+user approves requiring 1.1.0 or later, for the findings that
+[What 1.1.0 changes](#what-110-changes) lists, set `version = "~> 1.1"` instead; the
+scanner reports no P1 finding for it.
 
 ## 4. Apply the SAFE edits
 
@@ -146,9 +151,12 @@ The usual recommendations:
 - **S4, S5** (`resource` on a user set, `updated_at` anywhere): delete the line. Neither ever
   had an effect. One decision covers them all.
 - **S6** (an output that holds `auth_secret`): add `sensitive = true`.
-- **S7** (Headers authentication) and **K1** (`object` or `object_array` types): 1.0 can't
-  manage these. The user chooses Bearer or Basic authentication, or managing the object
-  outside Terraform.
+- **S7** (Headers authentication): 1.0.x rejects it and 1.1.0 supports it. Recommend
+  requiring 1.1.0 or later, such as `version = "~> 1.1"`. On 1.0.x, the user chooses Bearer
+  or Basic authentication, or managing the proxy config outside Terraform.
+- **K1** (`object` or `object_array` types): 1.0.x can't manage these and 1.1.0 can.
+  Recommend requiring 1.1.0 or later, such as `version = "~> 1.1"`. On 1.0.x, offer
+  managing the object outside Terraform.
 - **S8** (duplicate mapping rules): the user chooses which rule of each pair stays.
 - **S11** (timeout or api_url): a positive timeout, and an https URL of the API host, with
   no path, query or fragment.
@@ -200,17 +208,18 @@ terraform plan -input=false -no-color -detailed-exitcode -out=<scratch dir>/perm
    `apply` reports instead for an ID the plan doesn't know yet;
    `The argument "tenant" is required` on a resource instance (S16). Only `plan` reports
    `Output refers to sensitive values` (S6), `Cannot remove the parent of a condition set`
-   (S10), `Condition set of another type` (ST4),
+   (S10, 1.0.x only), `Condition set of another type` (ST4),
    `Invalid PERMITIO_TIMEOUT environment variable` or
    `Invalid PERMITIO_API_URL environment variable` (S11), an API key the API rejects, and
-   `Permit.io API key is not environment-level` (B3).
+   `Permit.io API key is not environment-level` (B3), which 1.1.0 and later report
+   instead as a wrong or missing `project` or `environment`.
 3. `plan` exits 0 when nothing changes, 2 when there are changes, and 1 on an error.
 4. With exit status 2, account for every change in the plan text:
 
    | The plan shows | Documented by | What to do |
    |----------------|---------------|------------|
    | `must be replaced` (`-/+`) | S1, S2, S3, S15, B14, K6 | Stop. Name each replacement, the attribute with `# forces replacement` and what Permit deletes with it. Continue only with the user's approval of that replacement. |
-   | `will be updated in-place` (`~`) | S3, S9, B9, B10, B12, B13, B15, ST3, K6 | Show each change. Removed descriptions, attributes, mapping rules and role permissions, including action groups granted outside Terraform, are deleted in Permit on apply. |
+   | `will be updated in-place` (`~`) | S3, S9, S10, B9, B10, B12, B13, B15, ST3, K6 | Show each change. Removed descriptions, attributes, mapping rules and role permissions, including action groups granted outside Terraform, are deleted in Permit on apply. From 1.1.0, a removed `parent_id` detaches the set from its parent (S10). |
    | `will be created` (`+`) | B1, B7, S15 | B1, B7: objects deleted outside Terraform. Ask whether each was deleted on purpose. S15: a group resource instance role assignment whose `role` or `resource` was an ID still exists in Permit. Recommend importing it by its keys (ST1) instead of creating it, run only with the user's approval. |
    | `will be destroyed` (`-`) | none | Stop: no 1.0 change destroys an object. Something else changed. |
 
@@ -240,6 +249,27 @@ With OpenTofu, run the same commands with `tofu`.
   raise elsewhere.
 - **Verified:** every command run and its result. Say what couldn't run and why, such as a
   plan with no API key or no backend access.
+
+## What 1.1.0 changes
+
+A `~> 1.0` constraint selects 1.1.0 or a later 1.x release. On 1.1.0 or later, these findings
+need no edit beyond the version constraint
+([guide](https://registry.terraform.io/providers/permitio/permit-io/latest/docs/guides/version-1-upgrade#upgrading-from-10x-to-110)):
+
+- **S7, K2**: Headers proxy authentication works, with the headers in `auth_secret.headers`.
+- **K1**: `object` and `object_array` attribute types work.
+- **S10, K4**: removing `parent_id` detaches the set in place. The plan shows an in-place
+  update instead of `Cannot remove the parent of a condition set`.
+- **K3**: removing the description of an action or an attribute clears it. A tenant still
+  needs `description = ""` to clear its description.
+- **B3**: a project-level or organization-level API key works, with `project` and
+  `environment` naming the environment.
+
+The scanner reports S7 and K1 whatever the constraint allows; when it requires 1.1.0 or later,
+tell the user that these sites need no edit. 1.1.0 adds one entry, **B16**: a role or an
+action without `attributes` keeps the attributes Permit holds, so the first plan on 1.1.0
+changes nothing for them, and `attributes = jsonencode({})` clears them
+([B16](references/changes.md#b16-role-and-action-attributes-left-out-of-the-configuration-are-kept)).
 
 ## Staying on 0.0.x
 

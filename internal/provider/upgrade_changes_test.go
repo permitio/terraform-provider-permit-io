@@ -1,13 +1,14 @@
 package provider_test
 
 import (
-	"regexp"
 	"strings"
 	"testing"
 	"text/template"
 
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
+	"github.com/hashicorp/terraform-plugin-testing/knownvalue"
 	"github.com/hashicorp/terraform-plugin-testing/plancheck"
+	"github.com/hashicorp/terraform-plugin-testing/tfjsonpath"
 	"github.com/permitio/terraform-provider-permit-io/internal/acctest/mockpermit"
 )
 
@@ -64,31 +65,39 @@ var upgradeChangeExpectations = map[string]upgradeExpectation{
 }
 
 // upgradeChildSets are the sets of upgradeChangesTemplate that have a parent.
-// Removing parent_id from either fails the plan (S10).
+// Removing parent_id from either plans an update that detaches it (S10).
 var upgradeChildSets = []string{"permitio_user_set.interns", "permitio_resource_set.drafts"}
 
 // testUpgradeDocumentedChanges applies upgradeChangesTemplate with v0.0.27, then
 // plans with this build what the upgrade guide entries that change a plan describe.
-// A configuration that leaves out the parent_id of a set that has a parent must fail
-// the plan (S10). The configuration that keeps the parents and changes the rest of
-// the objects for 1.0 must plan what upgradeChangeExpectations says. This build
+// A configuration that leaves out the parent_id of a set that has a parent must plan
+// an update that detaches the set (S10). The configuration that keeps the parents
+// and changes the rest of the objects for 1.0 must plan what
+// upgradeChangeExpectations says. This build
 // then applies it, which must leave nothing to plan, and destroys it.
 func testUpgradeDocumentedChanges(t *testing.T) {
 	m := mockpermit.New(t, mockpermit.Resources, mockpermit.Roles, mockpermit.ResourceRoles,
 		mockpermit.ResourceRelations, mockpermit.ImplicitGrants, mockpermit.ConditionSets,
 		mockpermit.Tenants, mockpermit.ResourceInstances)
-	upgradeTo := "!= " + upgradeFromVersion
+	upgradeTo := "!= " + upgradeFromV0027
 	steps := []resource.TestStep{{
-		ExternalProviders: upgradeFromProvider(),
-		Config:            upgradeChangesConfig(t, upgradeFromVersion, upgradeChangesStep{}),
+		ExternalProviders: upgradeFromProvider(upgradeFromV0027),
+		Config:            upgradeChangesConfig(t, upgradeFromV0027, upgradeChangesStep{}),
 	}}
 	for _, child := range upgradeChildSets {
 		steps = append(steps, resource.TestStep{
 			ProtoV6ProviderFactories: upgradeToProvider(),
 			Config: upgradeChangesConfig(t, upgradeTo,
 				upgradeChangesStep{Upgraded: true, Orphan: child}),
-			ExpectError: regexp.MustCompile(`Error: Cannot remove the parent of a condition ` +
-				`set\s+with ` + regexp.QuoteMeta(child) + `,`),
+			PlanOnly:           true,
+			ExpectNonEmptyPlan: true,
+			ConfigPlanChecks: resource.ConfigPlanChecks{
+				PostApplyPreRefresh: []plancheck.PlanCheck{
+					plancheck.ExpectResourceAction(child, plancheck.ResourceActionUpdate),
+					plancheck.ExpectKnownValue(child, tfjsonpath.New("parent_id"),
+						knownvalue.Null()),
+				},
+			},
 		})
 	}
 	steps = append(steps, resource.TestStep{
@@ -214,7 +223,7 @@ resource "permitio_user_set" "staff" {
   })
 }
 
-# S10: a configuration that leaves out parent_id fails the plan.
+# S10: a configuration that leaves out parent_id detaches the set.
 resource "permitio_user_set" "interns" {
   key  = "interns"
   name = "Interns"
@@ -258,7 +267,7 @@ resource "permitio_resource_set" "all_documents" {
   })
 }
 
-# S10: a configuration that leaves out parent_id fails the plan.
+# S10: a configuration that leaves out parent_id detaches the set.
 resource "permitio_resource_set" "drafts" {
   key      = "drafts"
   name     = "Drafts"

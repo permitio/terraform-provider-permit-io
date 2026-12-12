@@ -246,6 +246,8 @@ func TestBuild(t *testing.T) {
 			"this attribute changes, Terraform will destroy and recreate the resource."
 		objectUseStateForUnknown = "objectplanmodifier.useStateForUnknownModifier: Once set, " +
 			"the value of this attribute in state will not change."
+		lengthAtLeast1 = "stringvalidator.lengthAtLeastValidator: string length must be " +
+			"at least 1"
 	)
 	got, err := Build(t.Context(), testProvider{resourceSchema: testResourceSchema()})
 	if err != nil {
@@ -256,7 +258,7 @@ func TestBuild(t *testing.T) {
 			Attributes: map[string]Attribute{
 				"api_key": {Type: "string", Optional: true, Sensitive: true,
 					Description: "The API key.",
-					Validators:  []string{"string length must be at least 1"}},
+					Validators:  []string{lengthAtLeast1}},
 			},
 			Blocks: map[string]Block{},
 		},
@@ -269,7 +271,7 @@ func TestBuild(t *testing.T) {
 					PlanModifiers: []string{useStateForUnknown}},
 				"key": {Type: "string", Required: true, Description: "The key.",
 					PlanModifiers: []string{requiresReplace, useStateForUnknown},
-					Validators:    []string{"string length must be at least 1"}},
+					Validators:    []string{lengthAtLeast1}},
 				"enabled": {Type: "bool", Optional: true, Computed: true,
 					Default: "value defaults to true"},
 				"old":     {Type: "string", Optional: true, DeprecationMessage: "Use key."},
@@ -289,7 +291,8 @@ func TestBuild(t *testing.T) {
 					}},
 				"rules.url": {Type: "string", Required: true},
 				"rules.priority": {Type: "number", Optional: true,
-					Validators: []string{"value must be at least 0"}},
+					Validators: []string{
+						"int64validator.atLeastValidator: value must be at least 0"}},
 				"auth":             {Type: "single_nested", Optional: true},
 				"auth.token":       {Type: "string", Optional: true, Sensitive: true},
 				"timeouts.create":  {Type: "string", Optional: true},
@@ -300,7 +303,8 @@ func TestBuild(t *testing.T) {
 				"timeouts": {Nesting: "single"},
 				"step": {Nesting: "list", CustomType: "nested object: providerschema.ruleType",
 					PlanModifiers: []string{listRequiresReplace},
-					Validators:    []string{"list must contain at least 1 elements"}},
+					Validators: []string{"listvalidator.sizeAtLeastValidator: " +
+						"list must contain at least 1 elements"}},
 				"step.input": {Nesting: "set"},
 			},
 		}},
@@ -354,7 +358,78 @@ func TestBuildLabelsRequiresReplaceIf(t *testing.T) {
 	}
 }
 
-func TestDescribePlanModifier(t *testing.T) {
+// TestBuildTellsOneOfValidatorsApart gives the attribute "old" a one-of validator
+// in the base and another in the head. stringvalidator.OneOf and OneOfCaseInsensitive
+// have the same description, so only their Go types tell Diff that a
+// case-insensitive one-of became case-sensitive.
+func TestBuildTellsOneOfValidatorsApart(t *testing.T) {
+	const (
+		caseInsensitive = "stringvalidator.oneOfCaseInsensitiveValidator: value must be one of: "
+		caseSensitive   = "stringvalidator.oneOfValidator: value must be one of: "
+		subject         = `resource example_thing: attribute "old" `
+	)
+	withValidator := func(v validator.String) rschema.Schema {
+		s := testResourceSchema()
+		s.Attributes["old"] = rschema.StringAttribute{Optional: true,
+			DeprecationMessage: "Use key.", Validators: []validator.String{v}}
+		return s
+	}
+	tests := []struct {
+		name       string
+		base, head validator.String
+		want       []string
+	}{
+		{
+			name: "case-insensitive replaced by a case-sensitive superset",
+			base: stringvalidator.OneOfCaseInsensitive("a", "b"),
+			head: stringvalidator.OneOf("a", "b", "c"),
+			want: []string{
+				"BREAKING      " + subject + "validator added: " + caseSensitive + `["a" "b" "c"]`,
+				"non-breaking  " + subject + "validator removed: " + caseInsensitive +
+					`["a" "b"]`,
+			},
+		},
+		{
+			name: "case-insensitive replaced by case-sensitive with the same values",
+			base: stringvalidator.OneOfCaseInsensitive("a", "b"),
+			head: stringvalidator.OneOf("a", "b"),
+			want: []string{
+				"BREAKING      " + subject + "validator added: " + caseSensitive + `["a" "b"]`,
+				"non-breaking  " + subject + "validator removed: " + caseInsensitive +
+					`["a" "b"]`,
+			},
+		},
+		{
+			name: "case-insensitive widened",
+			base: stringvalidator.OneOfCaseInsensitive("a", "b"),
+			head: stringvalidator.OneOfCaseInsensitive("a", "b", "c"),
+			want: []string{"non-breaking  " + subject + "validator widened from: " +
+				caseInsensitive + `["a" "b"] to: ` + caseInsensitive + `["a" "b" "c"]`},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			base, err := Build(t.Context(), testProvider{resourceSchema: withValidator(tt.base)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			head, err := Build(t.Context(), testProvider{resourceSchema: withValidator(tt.head)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, change := range Diff(base, head) {
+				got = append(got, change.String())
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("Diff() =\n\t%s\nwant\n\t%s", strings.Join(got, "\n\t"),
+					strings.Join(tt.want, "\n\t"))
+			}
+		})
+	}
+}
+
+func TestDescribeWithType(t *testing.T) {
 	modifiers := reflect.ValueOf([]planmodifier.List{
 		listplanmodifier.UseStateForUnknown(),
 		undescribedCheck{},
@@ -369,10 +444,10 @@ func TestDescribePlanModifier(t *testing.T) {
 	w := detailWalker{ctx: t.Context()}
 	var got []string
 	for i := range modifiers.Len() {
-		got = append(got, w.describePlanModifier(modifiers.Index(i)))
+		got = append(got, w.describeWithType(modifiers.Index(i)))
 	}
 	if !slices.Equal(got, want) {
-		t.Errorf("describePlanModifier() =\n\t%s\nwant\n\t%s", strings.Join(got, "\n\t"),
+		t.Errorf("describeWithType() =\n\t%s\nwant\n\t%s", strings.Join(got, "\n\t"),
 			strings.Join(want, "\n\t"))
 	}
 }

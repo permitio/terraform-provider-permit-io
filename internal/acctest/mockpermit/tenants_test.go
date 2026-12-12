@@ -39,6 +39,22 @@ func TestTenantPatchReplacesAttributesWhole(t *testing.T) {
 	wantStoredAttributes(`{}`)
 }
 
+// TestTenantCreateRefusesAKeyOutsideTheSpecPattern checks that a tenant create with
+// a key the spec's pattern ^[A-Za-z0-9\-_]+$ refuses fails with 422 and stores
+// nothing, and that a key with each character the pattern takes is stored.
+func TestTenantCreateRefusesAKeyOutsideTheSpecPattern(t *testing.T) {
+	m := New(t, Tenants)
+	for _, key := range []string{"a b", "a:b", "a.b", "é"} {
+		send(t, m, http.MethodPost, tenantsPath, `{"key": "`+key+`", "name": "N"}`,
+			http.StatusUnprocessableEntity)
+	}
+	wantStoredKeys(t, m)
+
+	send(t, m, http.MethodPost, tenantsPath, `{"key": "Acme-9_x", "name": "N"}`,
+		http.StatusOK)
+	wantStoredKeys(t, m, "tenants/Acme-9_x")
+}
+
 // TestCheckStoredJSON checks that CheckStoredJSON fails on a stored value other than
 // want, on a number rounded on the way, and on an object or field the fake does not
 // hold.

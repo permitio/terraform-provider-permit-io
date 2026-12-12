@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -35,20 +36,34 @@ func (c Change) String() string {
 // custom type or block nesting; makes an attribute required, no longer settable
 // or no longer computed; flips sensitive or write-only; tightens min_items or
 // max_items; adds a validator or config validator, or a ValidateConfig method,
-// which may reject configurations the base accepted; adds a ModifyPlan method, a
-// plan modifier that forces replacement, or one other than the framework's
-// UseStateForUnknown and UseNonNullStateForUnknown, which may fail a plan;
-// changes the default of an attribute that forces replacement, or adds an
-// attribute with both, which replaces existing objects that leave it unset;
+// which may reject configurations the base accepted, except one that only adds
+// values to the list of a validator of the same Go type that it replaces; adds a
+// ModifyPlan method, a plan modifier that forces replacement, or one other than the
+// framework's UseStateForUnknown and UseNonNullStateForUnknown, which may fail a
+// plan; changes the default of an attribute that forces replacement, or adds an
+// attribute with both, which replaces existing objects that leave it unset; adds a
+// computed attribute that forces replacement, which replaces existing objects,
+// whose state lacks it, when it plans anything but null; adds an attribute with a
+// plan modifier other than those two framework ones and the framework's
+// RequiresReplace family, which may fail a plan or replace existing objects;
 // removes an ImportState or MoveState method or a state upgrader, which imports,
 // moved blocks or existing state rely on; or lowers the schema version, or raises
 // it with no state upgrader from the base's version, so existing state cannot be
-// read. A custom type is breaking because it validates values and decides when
+// read. An attribute that forces replacement is not breaking when it is added
+// with a raised schema version and a state upgrader from the base's version: that
+// upgrader must write the value the attribute plans for existing objects, which
+// the provider's tests of the upgrader must pin; Diff only reads the schema.
+// A custom type is breaking because it validates values and decides when
 // two values are equal. Any other difference, such as an added optional
-// attribute, a deprecation, a changed description, a removed validator or plan
-// modifier, or another changed default, is listed as non-breaking. Attributes and
+// attribute, a deprecation, a changed description, a removed or widened validator
+// or plan modifier, or another changed default, is listed as non-breaking. Attributes and
 // blocks under a removed or added parent are covered by the parent's change and
 // not listed again.
+//
+// Diff compares schemas, not code: a check added inside an existing ValidateConfig
+// or ModifyPlan method, or a validator or plan modifier that changes what it does
+// while its Go type and description stay the same, is not reported. Review those by
+// hand.
 func Diff(base, head Snapshot) []Change {
 	d := differ{}
 	d.subject = "provider"
@@ -97,6 +112,8 @@ func (d *differ) schema(base, head Schema) {
 	d.methods(base, head)
 	d.stateUpgraders(base.StateUpgraders, head.StateUpgraders)
 
+	upgraded := head.Version > base.Version && slices.Contains(head.StateUpgraders,
+		base.Version)
 	inBase := func(path string) bool { return has(base, path) }
 	inHead := func(path string) bool { return has(head, path) }
 	for _, path := range unionKeys(base.Attributes, head.Attributes) {
@@ -116,9 +133,21 @@ func (d *differ) schema(base, head Schema) {
 			switch {
 			case headAttribute.Required:
 				d.add(true, "new required %s", what)
+			case upgraded && replaces(headAttribute.PlanModifiers):
+				d.add(false, "%s added (%s) with a replacement trigger; the state upgrader "+
+					"from version %d writes it into existing state", what, mode(headAttribute),
+					base.Version)
 			case headAttribute.Default != "" && replaces(headAttribute.PlanModifiers):
 				d.add(true, "%s added (%s) with a default and a replacement trigger: "+
 					"existing objects are replaced", what, mode(headAttribute))
+			case headAttribute.Computed && replaces(headAttribute.PlanModifiers):
+				d.add(true, "%s added (%s) with a replacement trigger: existing objects, "+
+					"whose state lacks it, are replaced when it plans anything but null", what,
+					mode(headAttribute))
+			case customPlanModifier(headAttribute.PlanModifiers) != "":
+				d.add(true, "%s added (%s) with a custom plan modifier, which may fail the "+
+					"plan or replace existing objects: %s", what, mode(headAttribute),
+					customPlanModifier(headAttribute.PlanModifiers))
 			default:
 				d.add(false, "%s added (%s)", what, mode(headAttribute))
 			}
@@ -321,14 +350,124 @@ func (d *differ) planModifiers(what string, base, head []string) {
 }
 
 // validators reports validators added, which may reject configurations the base
-// accepted, and validators removed. what is "config" for config validators.
+// accepted, validators widened, which accept every value the base's did, and
+// validators removed. what is "config" for config validators. A snapshot written
+// before attribute and block validators were recorded with their Go type has only
+// their descriptions, so head's are compared with such a base's by description.
 func (d *differ) validators(what string, base, head []string) {
+	if len(base) > 0 && !slices.ContainsFunc(base, hasGoType) {
+		head = slices.Clone(head)
+		for i, validator := range head {
+			head[i] = withoutGoType(validator)
+		}
+	}
 	added, removed := listDiff(base, head)
+	var kept []string
 	for _, validator := range added {
+		i := slices.IndexFunc(removed, func(old string) bool { return widens(old, validator) })
+		if i < 0 {
+			kept = append(kept, validator)
+			continue
+		}
+		d.add(false, "%s validator widened from: %s to: %s", what, removed[i], validator)
+		removed = slices.Delete(removed, i, i+1)
+	}
+	for _, validator := range kept {
 		d.add(true, "%s validator added: %s", what, validator)
 	}
 	for _, validator := range removed {
 		d.add(false, "%s validator removed: %s", what, validator)
+	}
+}
+
+// oneOfMarker starts the list of values in the description of a validator that
+// accepts only the values it lists, such as stringvalidator.OneOf's
+// `value must be one of: ["a" "b"]`. It does not match the description of a
+// validator that rejects the values it lists, such as stringvalidator.NoneOf's
+// `value must be none of: ["a" "b"]`, where a longer list rejects more values.
+const oneOfMarker = "must be one of: "
+
+// widens reports whether head is the entry of a validator that accepts every value
+// that the validator base describes: both say the same before oneOfMarker, which
+// includes their Go type, and every value base lists, head lists too.
+func widens(base, head string) bool {
+	basePrefix, baseList, ok := strings.Cut(base, oneOfMarker)
+	if !ok {
+		return false
+	}
+	headPrefix, headList, ok := strings.Cut(head, oneOfMarker)
+	if !ok || headPrefix != basePrefix {
+		return false
+	}
+	baseValues, ok := quotedList(baseList)
+	if !ok {
+		return false
+	}
+	headValues, ok := quotedList(headList)
+	if !ok {
+		return false
+	}
+	for _, value := range baseValues {
+		if !slices.Contains(headValues, value) {
+			return false
+		}
+	}
+	return true
+}
+
+// nestedObjectPrefix starts the entry of a plan modifier or validator of the
+// nested object of a list, set or map attribute or block.
+const nestedObjectPrefix = "nested object: "
+
+// hasGoType reports whether a plan modifier or validator entry starts with a Go
+// type, such as "stringvalidator.oneOfValidator: value must be one of: [...]",
+// rather than with a description, which has spaces before its first ": ".
+func hasGoType(entry string) bool {
+	typeName, _, _ := strings.Cut(strings.TrimPrefix(entry, nestedObjectPrefix), ": ")
+	return strings.Contains(typeName, ".") && !strings.Contains(typeName, " ")
+}
+
+// withoutGoType returns a plan modifier or validator entry without the Go type
+// that hasGoType finds, keeping a nested object prefix, or the entry unchanged when
+// it has no Go type or nothing after it.
+func withoutGoType(entry string) string {
+	if !hasGoType(entry) {
+		return entry
+	}
+	rest, nested := strings.CutPrefix(entry, nestedObjectPrefix)
+	_, description, found := strings.Cut(rest, ": ")
+	if !found {
+		return entry
+	}
+	if nested {
+		return nestedObjectPrefix + description
+	}
+	return description
+}
+
+// quotedList returns the values of list, a list of Go-quoted strings that %q
+// formats from a []string, such as `["a" "b"]`, and false for any other text.
+func quotedList(list string) ([]string, bool) {
+	rest, ok := strings.CutPrefix(list, "[")
+	if !ok {
+		return nil, false
+	}
+	var values []string
+	for {
+		rest = strings.TrimPrefix(rest, " ")
+		if rest == "]" {
+			return values, true
+		}
+		quoted, err := strconv.QuotedPrefix(rest)
+		if err != nil {
+			return nil, false
+		}
+		value, err := strconv.Unquote(quoted)
+		if err != nil {
+			return nil, false
+		}
+		values = append(values, value)
+		rest = rest[len(quoted):]
 	}
 }
 
@@ -356,10 +495,37 @@ func replaces(modifiers []string) bool {
 // into an unknown planned value and cannot fail a plan. Any other plan modifier
 // can, so Diff labels it breaking.
 func keepsPriorValue(modifier string) bool {
-	typeName, _, _ := strings.Cut(strings.TrimPrefix(modifier, "nested object: "), ":")
+	name := frameworkPlanModifier(modifier)
+	return name == "useStateForUnknownModifier" || name == "useNonNullStateForUnknown"
+}
+
+// customPlanModifier returns the first of a new attribute's plan modifiers that is
+// neither one that keepsPriorValue recognises nor the framework's RequiresReplace,
+// RequiresReplaceIf or RequiresReplaceIfConfigured, or "" when there is none. The
+// framework's replace modifiers replace only when the planned value differs from
+// the prior state's, which is null in existing objects and stays null while the
+// configuration leaves the attribute out and it is not computed. A custom plan
+// modifier can plan any value, fail the plan or force replacement.
+func customPlanModifier(modifiers []string) string {
+	for _, modifier := range modifiers {
+		if !keepsPriorValue(modifier) &&
+			frameworkPlanModifier(modifier) != "requiresReplaceIfModifier" {
+			return modifier
+		}
+	}
+	return ""
+}
+
+// frameworkPlanModifier returns the Go type name, such as
+// "useStateForUnknownModifier", of a plan modifier from one of the framework's
+// planmodifier packages, recorded as its type and description, or "" for any other.
+func frameworkPlanModifier(modifier string) string {
+	typeName, _, _ := strings.Cut(strings.TrimPrefix(modifier, nestedObjectPrefix), ":")
 	pkg, name, _ := strings.Cut(typeName, ".")
-	return strings.HasSuffix(pkg, "planmodifier") &&
-		(name == "useStateForUnknownModifier" || name == "useNonNullStateForUnknown")
+	if !strings.HasSuffix(pkg, "planmodifier") {
+		return ""
+	}
+	return name
 }
 
 // mode says how a configuration can use an attribute.

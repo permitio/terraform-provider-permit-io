@@ -39,8 +39,8 @@ const (
 // the role on the instance. Every attribute of an assignment forces a replacement,
 // so the second step changes the role and checks that the provider unassigns the
 // old one and assigns the new one. The import reads the assignment back as
-// user:role:resource:resource_instance:tenant. The user is added to the mock, since
-// the provider cannot create one, and is the only object left after destroy.
+// user:role:resource:resource_instance:tenant. The user is added to the mock, as
+// one an application synced, and is the only object left after destroy.
 func TestResourceInstanceRoleAssignmentCreateImportDestroy(t *testing.T) {
 	m := mockpermit.New(t, mockpermit.Resources, mockpermit.ResourceRoles, mockpermit.Tenants,
 		mockpermit.ResourceInstances, mockpermit.RoleAssignments)

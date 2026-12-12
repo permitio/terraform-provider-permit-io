@@ -47,10 +47,16 @@ resource "permitio_resource_instance" "quarterly_report" {
   tenant   = permitio_tenant.acme.key
 }
 
-# Every member of the finance group can view this one document. The provider does
-# not manage groups: group is the key of a group in Permit.
+resource "permitio_group" "finance" {
+  key    = "finance"
+  tenant = permitio_tenant.acme.key
+}
+
+# Every member of the finance group can view this one document. Setting group from
+# the group's key makes Terraform create the group before the assignment and
+# remove the assignment before it destroys the group.
 resource "permitio_group_resource_instance_role_assignment" "finance_views_quarterly_report" {
-  group             = "finance"
+  group             = permitio_group.finance.key
   role              = permitio_role.document_viewer.key
   resource          = permitio_resource.document.key
   resource_instance = permitio_resource_instance.quarterly_report.key
@@ -63,11 +69,11 @@ resource "permitio_group_resource_instance_role_assignment" "finance_views_quart
 
 ### Required
 
-- `group` (String) The key of the group to assign the role to. Use the key, not the ID.
+- `group` (String) The key of the group to assign the role to, such as `permitio_group.engineering.key`. Use the key, not the ID. Permit takes the key as that of a group of the resource type `group`, so the group must be of that type.
 - `resource` (String) The key of the resource the instance belongs to, such as `document`. A value that has the form of an ID, a UUID with or without its dashes, fails validation.
 - `resource_instance` (String) The key of the resource instance, such as `handbook`. Use the key, not the ID: Permit returns keys, so an ID can make the apply fail or show a change on every run.
 - `role` (String) The key of the role to assign, a role of `resource`. A value that has the form of an ID, a UUID with or without its dashes, fails validation.
-- `tenant` (String) The key of the tenant the resource instance belongs to. Use the key, not the ID. Permit does not return the tenant of a group's role, so a refresh or an import cannot check it: an import with another tenant succeeds. When Permit answers the removal of the assignment with not found, the destroy fails if the group still has the role.
+- `tenant` (String) The key of the group's tenant. Use the key, not the ID. Permit keeps a group's roles in the group's tenant, whatever tenant the assignment names. Permit does not return the tenant of a group's role, so a refresh cannot check it, but an import fails when it is not the group's tenant, and an import by the tenant's ID stores its key. When Permit answers the removal of the assignment with not found, the destroy fails if the group still has the role.
 
 ### Read-Only
 

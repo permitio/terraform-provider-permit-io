@@ -29,10 +29,11 @@ import (
 	"github.com/permitio/terraform-provider-permit-io/internal/provider"
 )
 
-// The release an upgrade starts from, the newest 0.0.x release, and where Terraform
-// installs it from.
+// The releases an upgrade starts from, the newest 0.0.x and 1.0.x releases, and
+// where Terraform installs them from.
 const (
-	upgradeFromVersion    = "0.0.27"
+	upgradeFromV0027      = "0.0.27"
+	upgradeFromV101       = "1.0.1"
 	upgradeRegistryHost   = "registry.terraform.io"
 	upgradeNamespace      = "permitio"
 	upgradeProviderType   = "permit-io"
@@ -41,15 +42,16 @@ const (
 		upgradeProviderType
 )
 
-// upgradeSumsPath is the SHA256SUMS file of the v0.0.27 release, byte for byte as
+// upgradeSumsPath is the SHA256SUMS file of the release, byte for byte as
 // published, so the release's detached signature, by the key SECURITY.md lists,
 // still verifies against it. The test trusts only the checksums in this file, not
 // the registry or the download.
-const upgradeSumsPath = "testdata/upgrade/terraform-provider-permit-io_" +
-	upgradeFromVersion + "_SHA256SUMS"
+func upgradeSumsPath(version string) string {
+	return "testdata/upgrade/terraform-provider-permit-io_" + version + "_SHA256SUMS"
+}
 
-// upgradeExpectation is what this build must plan for one object that v0.0.27
-// created.
+// upgradeExpectation is what this build must plan for one object that an earlier
+// release created.
 type upgradeExpectation struct {
 	// action is the planned action.
 	action plancheck.ResourceActionType
@@ -61,8 +63,9 @@ type upgradeExpectation struct {
 	// why is the upgrade guide entry, such as S9, that documents a planned change,
 	// or the bug that excludes the object. It is empty for a no-op.
 	why string
-	// excluded marks an object left out of the configuration because v0.0.27
-	// cannot manage it against the mock; why names the bug.
+	// excluded marks an object left out of the configuration because the earlier
+	// release cannot manage it against the mock or does not have its resource type;
+	// why names the bug or the release that added the type.
 	excluded bool
 }
 
@@ -70,13 +73,18 @@ type upgradeExpectation struct {
 var noChange = upgradeExpectation{action: plancheck.ResourceActionNoop}
 
 // upgradeExpectations has an entry for every object in upgradeConfig, by address,
-// and at least one for every resource type of the provider. A change that makes an
-// upgrade from v0.0.27 plan something for an object replaces its noChange with the
+// and at least one for every resource type of the provider. It holds for an upgrade
+// from v0.0.27 and from v1.0.1, which have the same resource types. A change that
+// makes such an upgrade plan something for an object replaces its noChange with the
 // action, the changed attributes and the upgrade guide entry that documents them.
-// An object v0.0.27 cannot manage against the mock is excluded with the bug in why,
-// never skipped.
+// An object either release cannot manage against the mock, or of a resource type
+// it does not have, is excluded with the bug or the release that added the type in
+// why, never skipped.
 var upgradeExpectations = map[string]upgradeExpectation{
-	"permitio_condition_set_rule.reviewers_read_drafts":           noChange,
+	"permitio_condition_set_rule.reviewers_read_drafts": noChange,
+	"permitio_elements_config.users": {
+		excluded: true, why: "added in 1.1.0: earlier releases have no permitio_elements_config",
+	},
 	"permitio_group_resource_instance_role_assignment.developers": noChange,
 	"permitio_proxy_config.billing":                               noChange,
 	"permitio_proxy_config.ledger":                                noChange,
@@ -88,20 +96,55 @@ var upgradeExpectations = map[string]upgradeExpectation{
 	"permitio_resource_instance.handbook":                         noChange,
 	"permitio_resource_instance.memo":                             noChange,
 	"permitio_resource_instance_role_assignment.bob":              noChange,
-	"permitio_resource_set.all_documents":                         noChange,
-	"permitio_resource_set.drafts":                                noChange,
-	"permitio_role.editor":                                        noChange,
-	"permitio_role.guest":                                         noChange,
-	"permitio_role.owner":                                         noChange,
-	"permitio_role.reader":                                        noChange,
-	"permitio_role.viewer":                                        noChange,
-	"permitio_role_assignment.alice":                              noChange,
-	"permitio_role_derivation.owner_edits_documents":              noChange,
-	"permitio_tenant.acme":                                        noChange,
-	"permitio_tenant.sandbox":                                     noChange,
-	"permitio_user_attribute.department":                          noChange,
-	"permitio_user_set.reviewers":                                 noChange,
-	"permitio_user_set.staff":                                     noChange,
+	"permitio_resource_action_group.editors": {
+		excluded: true,
+		why:      "added in 1.1.0: earlier releases have no permitio_resource_action_group",
+	},
+	"permitio_relationship_tuple.reports_holds_memo": {
+		excluded: true, why: "added in 1.1.0: earlier releases have no permitio_relationship_tuple",
+	},
+	"permitio_group.engineering": {
+		excluded: true, why: "added in 1.1.0: earlier releases have no permitio_group",
+	},
+	"permitio_environment.staging": {
+		excluded: true, why: "added in 1.1.0: earlier releases have no permitio_environment",
+	},
+	"permitio_project.billing": {
+		excluded: true, why: "added in 1.1.0: earlier releases have no permitio_project",
+	},
+	"permitio_policy_repo.policies": {
+		excluded: true, why: "added in 1.1.0: earlier releases have no permitio_policy_repo",
+	},
+	"permitio_resource_set.all_documents":            noChange,
+	"permitio_resource_set.drafts":                   noChange,
+	"permitio_role.editor":                           noChange,
+	"permitio_role.guest":                            noChange,
+	"permitio_role.owner":                            noChange,
+	"permitio_role.reader":                           noChange,
+	"permitio_role.viewer":                           noChange,
+	"permitio_role_assignment.alice":                 noChange,
+	"permitio_role_derivation.owner_edits_documents": noChange,
+	"permitio_group_member.alice": {
+		excluded: true, why: "added in 1.1.0: earlier releases have no permitio_group_member",
+	},
+	"permitio_group_nesting.engineering_platform": {
+		excluded: true, why: "added in 1.1.0: earlier releases have no permitio_group_nesting",
+	},
+	"permitio_api_key.ci": {
+		excluded: true, why: "added in 1.1.0: earlier releases have no permitio_api_key",
+	},
+	"permitio_role_derivation_conditions.document_editor": {
+		excluded: true,
+		why:      "added in 1.1.0: earlier releases have no permitio_role_derivation_conditions",
+	},
+	"permitio_tenant.acme":    noChange,
+	"permitio_tenant.sandbox": noChange,
+	"permitio_user.ci": {
+		excluded: true, why: "added in 1.1.0: earlier releases have no permitio_user resource",
+	},
+	"permitio_user_attribute.department": noChange,
+	"permitio_user_set.reviewers":        noChange,
+	"permitio_user_set.staff":            noChange,
 }
 
 // TestUpgradeFromV0027 upgrades states that the published v0.0.27 wrote against the
@@ -110,25 +153,53 @@ var upgradeExpectations = map[string]upgradeExpectation{
 // cannot be fetched or does not match, the test fails.
 func TestUpgradeFromV0027(t *testing.T) {
 	checkUpgradeExpectations(t)
-	t.Setenv("TF_CLI_CONFIG_FILE", upgradeMirrorConfig(t))
-	// This build must serve the address v0.0.27 wrote into the state, so the
-	// testing framework reattaches it as registry.terraform.io/permitio/permit-io,
-	// also in the OpenTofu lanes, which set registry.opentofu.org for other tests.
-	// The steps that run this build also exclude v0.0.27 by their version
-	// constraint, which Terraform ignores for a reattached provider: if this build
-	// is not reattached at that address, terraform init fails instead of installing
-	// v0.0.27 from the mirror and comparing the release with itself.
-	t.Setenv("TF_ACC_PROVIDER_HOST", upgradeRegistryHost)
-	t.Setenv("TF_ACC_PROVIDER_NAMESPACE", upgradeNamespace)
-	t.Run("same configuration", testUpgradeSameConfiguration)
+	useUpgradeMirror(t, upgradeFromV0027)
+	t.Run("same configuration", func(t *testing.T) {
+		testUpgradeSameConfiguration(t, upgradeFromV0027, false)
+	})
 	t.Run("documented changes", testUpgradeDocumentedChanges)
 }
 
-// testUpgradeSameConfiguration applies upgradeConfig with v0.0.27, then plans the
-// same configuration with this build, which must plan what upgradeExpectations
+// TestUpgradeFromV101 upgrades states that the published v1.0.1 wrote against the
+// mock Permit API to this build, as TestUpgradeFromV0027 does from v0.0.27. The
+// upgrade guide says that a configuration that plans nothing on 1.0.x plans nothing
+// on 1.1.0 either: the first subtest checks that, and the second that roles and
+// actions whose attributes were set outside Terraform also plan nothing (B16).
+func TestUpgradeFromV101(t *testing.T) {
+	checkUpgradeExpectations(t)
+	useUpgradeMirror(t, upgradeFromV101)
+	t.Run("same configuration", func(t *testing.T) {
+		testUpgradeSameConfiguration(t, upgradeFromV101, true)
+	})
+	t.Run("attributes set outside Terraform", testUpgradeAttributesSetOutside)
+}
+
+// useUpgradeMirror makes terraform init install the release from a mirror of the
+// download that upgradeMirrorConfig checks, and the steps that run this build
+// reattach it at the release's registry address.
+func useUpgradeMirror(t *testing.T, version string) {
+	t.Helper()
+	t.Setenv("TF_CLI_CONFIG_FILE", upgradeMirrorConfig(t, version))
+	// This build must serve the address the release wrote into the state, so the
+	// testing framework reattaches it as registry.terraform.io/permitio/permit-io,
+	// also in the OpenTofu lanes, which set registry.opentofu.org for other tests.
+	// The steps that run this build also exclude the release by their version
+	// constraint, which Terraform ignores for a reattached provider: if this build
+	// is not reattached at that address, terraform init fails instead of installing
+	// the release from the mirror and comparing the release with itself.
+	t.Setenv("TF_ACC_PROVIDER_HOST", upgradeRegistryHost)
+	t.Setenv("TF_ACC_PROVIDER_NAMESPACE", upgradeNamespace)
+}
+
+// testUpgradeSameConfiguration applies upgradeConfig with the release, then plans
+// the same configuration with this build, which must plan what upgradeExpectations
 // says for each object: nothing, until a change is documented. It then applies with
-// this build, which must leave nothing to plan, and destroys with it.
-func testUpgradeSameConfiguration(t *testing.T) {
+// this build, which must leave nothing to plan, and destroys with it. With
+// withoutRefresh, this build must first plan nothing for the release's state both
+// without and after a refresh, as a minor release must for a 1.0.x state: a refresh
+// can hide a change that plan -refresh=false, or a plan before the first refresh
+// writes the new attributes, would show.
+func testUpgradeSameConfiguration(t *testing.T, version string, withoutRefresh bool) {
 	m := mockpermit.New(t, mockpermit.Resources, mockpermit.ResourceAttributes,
 		mockpermit.Roles, mockpermit.ResourceRoles, mockpermit.ResourceRelations,
 		mockpermit.ImplicitGrants, mockpermit.ConditionSets, mockpermit.ConditionSetRules,
@@ -138,33 +209,118 @@ func testUpgradeSameConfiguration(t *testing.T) {
 	m.AddUser(`{"key": "bob", "email": "bob@example.com"}`)
 	m.AddGroup("developers", "acme")
 
+	steps := []resource.TestStep{{
+		ExternalProviders: upgradeFromProvider(version),
+		Config:            upgradeConfig(version),
+	}}
+	if withoutRefresh {
+		steps = append(steps, resource.TestStep{
+			ProtoV6ProviderFactories: upgradeToProvider(),
+			Config:                   upgradeConfig("!= " + version),
+			PlanOnly:                 true,
+		})
+	}
+	steps = append(steps, resource.TestStep{
+		ProtoV6ProviderFactories: upgradeToProvider(),
+		Config:                   upgradeConfig("!= " + version),
+		ConfigPlanChecks: resource.ConfigPlanChecks{
+			PreApply: []plancheck.PlanCheck{expectUpgradePlan{
+				table: "upgradeExpectations",
+				want:  upgradeExpectations,
+			}},
+		},
+	})
 	resource.UnitTest(t, resource.TestCase{
-		CheckDestroy: m.CheckStored("groups/developers", "users/alice", "users/bob"),
+		CheckDestroy: m.CheckStored("groups/group:developers", "users/alice", "users/bob"),
+		Steps:        steps,
+	})
+}
+
+// upgradeAttributeExpectations is what this build must plan for the objects of
+// upgradeAttributesConfig after their attributes were set outside Terraform.
+var upgradeAttributeExpectations = map[string]upgradeExpectation{
+	"permitio_resource.document": noChange,
+	"permitio_role.auditor":      noChange,
+	"permitio_role.reader":       noChange,
+}
+
+// upgradeAttributesConfig is a role, a resource role and a resource with an
+// action, none of which sets attributes, as a 1.0.x configuration cannot.
+const upgradeAttributesConfig = `
+resource "permitio_resource" "document" {
+  key     = "document"
+  name    = "Document"
+  actions = { read = { name = "Read" } }
+}
+
+resource "permitio_role" "auditor" {
+  key  = "auditor"
+  name = "Auditor"
+}
+
+resource "permitio_role" "reader" {
+  key      = "reader"
+  name     = "Reader"
+  resource = permitio_resource.document.key
+}
+`
+
+// testUpgradeAttributesSetOutside applies upgradeAttributesConfig with v1.0.1, then
+// sets attributes on its objects outside Terraform, which v1.0.1 neither reads nor
+// sends, so it still plans nothing. This build must plan nothing too, as B16
+// describes: it reads the attributes into the state and keeps them in Permit, so
+// its apply sends no update.
+func testUpgradeAttributesSetOutside(t *testing.T) {
+	m := mockpermit.New(t, mockpermit.Resources, mockpermit.Roles, mockpermit.ResourceRoles)
+	resource.UnitTest(t, resource.TestCase{
+		CheckDestroy: m.CheckEmpty,
 		Steps: []resource.TestStep{
 			{
-				ExternalProviders: upgradeFromProvider(),
-				Config:            upgradeConfig(upgradeFromVersion),
+				ExternalProviders: upgradeFromProvider(upgradeFromV101),
+				Config:            upgradeTerraformBlock(upgradeFromV101) + upgradeAttributesConfig,
+			},
+			{
+				PreConfig: func() {
+					sendToMock(t, m, http.MethodPatch, "/roles/auditor",
+						`{"attributes": {"tier": "gold"}}`)
+					sendToMock(t, m, http.MethodPatch, "/resources/document/roles/reader",
+						`{"attributes": {"team": 7}}`)
+					sendToMock(t, m, http.MethodPatch, "/resources/document",
+						`{"actions": {"read": {"name": "Read", "attributes": {"risk": "high"}}}}`)
+				},
+				ExternalProviders: upgradeFromProvider(upgradeFromV101),
+				Config:            upgradeTerraformBlock(upgradeFromV101) + upgradeAttributesConfig,
+				PlanOnly:          true,
 			},
 			{
 				ProtoV6ProviderFactories: upgradeToProvider(),
-				Config:                   upgradeConfig("!= " + upgradeFromVersion),
+				Config: upgradeTerraformBlock("!= "+upgradeFromV101) +
+					upgradeAttributesConfig,
 				ConfigPlanChecks: resource.ConfigPlanChecks{
 					PreApply: []plancheck.PlanCheck{expectUpgradePlan{
-						table: "upgradeExpectations",
-						want:  upgradeExpectations,
+						table: "upgradeAttributeExpectations",
+						want:  upgradeAttributeExpectations,
 					}},
 				},
+				Check: resource.ComposeAggregateTestCheckFunc(
+					m.CheckRequests(http.MethodPatch, mockSchema+"/roles/auditor",
+						`{"attributes": {"tier": "gold"}}`),
+					m.CheckRequests(http.MethodPatch, mockSchema+"/resources/document/roles/reader",
+						`{"attributes": {"team": 7}}`),
+					m.CheckRequests(http.MethodPatch, mockSchema+"/resources/document",
+						`{"actions": {"read": {"name": "Read", "attributes": {"risk": "high"}}}}`),
+				),
 			},
 		},
 	})
 }
 
-// upgradeFromProvider is v0.0.27, which the first step of an upgrade test runs.
-func upgradeFromProvider() map[string]resource.ExternalProvider {
+// upgradeFromProvider is the release that the first step of an upgrade test runs.
+func upgradeFromProvider(version string) map[string]resource.ExternalProvider {
 	return map[string]resource.ExternalProvider{
 		upgradeProviderLocal: {
 			Source:            upgradeProviderSource,
-			VersionConstraint: upgradeFromVersion,
+			VersionConstraint: version,
 		},
 	}
 }
@@ -177,8 +333,8 @@ func upgradeToProvider() map[string]func() (tfprotov6.ProviderServer, error) {
 }
 
 // checkUpgradeExpectations fails the test unless upgradeExpectations names an
-// object of every resource type the provider serves, and both expectation tables
-// pass checkExpectationTable.
+// object of every resource type the provider serves, and every expectation table
+// passes checkExpectationTable.
 func checkUpgradeExpectations(t *testing.T) {
 	t.Helper()
 	snapshot, err := providerschema.Build(t.Context(), provider.New("test")())
@@ -191,6 +347,8 @@ func checkUpgradeExpectations(t *testing.T) {
 	checkExpectationTable(t, snapshot.Resources, "upgradeExpectations", upgradeExpectations)
 	checkExpectationTable(t, snapshot.Resources, "upgradeChangeExpectations",
 		upgradeChangeExpectations)
+	checkExpectationTable(t, snapshot.Resources, "upgradeAttributeExpectations",
+		upgradeAttributeExpectations)
 	covered := map[string]bool{}
 	for address := range upgradeExpectations {
 		resourceType, _, _ := strings.Cut(address, ".")
@@ -249,9 +407,9 @@ terraform {
 
 // upgradeConfig returns objects of every resource type, with the provider source
 // and the version constraint. The first object of a type sets its optional
-// attributes, so the state v0.0.27 writes holds them; a second object of some types
-// leaves them out or takes another branch, so the state holds what v0.0.27 stores
-// for an unset attribute. The two user role assignments use different users and
+// attributes, so the state the release writes holds them; a second object of some
+// types leaves them out or takes another branch, so the state holds what the release
+// stores for an unset attribute. The two user role assignments use different users and
 // roles, so the result does not depend on how role_assignment Read treats
 // instance-level rows.
 func upgradeConfig(version string) string {
@@ -736,17 +894,17 @@ func render(value, sensitive any) string {
 	return string(encoded)
 }
 
-// upgradeMirrorConfig downloads this platform's build of v0.0.27 from the Terraform
-// registry into a filesystem mirror, after checking it against upgradeSumsPath, and
-// returns a Terraform CLI configuration that installs the provider only from that
-// mirror. It fails the test when the build cannot be fetched or does not match.
-func upgradeMirrorConfig(t *testing.T) string {
+// upgradeMirrorConfig downloads this platform's build of the release from the
+// Terraform registry into a filesystem mirror, after checking it against
+// upgradeSumsPath, and returns a Terraform CLI configuration that installs the
+// provider only from that mirror. It fails the test when the build cannot be
+// fetched or does not match.
+func upgradeMirrorConfig(t *testing.T, version string) string {
 	t.Helper()
 	platform := runtime.GOOS + "_" + runtime.GOARCH
-	archive, err := fetchUpgradeArchive(t.Context(), platform)
+	archive, err := fetchUpgradeArchive(t.Context(), version, platform)
 	if err != nil {
-		t.Fatalf("could not fetch v%s of the provider for %s: %v", upgradeFromVersion,
-			platform, err)
+		t.Fatalf("could not fetch v%s of the provider for %s: %v", version, platform, err)
 	}
 	mirror := t.TempDir()
 	packageDir := filepath.Join(mirror, upgradeRegistryHost, upgradeNamespace,
@@ -756,7 +914,7 @@ func upgradeMirrorConfig(t *testing.T) string {
 	}
 	if err := os.WriteFile(filepath.Join(packageDir, archive.name), archive.data,
 		0o600); err != nil {
-		t.Fatalf("writing v%s to the provider mirror: %v", upgradeFromVersion, err)
+		t.Fatalf("writing v%s to the provider mirror: %v", version, err)
 	}
 	config := filepath.Join(t.TempDir(), "terraformrc")
 	content := fmt.Sprintf(`provider_installation {
@@ -781,19 +939,22 @@ type upgradeArchive struct {
 	data []byte
 }
 
-// fetchUpgradeArchive asks the registry where the v0.0.27 zip for the platform is,
-// downloads it, and returns it only if its SHA-256 is the one in upgradeSumsPath.
-func fetchUpgradeArchive(ctx context.Context, platform string) (upgradeArchive, error) {
-	name := "terraform-provider-" + upgradeProviderType + "_" + upgradeFromVersion + "_" +
+// fetchUpgradeArchive asks the registry where the zip of the release for the
+// platform is, downloads it, and returns it only if its SHA-256 is the one in
+// upgradeSumsPath.
+func fetchUpgradeArchive(ctx context.Context, version, platform string) (
+	upgradeArchive, error,
+) {
+	name := "terraform-provider-" + upgradeProviderType + "_" + version + "_" +
 		platform + ".zip"
-	pinned, err := pinnedChecksum(name)
+	sumsPath := upgradeSumsPath(version)
+	pinned, err := pinnedChecksum(sumsPath, name)
 	if err != nil {
 		return upgradeArchive{}, err
 	}
 	goos, goarch, _ := strings.Cut(platform, "_")
 	downloadURL := fmt.Sprintf("https://%s/v1/providers/%s/%s/%s/download/%s/%s",
-		upgradeRegistryHost, upgradeNamespace, upgradeProviderType, upgradeFromVersion,
-		goos, goarch)
+		upgradeRegistryHost, upgradeNamespace, upgradeProviderType, version, goos, goarch)
 	body, err := httpGet(ctx, downloadURL, 1<<20)
 	if err != nil {
 		return upgradeArchive{}, err
@@ -809,8 +970,8 @@ func fetchUpgradeArchive(ctx context.Context, platform string) (upgradeArchive, 
 	}
 	if download.Filename != name || download.Shasum != pinned {
 		return upgradeArchive{}, fmt.Errorf("the registry lists %s with SHA-256 %s, "+
-			"but %s pins %s with %s", download.Filename, download.Shasum,
-			upgradeSumsPath, name, pinned)
+			"but %s pins %s with %s", download.Filename, download.Shasum, sumsPath, name,
+			pinned)
 	}
 	data, err := httpGet(ctx, download.DownloadURL, 256<<20)
 	if err != nil {
@@ -819,14 +980,15 @@ func fetchUpgradeArchive(ctx context.Context, platform string) (upgradeArchive, 
 	sum := sha256.Sum256(data)
 	if got := hex.EncodeToString(sum[:]); got != pinned {
 		return upgradeArchive{}, fmt.Errorf("%s from %s has SHA-256 %s, but %s pins %s",
-			name, download.DownloadURL, got, upgradeSumsPath, pinned)
+			name, download.DownloadURL, got, sumsPath, pinned)
 	}
 	return upgradeArchive{name: name, data: data}, nil
 }
 
-// pinnedChecksum returns the SHA-256 that upgradeSumsPath lists for the file.
-func pinnedChecksum(name string) (string, error) {
-	sums, err := os.Open(upgradeSumsPath)
+// pinnedChecksum returns the SHA-256 that the SHA256SUMS file at sumsPath lists for
+// the file name.
+func pinnedChecksum(sumsPath, name string) (string, error) {
+	sums, err := os.Open(sumsPath)
 	if err != nil {
 		return "", fmt.Errorf("reading the pinned checksums: %w", err)
 	}
@@ -839,10 +1001,10 @@ func pinnedChecksum(name string) (string, error) {
 		}
 	}
 	if err := scanner.Err(); err != nil {
-		return "", fmt.Errorf("reading %s: %w", upgradeSumsPath, err)
+		return "", fmt.Errorf("reading %s: %w", sumsPath, err)
 	}
-	return "", fmt.Errorf("%s lists no %s; v%s was not published for this platform",
-		upgradeSumsPath, name, upgradeFromVersion)
+	return "", fmt.Errorf("%s lists no %s; the release was not published for this "+
+		"platform", sumsPath, name)
 }
 
 // httpGet returns the body of a 200 response to a GET of the URL, trying up to

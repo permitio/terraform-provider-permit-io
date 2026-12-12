@@ -115,10 +115,18 @@ func TestPrintGuardedResumesCommandsWhenAFileIsMissing(t *testing.T) {
 	}
 }
 
-func TestPrintGuardedNeedsAFile(t *testing.T) {
-	got := run(t, "", "report-print-guarded.sh", nil)
-	if got.code != 2 {
-		t.Fatalf("exit %d, want 2", got.code)
+// TestScriptsExit2WithoutTheirArgument runs each script that takes a file or a
+// command without it, and checks that it exits 2.
+func TestScriptsExit2WithoutTheirArgument(t *testing.T) {
+	for _, script := range []string{
+		"report-print-guarded.sh", "report-run-guarded.sh", "report-release-notice.sh",
+	} {
+		t.Run(script, func(t *testing.T) {
+			got := run(t, "", script, nil)
+			if got.code != 2 {
+				t.Fatalf("exit %d, want 2", got.code)
+			}
+		})
 	}
 }
 
@@ -132,13 +140,6 @@ func TestRunGuardedKeepsTheCommandsExitCodeAndGuardsItsOutput(t *testing.T) {
 	want := fmt.Sprintf("::stop-commands::%s\n::warning::planted\nplain\n::%s::\n", token, token)
 	if got.stdout != want {
 		t.Errorf("stdout %q, want %q", got.stdout, want)
-	}
-}
-
-func TestRunGuardedNeedsACommand(t *testing.T) {
-	got := run(t, "", "report-run-guarded.sh", nil)
-	if got.code != 2 {
-		t.Fatalf("exit %d, want 2", got.code)
 	}
 }
 
@@ -251,6 +252,10 @@ func TestVulnerabilityReportHeadlineAndStatus(t *testing.T) {
 			}
 			if !strings.Contains(slack, tt.wantLine) {
 				t.Errorf("Slack message %q does not contain %q", slack, tt.wantLine)
+			}
+			// The open alerts go to the weekly digest, not to the scan's message.
+			if strings.Contains(slack, "alerts") {
+				t.Errorf("Slack message %q reports alerts", slack)
 			}
 		})
 	}
@@ -395,7 +400,8 @@ func TestAPIDriftReportKeepsTheLiveSpecOutOfSlack(t *testing.T) {
 		"STATUS": "1", "REPOSITORY": "permitio/x", "RUN_URL": "https://example.invalid/run/1",
 		"SCAN_DIR": dir,
 	})
-	if slack := readOptional(t, filepath.Join(dir, "slack.txt")); strings.Contains(slack, "PERMIT-SPEC-MARKER") {
+	slack := readOptional(t, filepath.Join(dir, "slack.txt"))
+	if strings.Contains(slack, "PERMIT-SPEC-MARKER") {
 		t.Errorf("Slack message carries the live spec's report: %q", slack)
 	}
 }
@@ -421,7 +427,8 @@ func TestReleaseNoticeAnnouncesAPublishedRelease(t *testing.T) {
 	if got.code != 0 {
 		t.Fatalf("exit %d, want 0", got.code)
 	}
-	assertContains(t, message, ":rocket: permitio/terraform-provider-permit-io release: v1.0.0 published.")
+	assertContains(t, message,
+		":rocket: permitio/terraform-provider-permit-io release: v1.0.0 published.")
 	assertContains(t, message, "<https://example.invalid/releases/tag/v1.0.0|Release>")
 }
 
@@ -470,13 +477,6 @@ func TestReleaseNoticeNeedsItsResults(t *testing.T) {
 		t.Fatalf("exit %d, want 1", got.code)
 	}
 	assertContains(t, got.stderr, "RESULTS is not set")
-}
-
-func TestReleaseNoticeNeedsOneFile(t *testing.T) {
-	got := run(t, "", "report-release-notice.sh", nil)
-	if got.code != 2 {
-		t.Fatalf("exit %d, want 2", got.code)
-	}
 }
 
 func TestInstallGoReleaserNeedsTheToolVersionsFile(t *testing.T) {

@@ -40,7 +40,8 @@ resource "permitio_tenant" "acme" {
   name = "Acme"
 }
 
-# The provider does not manage users: user is the key of a user in Permit.
+# user is the key of a user in Permit: one an application syncs, or the key
+# attribute of a permitio_user.
 resource "permitio_role_assignment" "jane_viewer" {
   user   = "jane@example.com"
   role   = permitio_role.viewer.key

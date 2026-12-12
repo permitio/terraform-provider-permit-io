@@ -2,12 +2,13 @@ package resources
 
 import (
 	"context"
-	"fmt"
+
+	"github.com/hashicorp/terraform-plugin-framework-jsontypes/jsontypes"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/permitio/permit-golang/pkg/models"
-	"github.com/permitio/permit-golang/pkg/permit"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/providerdata"
 
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/datasource/schema"
@@ -26,9 +27,10 @@ type ResourceDataSource struct {
 	ResourceClient
 }
 type actionsModel struct {
-	Id          types.String `tfsdk:"id"`
-	Name        types.String `tfsdk:"name"`
-	Description types.String `tfsdk:"description"`
+	Id          types.String         `tfsdk:"id"`
+	Name        types.String         `tfsdk:"name"`
+	Description types.String         `tfsdk:"description"`
+	Attributes  jsontypes.Normalized `tfsdk:"attributes"`
 }
 
 type attributeModel struct {
@@ -38,31 +40,24 @@ type attributeModel struct {
 
 type attributesModel map[string]attributeModel
 
-func newAttributesModelsFromSDK(sdkAttributes *map[string]models.AttributeBlockRead) attributesModel {
-	var attributes attributesModel
-	if sdkAttributes == nil || *sdkAttributes == nil {
-		return attributes
+// newAttributesModelsWithPlan converts the attributes the API returned to the
+// Terraform model. It returns null when the API returned none or an empty object
+// and planAttributes is null, the user did not set attributes, to avoid a "was
+// null, but now empty map" inconsistency.
+func newAttributesModelsWithPlan(
+	read map[string]AttributeBlockRead, planAttributes attributesModel,
+) attributesModel {
+	if read == nil || (len(read) == 0 && planAttributes == nil) {
+		return nil
 	}
-	attributes = make(attributesModel)
-	for key, attribute := range *sdkAttributes {
+	attributes := make(attributesModel, len(read))
+	for key, attribute := range read {
 		attributes[key] = attributeModel{
-			Type:        types.StringValue(string(attribute.Type)),
+			Type:        types.StringValue(attribute.Type),
 			Description: types.StringPointerValue(attribute.Description),
 		}
 	}
 	return attributes
-}
-
-// newAttributesModelsFromSDKWithPlan converts SDK attributes to the Terraform model,
-// preserving the plan's null vs empty map distinction when the API returns an empty map.
-func newAttributesModelsFromSDKWithPlan(sdkAttributes *map[string]models.AttributeBlockRead, planAttributes attributesModel) attributesModel {
-	result := newAttributesModelsFromSDK(sdkAttributes)
-	// If API returned an empty map but the plan had null (user didn't specify attributes),
-	// preserve null to avoid "was null, but now empty map" inconsistency.
-	if len(result) == 0 && planAttributes == nil {
-		return nil
-	}
-	return result
 }
 
 func (a attributesModel) toSDK() map[string]models.AttributeBlockEditable {
@@ -96,18 +91,12 @@ type ResourceModel struct {
 }
 
 func (d *ResourceDataSource) Configure(ctx context.Context, request datasource.ConfigureRequest, response *datasource.ConfigureResponse) {
-	if request.ProviderData == nil {
+	data := providerdata.ConfigureDataSource(ctx, request, response)
+	if data == nil {
 		return
 	}
-	client, ok := request.ProviderData.(*permit.Client)
-	if !ok {
-		response.Diagnostics.AddError(
-			"Unexpected Data Source Configure Type",
-			fmt.Sprintf("Expected *permit.Client, got: %T. Please report this issue to the provider developers.", request.ProviderData),
-		)
-		return
-	}
-	d.client = client
+	d.client = data.Client
+	d.api = data.API
 }
 
 func (d *ResourceDataSource) Metadata(_ context.Context, req datasource.MetadataRequest, resp *datasource.MetadataResponse) {
@@ -185,6 +174,13 @@ func (d *ResourceDataSource) Schema(_ context.Context, _ datasource.SchemaReques
 							Computed:            true,
 							MarkdownDescription: "The description of the action, or null.",
 						},
+						"attributes": schema.StringAttribute{
+							Optional:   true,
+							Computed:   true,
+							CustomType: jsontypes.NormalizedType{},
+							MarkdownDescription: "The attributes of the action as a JSON " +
+								"object, or null when it has none.",
+						},
 					},
 				},
 				Optional: true,
@@ -196,9 +192,8 @@ func (d *ResourceDataSource) Schema(_ context.Context, _ datasource.SchemaReques
 				NestedObject: schema.NestedAttributeObject{
 					Attributes: map[string]schema.Attribute{
 						"type": schema.StringAttribute{
-							Required: true,
-							MarkdownDescription: "The type of the attribute: `bool`, " +
-								"`number`, `string`, `time`, `array` or `json`.",
+							Required:            true,
+							MarkdownDescription: common.AttributeTypeDescription,
 							Validators: []validator.String{
 								common.AttributeTypeValidator{},
 							},

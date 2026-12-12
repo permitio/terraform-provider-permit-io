@@ -81,15 +81,33 @@ PERMITIO_API_KEY=<key> GOTOOLCHAIN=auto TF_ACC=1 \
 
 `make testacc` runs every test with `TF_ACC=1`, the acceptance tests included.
 
-CI runs the acceptance tests with keys of its own on pushes to `main`, on pull requests from
-branches of this repository, and in a release. Pull requests from forks and from Dependabot get
-no key, so their acceptance legs skip the tests; a maintainer can run them with **Run workflow**
-on a branch of this repository.
+The `TestAccProjectKey` tests configure the provider with a project-level key, which they read
+from `PERMITIO_PROJECT_API_KEY`, and work in the first environment of its project or create and
+delete an environment, API keys or a policy repository there; the repository's URL does not
+resolve, so Permit never makes it the project's active one. The key must have the admin access
+level, which creating an API key needs. The `TestAccOrgKey` tests configure the provider with an
+organization-level key, which they read from `PERMITIO_ORG_API_KEY`, and create and delete a
+project in its organization. Each fails without its key. CI's acceptance job leaves both out with
+`-skip '^TestAcc(ProjectKey|OrgKey)'` and runs each in a step of its own.
+
+CI runs the acceptance tests on pushes to `main`, on pull requests from branches of this
+repository, and in a release, on the pinned Terraform version. Each run creates its own
+environment, named `tf-acc-<run ID>-<run attempt>`, in the project of the repository secret
+`PERMITIO_PROJECT_API_KEY`, which must be a project-level key. The run then runs the tests with
+that environment's key, and deletes the environment in its last step, even when a test fails.
+The `TestAccOrgKey` tests run only when the optional repository secret `PERMITIO_ORG_API_KEY` is
+set. `acc-sweeper.yml` runs weekly and deletes the environments named `tf-acc-<run ID>-<run
+attempt>` more than a day old, so an environment that a failed delete left behind does not stay;
+it deletes no other environment, other `tf-acc-` keys included. A failed sweep posts to Slack.
+With **Run workflow**, setting `dry_run` lists the environments the sweep would delete and deletes
+none.
+Pull requests from forks and from Dependabot get no key, so the acceptance job skips the tests; a
+maintainer can run them with **Run workflow** on a branch of this repository.
 
 ## Pull requests
 
-- On a pull request, the `CI` check in `.github/workflows/test.yml` passes only when every other
-  job in that workflow passes.
+- On a pull request, the `CI` check in `.github/workflows/test.yml` passes only when the checks in
+  `.github/workflows/checks.yml` all pass.
 - After an intended change to the provider schema, update its snapshot with
   `GOTOOLCHAIN=auto go test ./internal/provider/ -run TestProviderSchemaGolden -update`, review
   the diff, and run `go generate`. The Build job lists each schema change in its summary, and fails
@@ -102,7 +120,11 @@ on a branch of this repository.
 A maintainer releases from `main`:
 
 1. Write the release notes. GoReleaser writes none (`changelog.disable` in `.goreleaser.yml`).
-2. Tag a commit of `main` with the version, such as `v1.2.3`, or `v1.2.3-rc.1` for a
+2. Run the provider harness on the commit to release, and go on only when all of it passes. The
+   harness is a Permit-internal suite that runs the build against a real Permit backend: the
+   lifecycle of every resource type, each API key level, and the upgrade from 0.0.27 and from
+   the previous release. Contributors outside Permit can't run it; a maintainer does.
+3. Tag a commit of `main` with the version, such as `v1.2.3`, or `v1.2.3-rc.1` for a
    prerelease, and push the tag:
 
    ```shell
@@ -110,14 +132,16 @@ A maintainer releases from `main`:
    git push origin v1.2.3
    ```
 
-3. `.github/workflows/release.yml` checks that the tag is a version on a commit of `main`, runs
-   every test in `test.yml`, the acceptance tests included, builds the release, scans its
+   Only a tag that starts with `v` and a digit (`v[0-9]*`) starts the release workflow.
+
+4. `.github/workflows/release.yml` checks that the tag is a version on a commit of `main`, runs
+   every test in `checks.yml`, the acceptance tests included, builds the release, scans its
    binaries for vulnerabilities and checks its files.
-4. The Publish job runs in the `release` environment, which waits for a member of the R&D team to
+5. The Publish job runs in the `release` environment, which waits for a member of the R&D team to
    approve it (**Review deployments** on the run). It then builds the release again, signs its
    checksums, uploads it as a draft, and publishes the draft only when its files match the build
    that was scanned. A prerelease tag makes a GitHub prerelease.
-5. Add the release notes to the published release:
+6. Add the release notes to the published release:
 
    ```shell
    gh release edit v1.2.3 --notes-file <notes.md>

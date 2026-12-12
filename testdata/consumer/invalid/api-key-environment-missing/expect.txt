@@ -1,0 +1,1 @@
+main.tf:10: Missing environment: An API key with object_type "env" belongs to an environment, so it needs environment: set it to the key of the environment.

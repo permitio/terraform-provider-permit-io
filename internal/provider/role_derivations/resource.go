@@ -3,12 +3,14 @@ package role_derivations
 import (
 	"context"
 	"fmt"
+
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/providerdata"
 )
 
 // Ensure the implementation satisfies the expected interfaces.
@@ -27,8 +29,11 @@ type RoleDerivationResource struct {
 }
 
 func (r *RoleDerivationResource) Configure(ctx context.Context, request resource.ConfigureRequest, response *resource.ConfigureResponse) {
-	permitClient := common.Configure(ctx, request, response)
-	r.client = apiClient{client: permitClient}
+	data := providerdata.Configure(ctx, request, response)
+	if data == nil {
+		return
+	}
+	r.client = apiClient{client: data.Client}
 }
 
 func (r *RoleDerivationResource) Metadata(_ context.Context, request resource.MetadataRequest, response *resource.MetadataResponse) {
@@ -91,7 +96,9 @@ func (r *RoleDerivationResource) Schema(_ context.Context, _ resource.SchemaRequ
 			"`role = \"manager\"`, `on_resource = \"folder\"`, `to_role = \"editor\"`, " +
 			"`resource = \"file\"` and `linked_by = \"parent\"` make folder managers editors of " +
 			"the files in their folders. Every argument forces replacement: changing one " +
-			"removes the derivation and creates a new one. See [the documentation](" +
+			"removes the derivation and creates a new one. To set the conditions under " +
+			"which the derivations that grant a role apply, use " +
+			"`permitio_role_derivation_conditions`. See [the documentation](" +
 			"https://api.permit.io/v2/redoc#tag/Implicit-Grants/operation/create_implicit_grant) " +
 			"for more information on role derivations.",
 	}

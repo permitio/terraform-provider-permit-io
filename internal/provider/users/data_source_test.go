@@ -1,6 +1,7 @@
 package users_test
 
 import (
+	"net/http"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-framework/providerserver"
@@ -50,5 +51,8 @@ data "permitio_user" "alice" {
 		},
 	})
 
-	m.AssertRoutesHit(mockpermit.Users)
+	if got := m.Requests(http.MethodGet, "/v2/facts/"+mockpermit.ProjectID+"/"+
+		mockpermit.EnvironmentID+"/users/alice"); len(got) == 0 {
+		t.Error("the data source sent no request to read the user alice")
+	}
 }

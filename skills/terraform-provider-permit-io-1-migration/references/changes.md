@@ -29,12 +29,15 @@ command.
   `registry.opentofu.org/permitio/permit-io`), in every module; an entry with no
   `version`; a `version` inside a `provider "permitio"` block. The locked version is in
   `.terraform.lock.hcl`.
-- Edit: `version = "~> 1.0"`, and remove any `version` from the provider block. Then
+- Edit: `version = "~> 1.0"`, and remove any `version` from the provider block. A
+  constraint that already requires a later 1.x release keeps that floor, such as
+  `version = "~> 1.1"` for `">= 1.1"`. Then
   `terraform init -upgrade` updates `.terraform.lock.hcl`; never edit the lock file by
   hand. If a module is shared with configurations that stay on 0.0.x, ask first.
 - Safety: SAFE.
-- Scanner: SAFE for a constraint that excludes 1.0, one that also allows 2.0, a missing
-  one, and a `version` in the provider block. NEEDS-REVIEW when it can't read the
+- Scanner: SAFE for a constraint that excludes every 1.x release, one that also allows
+  2.0, a missing one, and a `version` in the provider block. A constraint that requires a
+  later 1.x release, such as `~> 1.1`, is not a finding. NEEDS-REVIEW when it can't read the
   constraint, or when a module has `permitio_` objects but no `required_providers` entry
   for the provider: find where the version is constrained before editing.
 
@@ -177,10 +180,11 @@ command.
 [Guide: S7](https://registry.terraform.io/providers/permitio/permit-io/latest/docs/guides/version-1-upgrade#s7-headers-proxy-authentication-is-rejected)
 
 - Detect: `auth_mechanism = "Headers"` on a `permitio_proxy_config`.
-- Edit: none that keeps Headers authentication. Either switch to `Bearer` or `Basic`
-  with a matching `auth_secret`, which changes how the proxy authenticates to the
-  backend, or manage the proxy config outside Terraform until the provider supports
-  Headers ([K2](#k2-headers-proxy-authentication)).
+- Edit: 1.0.x rejects Headers authentication and 1.1.0 supports it
+  ([K2](#k2-headers-proxy-authentication)). Keep it by requiring 1.1.0 or later, such as
+  `version = "~> 1.1"`, with the headers in `auth_secret.headers`. On 1.0.x, either
+  switch to `Bearer` or `Basic` with a matching `auth_secret`, which changes how the
+  proxy authenticates to the backend, or manage the proxy config outside Terraform.
 - Safety: NEEDS-REVIEW.
 - Scanner: NEEDS-REVIEW.
 
@@ -212,14 +216,18 @@ command.
 
 [Guide: S10](https://registry.terraform.io/providers/permitio/permit-io/latest/docs/guides/version-1-upgrade#s10-removing-parent_id-fails-at-plan-time)
 
-- Detect: nothing certain in the configuration. The plan fails with
+- Detect: nothing certain in the configuration. In 1.0.x, the plan fails with
   `Cannot remove the parent of a condition set` for a set that has no `parent_id` in the
   configuration and a parent in Permit, unless the same plan replaces the set because its
-  `key` changes, or a resource set's `resource` changes to another resource.
-- Edit: recommend adding `parent_id` back, which changes nothing in Permit. The other
-  choices: detach the set outside Terraform, then remove `parent_id`; or replace the set
-  with `terraform taint` and an apply, which deletes its condition set rules in Permit.
-  Both run only with the user's approval.
+  `key` changes, or a resource set's `resource` changes to another resource. From 1.1.0,
+  the plan shows an in-place update that removes `parent_id` and detaches the set.
+- Edit: 1.0.x can't detach a set in place and 1.1.0 can
+  ([K4](#k4-removing-a-parent-from-a-condition-set)). To keep the parent, add `parent_id`
+  back, which changes nothing in Permit. To detach the set, recommend requiring 1.1.0 or
+  later, such as `version = "~> 1.1"`. On 1.0.x, the other choices: detach the set
+  outside Terraform, then remove `parent_id`; or replace the set with `terraform taint`
+  and an apply, which deletes its condition set rules in Permit. Both run only with the
+  user's approval.
 - Safety: NEEDS-REVIEW.
 - Scanner: not reported.
 
@@ -415,11 +423,15 @@ command.
 [Guide: B3](https://registry.terraform.io/providers/permitio/permit-io/latest/docs/guides/version-1-upgrade#b3-the-provider-checks-the-api-key-on-every-run)
 
 - Detect: nothing in the configuration. Pipelines that plan with no valid key or no
-  network access to the API, such as a plan-only job with a dummy key, and runs with a
-  project-level or organization-level key, which fail with
-  `Permit.io API key is not environment-level`. `terraform validate` needs no key.
-- Edit: give every plan and apply a valid environment-level API key, from the
-  environment or a sensitive variable. Never write a key into a file or print it.
+  network access to the API, such as a plan-only job with a dummy key, and, before
+  1.1.0, runs with a project-level or organization-level key, which fail with
+  `Permit.io API key is not environment-level`. From 1.1.0 such a key works when
+  `environment`, and with an organization-level key `project`, name the environment.
+  `terraform validate` needs no key.
+- Edit: give every plan and apply a valid API key, from the environment or a sensitive
+  variable: an environment-level key, or from 1.1.0 a project-level or
+  organization-level key with `project` and `environment`. Never write a key into a
+  file or print it.
 - Safety: NEEDS-REVIEW.
 - Scanner: not reported. [B4](#b4-the-provider-block-overrides-environment-variables)
   covers keys written in the provider block.
@@ -570,6 +582,18 @@ command.
 - Safety: NEEDS-REVIEW.
 - Scanner: not reported.
 
+### B16. Role and action `attributes` left out of the configuration are kept
+
+[Guide: B16](https://registry.terraform.io/providers/permitio/permit-io/latest/docs/guides/version-1-upgrade#b16-role-and-action-attributes-left-out-of-the-configuration-are-kept)
+
+- Detect: nothing to change. From 1.1.0, a `permitio_role`, or an action in a
+  `permitio_resource`'s `actions`, with no `attributes` keeps the attributes Permit holds,
+  including ones set in the Permit UI or through the API, and the first plan changes
+  nothing for it. `attributes = jsonencode({})` clears them.
+- Edit: none.
+- Safety: SAFE.
+- Scanner: not reported.
+
 ## D: Deprecations
 
 ### D. Deprecations
@@ -591,10 +615,11 @@ command.
 
 - Detect: `type = "object"` or `type = "object_array"` in a `permitio_resource`'s
   `attributes`, or on a `permitio_user_attribute`. An object in Permit with such an
-  attribute fails to refresh, whether a resource or a data source reads it; that shows
-  up only in the plan.
-- Edit: none in the configuration. Manage these objects outside Terraform until the
-  provider supports the types. Taking them out of Terraform uses a `removed` block with
+  attribute fails to refresh in 1.0.x, whether a resource or a data source reads it;
+  that shows up only in the plan.
+- Edit: 1.0.x can't manage these types and 1.1.0 can. Keep them by requiring 1.1.0 or
+  later, such as `version = "~> 1.1"`. On 1.0.x, manage these objects outside
+  Terraform. Taking them out of Terraform uses a `removed` block with
   `destroy = false`, or `terraform state rm`: only with the user's approval.
 - Safety: NEEDS-REVIEW.
 - Scanner: NEEDS-REVIEW.
@@ -612,12 +637,16 @@ command.
 
 [Guide: K3](https://registry.terraform.io/providers/permitio/permit-io/latest/docs/guides/version-1-upgrade#k3-clearing-some-descriptions)
 
-- Detect: nothing certain in the configuration. Removing the `description` of a
-  `permitio_tenant`, or of an action or attribute of a `permitio_resource`, doesn't clear
-  it in Permit; for an action or attribute, the apply can fail with an inconsistent
-  result.
-- Edit: keep the description in the configuration, or clear it in the Permit UI or with
-  the API first and then remove it.
+- Detect: nothing certain in the configuration. In 1.0.x, removing the `description` of
+  a `permitio_tenant`, or of an action or attribute of a `permitio_resource`, doesn't
+  clear it in Permit; for an action or attribute, the apply can fail with an
+  inconsistent result. From 1.1.0, removing an action's or attribute's description
+  clears it. A tenant that leaves out `description` keeps the one in Permit
+  ([B11](#b11-descriptions-left-out-of-the-configuration-are-kept)).
+- Edit: to clear an action's or attribute's description, recommend requiring 1.1.0 or
+  later, such as `version = "~> 1.1"`, and removing it. To clear a tenant's description,
+  set `description = ""`. On 1.0.x, keep an action's or attribute's description in the
+  configuration, or clear it in the Permit UI or with the API first and then remove it.
 - Safety: NEEDS-REVIEW.
 - Scanner: not reported.
 
@@ -626,7 +655,7 @@ command.
 [Guide: K4](https://registry.terraform.io/providers/permitio/permit-io/latest/docs/guides/version-1-upgrade#k4-removing-a-parent-from-a-condition-set)
 
 - Detect: as [S10](#s10-removing-parent_id-fails-at-plan-time).
-- Edit: as S10.
+- Edit: as S10. From 1.1.0, removing `parent_id` detaches the set in place.
 - Safety: NEEDS-REVIEW.
 - Scanner: not reported.
 
@@ -666,11 +695,14 @@ command.
   object's key, as when user keys come from an identity provider: it names the object
   by key when a `permitio_` object has it as its `key`. Condition set rules, and the
   `group` and `tenant` of a group resource instance role assignment, keep their
-  arguments as written, so an ID there doesn't drift. Permit doesn't return a group role's tenant,
-  so nothing checks that this `tenant` is the resource instance's: when Permit answers
-  the removal with a 404 and the group still has the role, the destroy fails and says
-  to remove the assignment from the state and import it with the instance's tenant,
-  which runs only with the user's approval.
+  arguments as written, so an ID there doesn't drift. That `tenant` must be the key of
+  the group's tenant: Permit keeps a group's roles there, whatever tenant the
+  assignment names, and doesn't return a group role's tenant, so nothing checks it.
+  When Permit answers the removal with a 404 and the group still has the role, the
+  destroy fails and says to remove the assignment from the state and import it again,
+  which runs only with the user's approval. Import it with the group's tenant, even
+  where the 1.0.x error says the resource instance's. From 1.1.0, that import fails
+  when its tenant isn't the group's tenant, and the error names the import ID to use.
 - Edit: use the key (`.key`). The next plan can show an in-place update (a role's
   `extends` and `permissions`, or a resource set's `resource` changed from the ID to the
   key of the same resource), or a replacement where the argument forces one: a role's

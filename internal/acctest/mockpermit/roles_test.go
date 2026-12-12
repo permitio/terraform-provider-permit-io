@@ -84,8 +84,7 @@ func TestResourceRoleState(t *testing.T) {
 		"id": "` + editorID + `", "key": "editor", "name": "Editor",
 		"permissions": ["read"], "extends": [],
 		"resource": "document", "resource_id": "` + ObjectID(1) + `",
-		"granted_to": {"id": "` + editorID + `", "users_with_role": [],
-			"when": {"no_direct_roles_on_object": false}},
+		"granted_to": null,
 		"organization_id": "` + OrganizationID + `", "project_id": "` + ProjectID + `",
 		"environment_id": "` + EnvironmentID + `",
 		"created_at": "` + timestamp + `", "updated_at": "` + timestamp + `"
@@ -159,12 +158,28 @@ func TestRoleRequestErrors(t *testing.T) {
 	}{
 		{name: "create without name", method: http.MethodPost, path: rolesPath, body: `{"key": "e"}`},
 		{
+			name: "create with a space in the key", method: http.MethodPost, path: rolesPath,
+			body: `{"key": "a b", "name": "E"}`,
+		},
+		{
+			name: "resource role create with a dot in the key", method: http.MethodPost,
+			path: documentRoles, body: `{"key": "a.b", "name": "E"}`,
+		},
+		{
 			name: "create with an unknown field", method: http.MethodPost, path: rolesPath,
 			body: `{"key": "e", "name": "E", "tier": 1}`,
 		},
 		{
 			name: "create with attributes not an object", method: http.MethodPost, path: rolesPath,
 			body: `{"key": "e", "name": "E", "attributes": []}`,
+		},
+		{
+			name: "update with attributes not an object", method: http.MethodPatch,
+			path: rolesPath + "/viewer", body: `{"attributes": "gold"}`,
+		},
+		{
+			name: "resource role update with attributes not an object", method: http.MethodPatch,
+			path: documentRoles + "/reader", body: `{"attributes": [1]}`,
 		},
 		{
 			name: "resource role create with a field of top-level roles", method: http.MethodPost,
@@ -320,8 +335,8 @@ func TestRoleReferenceErrors(t *testing.T) {
 		},
 		{
 			name: "extends naming the role by ID", method: http.MethodPost, path: rolesPath,
-			wantUnconfirmed: ObjectID(6),
-			body:            `{"key": "e", "name": "E", "extends": ["` + ObjectID(6) + `"]}`,
+			wantUnconfirmed: ObjectID(7),
+			body:            `{"key": "e", "name": "E", "extends": ["` + ObjectID(7) + `"]}`,
 		},
 		{
 			name: "role extending itself", method: http.MethodPatch, path: rolesPath + "/viewer",
@@ -373,7 +388,8 @@ func TestRoleReferenceErrors(t *testing.T) {
 			} else if got := rec.take(); len(got) != 0 {
 				t.Errorf("test errors = %q, want none for a request the API rejects", got)
 			}
-			wantStoredKeys(t, m, "resource_roles/document:reader", "resource_roles/folder:lister",
+			wantStoredKeys(t, m, "resource_action_groups/document:editors",
+				"resource_roles/document:reader", "resource_roles/folder:lister",
 				"resources/document", "resources/folder", "roles/editor", "roles/viewer")
 			for path, role := range before {
 				if after := send(t, m, http.MethodGet, path, "", http.StatusOK); !reflect.DeepEqual(
@@ -382,6 +398,39 @@ func TestRoleReferenceErrors(t *testing.T) {
 						after, role)
 				}
 			}
+		})
+	}
+}
+
+// TestRoleAttributes checks that a top-level role and a role of a resource store
+// their attributes as given, numbers as written, that an update replaces them, that
+// an update that leaves them out keeps them, and that null clears them, on create
+// and on update.
+func TestRoleAttributes(t *testing.T) {
+	m := New(t, Resources, Roles, ResourceRoles)
+	send(t, m, http.MethodPost, resourcesPath, `{"key": "document", "name": "Document",
+		"actions": {"read": {"name": "Read"}}}`, http.StatusOK)
+	for _, path := range []string{rolesPath, resourcesPath + "/document/roles"} {
+		t.Run(path, func(t *testing.T) {
+			created := send(t, m, http.MethodPost, path, `{"key": "auditor", "name": "Auditor",
+				"attributes": {"tier": "gold", "quota": 9007199254740993}}`, http.StatusOK)
+			wantFields(t, created, `{"attributes": {"tier": "gold", "quota": 9007199254740993}}`)
+
+			rolePath := path + "/auditor"
+			send(t, m, http.MethodPatch, rolePath, `{"attributes": {"tier": "silver"}}`,
+				http.StatusOK)
+			send(t, m, http.MethodPatch, rolePath, `{"name": "Chief auditor"}`, http.StatusOK)
+			wantFields(t, send(t, m, http.MethodGet, rolePath, "", http.StatusOK),
+				`{"name": "Chief auditor", "attributes": {"tier": "silver"}}`)
+
+			send(t, m, http.MethodPatch, rolePath, `{"attributes": null}`, http.StatusOK)
+			wantFields(t, send(t, m, http.MethodGet, rolePath, "", http.StatusOK),
+				`{"attributes": null}`)
+
+			send(t, m, http.MethodPost, path, `{"key": "plain", "name": "Plain",
+				"attributes": null}`, http.StatusOK)
+			wantFields(t, send(t, m, http.MethodGet, path+"/plain", "", http.StatusOK),
+				`{"attributes": null}`)
 		})
 	}
 }

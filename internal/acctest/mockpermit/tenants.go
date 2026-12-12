@@ -13,9 +13,10 @@ const (
 )
 
 // Tenants serves the tenant operations permitio_tenant calls: create, get, update
-// and delete by key. A tenant without attributes has the spec's default of none. A
-// PATCH replaces each field it has whole, the attributes too, so attributes {}
-// clear them, and keeps each field it leaves out, as the API does.
+// and delete by key. A create refuses a key outside the spec's pattern, apiKeyForm.
+// A tenant without attributes has the spec's default of none. A PATCH replaces each
+// field it has whole, the attributes too, so attributes {} clear them, and keeps
+// each field it leaves out, as the API does.
 var Tenants = Routes{
 	{"POST " + tenantsPattern, "Tenants.Create", (*Server).createTenant},
 	{"GET " + tenantPattern, "Tenants.Get", (*Server).getTenant},
@@ -39,9 +40,9 @@ func (s *Server) createTenant(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	key := str(body, "key")
-	if key == "" || str(body, "name") == "" {
+	if !apiKeyForm.MatchString(key) || str(body, "name") == "" {
 		s.writeError(w, http.StatusUnprocessableEntity, "UNPROCESSABLE_ENTITY",
-			"key and name are required")
+			"key and name are required, and key holds only letters, digits, - and _")
 		return
 	}
 	s.mu.Lock()
@@ -73,10 +74,12 @@ func (s *Server) listTenants(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, http.StatusOK, page.of(tenants))
 }
 
+// getTenant returns the tenant in the path, found by key or ID, as the API finds
+// it.
 func (s *Server) getTenant(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	tenant, ok := s.collection(tenantCollection)[r.PathValue("tenant_id")]
+	tenant, ok := s.find(tenantCollection, r.PathValue("tenant_id"))
 	if !ok {
 		s.writeError(w, http.StatusNotFound, "NOT_FOUND", "tenant not found")
 		return

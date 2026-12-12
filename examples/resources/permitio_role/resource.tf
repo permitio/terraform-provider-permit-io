@@ -28,18 +28,20 @@ resource "permitio_role" "editor" {
   ]
 }
 
-# An admin has the editor's permissions and can also delete documents.
+# An admin has the editor's permissions and can also delete documents. Its
+# attributes are a JSON object that policies can read.
 resource "permitio_role" "admin" {
   key         = "admin"
   name        = "Admin"
   permissions = ["${permitio_resource.document.key}:delete"]
   extends     = [permitio_role.editor.key]
+  attributes  = jsonencode({ tier = "gold", max_documents = 500 })
 }
 
 # A resource role belongs to one resource and grants its action keys. It can also
-# grant an action group of the resource, made in Permit, by the group's key. The
-# list is the role's full set: an apply removes any permission or action group
-# granted outside Terraform that the list leaves out.
+# grant an action group of the resource, such as a permitio_resource_action_group,
+# by the group's key. The list is the role's full set: an apply removes any
+# permission or action group granted outside Terraform that the list leaves out.
 resource "permitio_role" "document_owner" {
   key         = "owner"
   name        = "Owner"

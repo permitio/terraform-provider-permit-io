@@ -1,0 +1,1 @@
+main.tf:14: Invalid Elements setting: The setting "rows" is "10", a string of digits, which Permit stores as a number: write the number without quotes, or another string

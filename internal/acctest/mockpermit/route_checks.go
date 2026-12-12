@@ -11,11 +11,11 @@ import (
 )
 
 // httpSuffix ends the operation of a route for a request the provider builds
-// itself with net/http.
+// itself and sends through apiclient.
 const httpSuffix = " (HTTP)"
 
 // CheckHTTPRoutes checks the routes in set for requests the provider builds itself
-// with net/http. Only the provider package that builds such a request can call the
+// and sends through apiclient. Only the provider package that builds such a request can call the
 // function that sends it, so the package's tests call CheckHTTPRoutes, and the
 // coverage tests of this package check that they do. calls maps the operation of
 // each such route, "<pkg>.<function> (HTTP)", to a call of that function that sends

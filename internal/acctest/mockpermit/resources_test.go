@@ -146,6 +146,56 @@ func TestResourceState(t *testing.T) {
 	send(t, m, http.MethodDelete, resourcesPath+"/document", "", http.StatusNotFound)
 }
 
+// TestResourcePatchNullBlockDescriptionClearsIt checks that a resource PATCH that
+// sends the description of an action or an attribute as null clears it, as the API
+// does.
+func TestResourcePatchNullBlockDescriptionClearsIt(t *testing.T) {
+	m := New(t, Resources)
+	send(t, m, http.MethodPost, resourcesPath, `{"key": "document", "name": "Document",
+		"actions": {"read": {"name": "Read", "description": "r"}},
+		"attributes": {"pages": {"type": "number", "description": "p"}}}`, http.StatusOK)
+
+	updated := send(t, m, http.MethodPatch, resourcesPath+"/document", `{"name": "Document",
+		"actions": {"read": {"name": "Read", "description": null}},
+		"attributes": {"pages": {"type": "number", "description": null}}}`, http.StatusOK)
+
+	want := `{
+		"actions": {"read": {"id": "` + ObjectID(2) + `", "key": "read", "name": "Read",
+			"description": null}},
+		"attributes": {"pages": {"id": "` + ObjectID(3) + `", "key": "pages", "type": "number",
+			"description": null}}
+	}`
+	wantFields(t, updated, want)
+	wantFields(t, send(t, m, http.MethodGet, resourcesPath+"/document", "", http.StatusOK), want)
+}
+
+// TestResourceActionAttributes checks that the attributes of an action are stored
+// as given, numbers as written, that a PATCH replaces them, that null clears them,
+// and that a later PATCH may leave out the null attributes and description, which
+// stay null.
+func TestResourceActionAttributes(t *testing.T) {
+	m := New(t, Resources)
+	send(t, m, http.MethodPost, resourcesPath, `{"key": "document", "name": "Document",
+		"actions": {"read": {"name": "Read", "description": "r",
+			"attributes": {"risk": "low", "limit": 9007199254740993}}}}`, http.StatusOK)
+	wantFields(t, send(t, m, http.MethodGet, resourcesPath+"/document", "", http.StatusOK),
+		`{"actions": {"read": {"id": "`+ObjectID(2)+`", "key": "read", "name": "Read",
+			"description": "r", "attributes": {"risk": "low", "limit": 9007199254740993}}}}`)
+
+	send(t, m, http.MethodPatch, resourcesPath+"/document", `{"actions": {"read": {
+		"name": "Read", "description": "r", "attributes": {"risk": "high"}}}}`, http.StatusOK)
+	wantFields(t, send(t, m, http.MethodGet, resourcesPath+"/document", "", http.StatusOK),
+		`{"actions": {"read": {"id": "`+ObjectID(2)+`", "key": "read", "name": "Read",
+			"description": "r", "attributes": {"risk": "high"}}}}`)
+
+	send(t, m, http.MethodPatch, resourcesPath+"/document", `{"actions": {"read": {
+		"name": "Read", "description": null, "attributes": null}}}`, http.StatusOK)
+	send(t, m, http.MethodPatch, resourcesPath+"/document",
+		`{"actions": {"read": {"name": "Reading"}}}`, http.StatusOK)
+	wantFields(t, send(t, m, http.MethodGet, resourcesPath+"/document", "", http.StatusOK),
+		`{"actions": {"read": {"id": "`+ObjectID(2)+`", "key": "read", "name": "Reading"}}}`)
+}
+
 func TestResourceDeleteKeepsOtherResourcesAttributes(t *testing.T) {
 	m := New(t, Resources, ResourceAttributes)
 	for _, key := range []string{"document", "folder"} {
@@ -169,6 +219,14 @@ func TestResourceRequestErrors(t *testing.T) {
 	}{
 		{name: "create without key", method: http.MethodPost, body: `{"name": "D", "actions": {}}`},
 		{
+			name: "create with a space in the key", method: http.MethodPost,
+			body: `{"key": "a b", "name": "D", "actions": {}}`,
+		},
+		{
+			name: "create with a colon in the key", method: http.MethodPost,
+			body: `{"key": "a:b", "name": "D", "actions": {}}`,
+		},
+		{
 			name: "create without actions", method: http.MethodPost,
 			body: `{"key": "d", "name": "D"}`,
 		},
@@ -179,6 +237,14 @@ func TestResourceRequestErrors(t *testing.T) {
 		{
 			name: "create with an attribute not an object", method: http.MethodPost,
 			body: `{"key": "d", "name": "D", "actions": {}, "attributes": {"a": "string"}}`,
+		},
+		{
+			name: "create with action attributes not an object", method: http.MethodPost,
+			body: `{"key": "d", "name": "D", "actions": {"read": {"name": "R", "attributes": []}}}`,
+		},
+		{
+			name: "update with action attributes not an object", method: http.MethodPatch,
+			body: `{"actions": {"read": {"name": "Read", "attributes": "high"}}}`,
 		},
 		{
 			name: "update with an action not an object", method: http.MethodPatch,
@@ -247,7 +313,8 @@ func TestResourcePatchUnconfirmedBehaviour(t *testing.T) {
 		wantError string
 	}{
 		{
-			name: "action left out", body: `{"actions": {"read": {"name": "Read"}}}`,
+			name:      "action left out",
+			body:      `{"actions": {"read": {"name": "Read", "attributes": {"risk": "low"}}}}`,
 			wantError: `["actions.write"]`,
 		},
 		{
@@ -255,9 +322,16 @@ func TestResourcePatchUnconfirmedBehaviour(t *testing.T) {
 			wantError: `["actions.read" "actions.write"]`,
 		},
 		{
-			name:      "action description left out",
-			body:      `{"actions": {"read": {"name": "Read"}, "write": {"name": "Write"}}}`,
+			name: "action description left out",
+			body: `{"actions": {"read": {"name": "Read", "attributes": {"risk": "low"}},
+				"write": {"name": "Write"}}}`,
 			wantError: `["actions.write.description"]`,
+		},
+		{
+			name: "action attributes left out",
+			body: `{"actions": {"read": {"name": "Read"},
+				"write": {"name": "Write", "description": "w"}}}`,
+			wantError: `["actions.read.attributes"]`,
 		},
 		{
 			name:      "attribute left out",
@@ -276,7 +350,7 @@ func TestResourcePatchUnconfirmedBehaviour(t *testing.T) {
 			m := New(rec, Resources)
 			const resource = `{"key": "document", "name": "Document",
 				"actions": {
-					"read": {"name": "Read"},
+					"read": {"name": "Read", "attributes": {"risk": "low"}},
 					"write": {"name": "Write", "description": "w"}
 				},
 				"attributes": {"owner": {"type": "string", "description": "o"}}}`
@@ -385,6 +459,10 @@ func TestUserAttributeRequestErrors(t *testing.T) {
 		{
 			name: "create with an unknown type", method: http.MethodPost,
 			body: `{"key": "team", "type": "integer"}`,
+		},
+		{
+			name: "create with a dot in the key", method: http.MethodPost,
+			body: `{"key": "team.name", "type": "string"}`,
 		},
 		{name: "update with a key", method: http.MethodPatch, body: `{"key": "dept"}`},
 		{name: "update with an unknown field", method: http.MethodPatch, body: `{"default": "x"}`},
@@ -622,9 +700,7 @@ func TestResourceDeleteDeletesItsData(t *testing.T) {
 			send(t, m, http.MethodGet, deletedPath+"/roles/"+role, "", http.StatusNotFound)
 			created := send(t, m, http.MethodPost, deletedPath+"/roles",
 				`{"key": "`+role+`", "name": "N"}`, http.StatusOK)
-			wantFields(t, created, `{"permissions": [], "granted_to": {"id": "`+
-				str(created, "id")+`", "users_with_role": [],
-				"when": {"no_direct_roles_on_object": false}}}`)
+			wantFields(t, created, `{"permissions": [], "granted_to": null}`)
 		})
 	}
 }
@@ -639,4 +715,44 @@ func deleteResourceRequest(t *testing.T, m *Server, key string) {
 // Terraform would.
 func deleteStoredResource(_ *testing.T, m *Server, key string) {
 	m.DeleteStored("resources/" + key)
+}
+
+// TestAttributeTypes checks that the fake takes each of the API's eight attribute
+// types, object and object_array included, in a resource's attributes, in a user
+// attribute and in an update of either, and returns the type it stored.
+func TestAttributeTypes(t *testing.T) {
+	for _, attributeType := range []string{
+		"bool", "number", "string", "time", "array", "json", "object", "object_array",
+	} {
+		t.Run(attributeType, func(t *testing.T) {
+			m := New(t, Resources, ResourceAttributes)
+			typed := `{"type": "` + attributeType + `"}`
+
+			created := send(t, m, http.MethodPost, resourcesPath, `{"key": "document", `+
+				`"name": "Document", "actions": {}, "attributes": {"profile": `+typed+`}}`,
+				http.StatusOK)
+			updated := send(t, m, http.MethodPatch, resourcesPath+"/document",
+				`{"attributes": {"profile": `+typed+`, "history": `+typed+`}}`, http.StatusOK)
+			user := send(t, m, http.MethodPost, userAttributesPath,
+				`{"key": "address", "type": "`+attributeType+`"}`, http.StatusOK)
+			userUpdated := send(t, m, http.MethodPatch, userAttributesPath+"/address", typed,
+				http.StatusOK)
+
+			for name, attributes := range map[string]any{
+				"created": created["attributes"], "updated": updated["attributes"],
+			} {
+				byKey, _ := attributes.(map[string]any)
+				profile, _ := byKey["profile"].(map[string]any)
+				if profile["type"] != attributeType {
+					t.Errorf("%s resource attribute type = %v, want %q", name, profile["type"],
+						attributeType)
+				}
+			}
+			wantFields(t, user, typed)
+			wantFields(t, userUpdated, typed)
+		})
+	}
+	m := New(t, ResourceAttributes)
+	send(t, m, http.MethodPost, userAttributesPath, `{"key": "address", "type": "map"}`,
+		http.StatusUnprocessableEntity)
 }

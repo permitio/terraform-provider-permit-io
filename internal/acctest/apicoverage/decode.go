@@ -25,8 +25,9 @@ const (
 	mapKey       = "tolerant_reader_key"
 )
 
-// decodeUnit is a response model the provider decodes: the Go type the SDK
-// decodes a covered operation's response into, with the spec's schema of it.
+// decodeUnit is a response model the provider decodes: the Go type the SDK, or the
+// provider for a request it builds itself, decodes a covered operation's response
+// into, with the spec's schema of it.
 type decodeUnit struct {
 	model      string
 	goType     reflect.Type
@@ -60,8 +61,8 @@ type decodeCheck struct {
 	units    []*decodeUnit
 	fixtures int
 	failures []decodeFailure
-	// untyped are the covered operations whose response the SDK does not decode
-	// into a model: no content, or a request the provider sends itself.
+	// untyped are the covered operations whose response is not decoded into a
+	// model: no content, or a route with no model in the SDK or providerModels.
 	untyped  []string
 	findings []string
 }
@@ -72,15 +73,15 @@ type decodeCheck struct {
 // error text. A failure that is not known, and a known failure that no longer
 // fails so, are findings. parseTriage has checked that every known failure has a
 // variant, models and an error.
-func checkDecoding(s *spec, covered []string, models map[string]reflect.Type,
+func checkDecoding(s *spec, covered []string, models map[string][]reflect.Type,
 	known []knownFailure,
 ) decodeCheck {
 	var check decodeCheck
 	byKey := map[string]*decodeUnit{}
 	for _, id := range covered {
 		op := s.byID[id]
-		goType := models[op.route().key()]
-		if goType == nil || op.response == nil {
+		goTypes := models[op.route().key()]
+		if len(goTypes) == 0 || op.response == nil {
 			check.untyped = append(check.untyped, id)
 			continue
 		}
@@ -90,14 +91,16 @@ func checkDecoding(s *spec, covered []string, models map[string]reflect.Type,
 				"be encoded: %v", id, err))
 			continue
 		}
-		key := goType.String() + " " + string(schemaJSON)
-		unit := byKey[key]
-		if unit == nil {
-			unit = &decodeUnit{model: goType.String(), goType: goType, schema: op.response}
-			byKey[key] = unit
-			check.units = append(check.units, unit)
+		for _, goType := range goTypes {
+			key := goType.String() + " " + string(schemaJSON)
+			unit := byKey[key]
+			if unit == nil {
+				unit = &decodeUnit{model: goType.String(), goType: goType, schema: op.response}
+				byKey[key] = unit
+				check.units = append(check.units, unit)
+			}
+			unit.operations = append(unit.operations, id)
 		}
-		unit.operations = append(unit.operations, id)
 	}
 
 	allowed := map[knownKey]knownFailure{}
@@ -185,7 +188,9 @@ func checkUnit(schemas map[string]any, unit *decodeUnit) []variantResult {
 
 // runVariants builds and decodes the base fixture, then a fixture for each other
 // alternative of each choice the base fixture makes, and so on for the choices
-// that only the alternatives of a choice have.
+// that only the alternatives of a choice have. A fixture other than the base one
+// that fails is not varied further: its variants keep the choice that fails, so
+// they would only repeat its failure.
 func runVariants(schemas map[string]any, unit *decodeUnit,
 	defaults map[string]int,
 ) []variantResult {
@@ -213,6 +218,9 @@ func runVariants(schemas map[string]any, unit *decodeUnit,
 			result.err = decodeInto(unit.goType, value)
 		}
 		results = append(results, result)
+		if result.err != nil && result.depth > 0 {
+			continue
+		}
 
 		met := map[string]bool{}
 		for _, point := range g.met {

@@ -26,12 +26,30 @@ import (
 
 // The API key the provider sends and the scope the fake reports for it, with IDs
 // in the API's form (see ObjectID). The SDK asks for the scope before its first
-// call and puts the project and environment IDs into every later path.
+// call and puts the project and environment IDs into every later path. The fake
+// keeps every object in this project and environment, whatever the key's level
+// (see SetKeyLevel), and takes them in a path by key or ID, as the API does.
 const (
 	APIKey         = "mockpermit-test-key"
 	OrganizationID = "0000000000004000a000000000000001"
 	ProjectID      = "0000000000004000a000000000000002"
 	EnvironmentID  = "0000000000004000a000000000000003"
+	ProjectKey     = "mockpermit-project"
+	EnvironmentKey = "mockpermit-environment"
+)
+
+// KeyLevel is the level of the API key whose scope the fake reports: the
+// environment, the project or the organization it belongs to.
+type KeyLevel int
+
+const (
+	// EnvironmentLevel is the level of a key of the environment EnvironmentID, the
+	// level of the fake's key unless SetKeyLevel changes it.
+	EnvironmentLevel KeyLevel = iota
+	// ProjectLevel is the level of a key of the project ProjectID.
+	ProjectLevel
+	// OrganizationLevel is the level of a key of the organization OrganizationID.
+	OrganizationLevel
 )
 
 // timestamp is the creation, update and last-action time of every object, so
@@ -99,8 +117,8 @@ func compactJSON(value any) string {
 // pattern with a method, written with the path parameter names the SDK uses. The
 // operation is the permit-golang call that sends the request, written as
 // Group.Method on the client's Api, such as "Resources.Create", or, for a request
-// the provider builds itself with net/http, "<pkg>.<function> (HTTP)" after the
-// provider package and function that build it. The coverage tests check each
+// the provider builds itself and sends through apiclient, "<pkg>.<function> (HTTP)"
+// after the provider package and function that build it. The coverage tests check each
 // operation against the SDK, or the provider function, and against the provider's
 // call sites. Two operations that send the same request, such as the SDK's
 // Users.AssignRole and Users.AssignResourceRole, are two routes with the same
@@ -128,34 +146,46 @@ type Server struct {
 	lastID  int
 	// faults are the requests FailRequests answers with an error.
 	faults []*fault
+	// maskProxySecrets is set by MaskProxyConfigSecrets.
+	maskProxySecrets bool
+	// muxes route the requests to the routes the fake serves, which handle adds.
+	muxes []*http.ServeMux
+	// keyLevel is the level of the API key whose scope the fake reports.
+	keyLevel KeyLevel
+	// deletedEnvironmentKeys maps "project ID:environment key" to the ID of the
+	// environment with that key that Environments deleted; see Environments.
+	deletedEnvironmentKeys map[string]string
 }
 
 // New starts a fake Permit API that serves the API key scope and the given route
 // sets, and points the provider at it by setting PERMITIO_API_URL and
-// PERMITIO_API_KEY for the rest of the test. Because it sets environment
-// variables, a test that calls New cannot run in parallel. The server stops when
-// the test ends.
+// PERMITIO_API_KEY for the rest of the test. It sets PERMITIO_PROJECT and
+// PERMITIO_ENVIRONMENT to "", which the provider takes as unset, so that the
+// shell's values do not reach the provider. Because it sets environment variables,
+// a test that calls New cannot run in parallel. The server stops when the test
+// ends.
 func New(t testing.TB, sets ...Routes) *Server {
 	t.Helper()
 	s := &Server{
-		t:       t,
-		hits:    map[string]int{},
-		objects: map[string]map[string]map[string]any{},
+		t:                      t,
+		hits:                   map[string]int{},
+		objects:                map[string]map[string]map[string]any{},
+		deletedEnvironmentKeys: map[string]string{},
 	}
-	mux := http.NewServeMux()
-	mux.HandleFunc("/", s.unknownRoute)
 	// The SDK asks for the scope on its own, so this route names no operation.
-	s.handle(mux, route{pattern: "GET " + scopePath, handle: (*Server).getAPIKeyScope})
+	s.handle(route{pattern: "GET " + scopePath, handle: (*Server).getAPIKeyScope})
 	for _, set := range sets {
 		for _, rt := range set {
-			s.handle(mux, rt)
+			s.handle(rt)
 		}
 	}
-	srv := httptest.NewServer(s.recordRequests(mux))
+	srv := httptest.NewServer(s.recordRequests(http.HandlerFunc(s.route)))
 	t.Cleanup(srv.Close)
 	s.URL = srv.URL
 	t.Setenv("PERMITIO_API_URL", srv.URL)
 	t.Setenv("PERMITIO_API_KEY", APIKey)
+	t.Setenv("PERMITIO_PROJECT", "")
+	t.Setenv("PERMITIO_ENVIRONMENT", "")
 	return s
 }
 
@@ -167,6 +197,20 @@ func (s *Server) Requests(method, urlPath string) []Request {
 	var matching []Request
 	for _, r := range s.requests {
 		if r.Method == method && r.Path == urlPath {
+			matching = append(matching, r)
+		}
+	}
+	return matching
+}
+
+// RequestsUnder returns the requests received so far with this method and a path
+// that starts with prefix, oldest first.
+func (s *Server) RequestsUnder(method, prefix string) []Request {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var matching []Request
+	for _, r := range s.requests {
+		if r.Method == method && strings.HasPrefix(r.Path, prefix) {
 			matching = append(matching, r)
 		}
 	}
@@ -244,8 +288,10 @@ func (s *Server) StoredKeys() []string {
 }
 
 // DeleteStored removes objects from the fake the way a change outside Terraform
-// would, each written "collection/key" as StoredKeys lists it. A resource goes
-// with what the API deletes with it, as on a DELETE request; see Resources. It
+// would, each written "collection/key" as StoredKeys lists it. A resource, a
+// resource instance, a resource role or a group goes with what the API deletes
+// with it, as on a DELETE request; see Resources, ResourceInstances,
+// ResourceRoles and Groups. It
 // fails the test when it is given nothing or an object that is not stored, so a
 // test cannot pass by deleting nothing.
 func (s *Server) DeleteStored(stored ...string) {
@@ -263,6 +309,12 @@ func (s *Server) DeleteStored(stored ...string) {
 			s.t.Errorf("mockpermit: DeleteStored: %s is not stored", name)
 		case collection == resourceCollection:
 			s.deleteResourceData(object)
+		case collection == resourceInstanceCollection:
+			s.deleteInstance(object)
+		case collection == resourceRoleCollection:
+			s.deleteResourceRole(key)
+		case collection == groupCollection:
+			s.deleteGroupData(key, object)
 		default:
 			delete(s.objects[collection], key)
 		}
@@ -291,12 +343,17 @@ func (s *Server) SetStored(stored string, fields map[string]any) {
 	maps.Copy(object, fields)
 }
 
-func (s *Server) handle(mux *http.ServeMux, rt route) {
+// handle adds rt to the first of s.muxes that holds no pattern it conflicts with,
+// or else to a new mux. The API serves patterns that http.ServeMux does not take
+// together, such as GET .../groups/{group_instance_key}/roles and GET
+// .../groups/direct/{group_instance_key}: both match .../groups/direct/roles and
+// neither is more specific.
+func (s *Server) handle(rt route) {
 	if _, served := s.hits[rt.pattern]; served {
 		return
 	}
 	s.hits[rt.pattern] = 0
-	mux.HandleFunc(rt.pattern, func(w http.ResponseWriter, r *http.Request) {
+	handler := func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		s.hits[rt.pattern]++
 		s.mu.Unlock()
@@ -304,7 +361,38 @@ func (s *Server) handle(mux *http.ServeMux, rt route) {
 			return
 		}
 		rt.handle(s, w, r)
-	})
+	}
+	for _, mux := range s.muxes {
+		if register(mux, rt.pattern, handler) {
+			return
+		}
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc(rt.pattern, handler)
+	s.muxes = append(s.muxes, mux)
+}
+
+// register adds handler to mux for pattern, and reports false instead when mux
+// holds a pattern that pattern conflicts with, for which http.ServeMux panics.
+func register(mux *http.ServeMux, pattern string, handler http.HandlerFunc) (registered bool) {
+	defer func() {
+		if recover() != nil {
+			registered = false
+		}
+	}()
+	mux.HandleFunc(pattern, handler)
+	return true
+}
+
+// route serves r with the first of s.muxes that has a route for it.
+func (s *Server) route(w http.ResponseWriter, r *http.Request) {
+	for _, mux := range s.muxes {
+		if _, pattern := mux.Handler(r); pattern != "" {
+			mux.ServeHTTP(w, r)
+			return
+		}
+	}
+	s.unknownRoute(w, r)
 }
 
 // recordRequests records every request, then checks its API key and that its path
@@ -365,12 +453,14 @@ func (s *Server) unknownRoute(w http.ResponseWriter, r *http.Request) {
 }
 
 // inScope fails the test when a path names a project or environment other than the
-// one the API key scope reported.
+// one the fake keeps its objects in, by its ID or key.
 func (s *Server) inScope(w http.ResponseWriter, r *http.Request) bool {
-	for name, want := range map[string]string{"proj_id": ProjectID, "env_id": EnvironmentID} {
-		if got := r.PathValue(name); got != "" && got != want {
-			s.t.Errorf("mockpermit: %s %s: %s = %q, want %q from the API key scope",
-				r.Method, r.URL.Path, name, got, want)
+	for name, want := range map[string][2]string{
+		"proj_id": {ProjectID, ProjectKey}, "env_id": {EnvironmentID, EnvironmentKey},
+	} {
+		if got := r.PathValue(name); got != "" && got != want[0] && got != want[1] {
+			s.t.Errorf("mockpermit: %s %s: %s = %q, want %q or %q",
+				r.Method, r.URL.Path, name, got, want[0], want[1])
 			s.writeError(w, http.StatusNotFound, "NOT_FOUND", name+" not found")
 			return false
 		}
@@ -378,12 +468,34 @@ func (s *Server) inScope(w http.ResponseWriter, r *http.Request) bool {
 	return true
 }
 
+// SetKeyLevel makes the fake report the scope of an API key of level from now on.
+// The scope of a project-level key has no environment, and that of an
+// organization-level key neither a project nor an environment, as the API sends
+// them: null. The objects stay in ProjectID and EnvironmentID, so a provider with
+// such a key must name them in its project and environment arguments, and the test
+// must serve ScopeLookups.
+func (s *Server) SetKeyLevel(level KeyLevel) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.keyLevel = level
+}
+
 func (s *Server) getAPIKeyScope(w http.ResponseWriter, _ *http.Request) {
-	s.writeJSON(w, http.StatusOK, map[string]string{
+	s.mu.Lock()
+	level := s.keyLevel
+	s.mu.Unlock()
+	scope := map[string]any{
 		"organization_id": OrganizationID,
 		"project_id":      ProjectID,
 		"environment_id":  EnvironmentID,
-	})
+	}
+	if level != EnvironmentLevel {
+		scope["environment_id"] = nil
+	}
+	if level == OrganizationLevel {
+		scope["project_id"] = nil
+	}
+	s.writeJSON(w, http.StatusOK, scope)
 }
 
 // decodeObject reads the request body as a JSON object. It keeps each number as
@@ -441,6 +553,17 @@ func (s *Server) objectIfGiven(w http.ResponseWriter, body map[string]any, field
 	s.writeError(w, http.StatusUnprocessableEntity, "UNPROCESSABLE_ENTITY",
 		field+" is not an object")
 	return false
+}
+
+// objectOrNullIfGiven answers 422 and returns false when the request body has the
+// field and it is neither a JSON object nor null.
+func (s *Server) objectOrNullIfGiven(w http.ResponseWriter, body map[string]any,
+	field string,
+) bool {
+	if body[field] == nil {
+		return true
+	}
+	return s.objectIfGiven(w, body, field)
 }
 
 // unmodelledFieldsUnset fails the test, answers 501 and returns false when the

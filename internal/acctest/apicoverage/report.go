@@ -106,8 +106,8 @@ func writeSummary(p func(string, ...any), r *runResult) {
 	p("| Sent by the provider | %d |", len(sent))
 	p("| Sent by the provider, GA and not deprecated | %d of %d (%.1f%%) |", sentActive, active,
 		percent)
-	p("| Provider call sites | %d: %d through the SDK, %d built with net/http; %d distinct calls |",
-		len(c.facts.sites), sdkSites, httpSites, len(calls))
+	p("| Provider call sites | %d: %d through the SDK, %d built by the provider; %d "+
+		"distinct calls |", len(c.facts.sites), sdkSites, httpSites, len(calls))
 	p("| Resources and data sources walked | %d and %d |", c.facts.resources, c.facts.dataSources)
 	p("")
 
@@ -171,7 +171,7 @@ func writeDecode(p func(string, ...any), d decodeCheck) {
 	p("### Decode check")
 	p("")
 	p("Response models: %d, of %d operations; fixtures: %d; failures: %d, %d of them known. "+
-		"Not decoded into an SDK model: %s.", len(d.units), operations, d.fixtures,
+		"Not decoded into a model: %s.", len(d.units), operations, d.fixtures,
 		len(d.failures), allowed, strings.Join(d.untyped, ", "))
 	p("")
 	if len(d.failures) == 0 {

@@ -20,6 +20,14 @@ import (
 const (
 	mockSchemaPath = "/v2/schema/" + mockpermit.ProjectID + "/" + mockpermit.EnvironmentID
 	mockFactsPath  = "/v2/facts/" + mockpermit.ProjectID + "/" + mockpermit.EnvironmentID
+	// mockElementsPath is where the mock serves the Elements configs.
+	mockElementsPath = "/v2/elements/" + mockpermit.ProjectID + "/" + mockpermit.EnvironmentID
+	// mockEnvironmentsPath is where the environments of the mock's project are.
+	mockEnvironmentsPath = "/v2/projects/" + mockpermit.ProjectID + "/envs"
+	// mockAPIKeysPath is where the mock serves the API keys.
+	mockAPIKeysPath = "/v2/api-key" //nolint:gosec // G101: a URL path, not a key.
+	// mockPolicyReposPath is where the policy repositories of the mock's project are.
+	mockPolicyReposPath = "/v2/projects/" + mockpermit.ProjectID + "/repos"
 )
 
 // deletedObjectCase is one resource type in the tests of objects deleted outside
@@ -28,7 +36,8 @@ const (
 type deletedObjectCase struct {
 	name   string
 	routes []mockpermit.Routes
-	// setup adds the objects the provider cannot create, such as users.
+	// setup adds the objects the configuration does not create, such as the users
+	// of role assignments.
 	setup  func(m *mockpermit.Server)
 	config string
 	// address is the resource that is deleted outside Terraform. Nothing in the
@@ -50,9 +59,23 @@ type deletedObjectCase struct {
 	readsBefore int
 	// deletePath is the path of the request that deletes the object at address.
 	deletePath string
+	// deleteMethod is the method of that request, DELETE when it is empty.
+	deleteMethod string
+	// createSendsDeleteRequest is set when creating the object sends a request with
+	// deleteMethod to deletePath too, as setting the conditions of a role and
+	// resetting them do.
+	createSendsDeleteRequest bool
 	// kept are the objects setup added, which are left after destroy unless the
 	// delete test removes them.
 	kept []string
+}
+
+// method returns the method of the request that deletes the case's object.
+func (c deletedObjectCase) method() string {
+	if c.deleteMethod == "" {
+		return http.MethodDelete
+	}
+	return c.deleteMethod
 }
 
 // TestReadRemovesObjectsDeletedOutsideTerraform deletes each resource type's object
@@ -105,6 +128,10 @@ func TestDeleteSucceedsWhenObjectIsAlreadyGone(t *testing.T) {
 			kept := slices.DeleteFunc(slices.Clone(c.kept), func(stored string) bool {
 				return slices.Contains(gone, stored)
 			})
+			createRequests := 0
+			if c.createSendsDeleteRequest {
+				createRequests = 1
+			}
 
 			resource.UnitTest(t, resource.TestCase{
 				ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
@@ -113,14 +140,14 @@ func TestDeleteSucceedsWhenObjectIsAlreadyGone(t *testing.T) {
 				},
 				CheckDestroy: resource.ComposeAggregateTestCheckFunc(
 					m.CheckStored(kept...),
-					checkRequestCount(m, http.MethodDelete, c.deletePath, 1),
+					checkRequestCount(m, c.method(), c.deletePath, createRequests+1),
 				),
 				Steps: []resource.TestStep{
 					{
 						Config: c.config,
 						Check: resource.ComposeAggregateTestCheckFunc(
 							checkMockHolds(m, c.stored),
-							checkRequestCount(m, http.MethodDelete, c.deletePath, 0),
+							checkRequestCount(m, c.method(), c.deletePath, createRequests),
 							func(*terraform.State) error {
 								m.DeleteStored(gone...)
 								return nil
@@ -188,7 +215,7 @@ func TestReadAndDeleteFailOnOtherErrors(t *testing.T) {
 					},
 					{
 						PreConfig: func() {
-							stop = m.FailRequests(http.MethodDelete, c.deletePath,
+							stop = m.FailRequests(c.method(), c.deletePath,
 								http.StatusInternalServerError, 0)
 						},
 						Config:      c.config,
@@ -409,32 +436,8 @@ resource "permitio_proxy_config" "billing" {
 				mockpermit.Resources, mockpermit.ResourceRoles, mockpermit.ResourceRelations,
 				mockpermit.ImplicitGrants,
 			},
-			setup: noSetup,
-			config: folderAndFileConfig + parentRelationConfig + `
-resource "permitio_role" "manager" {
-  key         = "manager"
-  name        = "Manager"
-  resource    = permitio_resource.folder.key
-  permissions = ["list"]
-  extends     = []
-}
-
-resource "permitio_role" "editor" {
-  key         = "editor"
-  name        = "Editor"
-  resource    = permitio_resource.file.key
-  permissions = ["read"]
-  extends     = []
-}
-
-resource "permitio_role_derivation" "manager_edits_files" {
-  resource    = permitio_resource.file.key
-  to_role     = permitio_role.editor.key
-  on_resource = permitio_resource.folder.key
-  role        = permitio_role.manager.key
-  linked_by   = permitio_relation.parent.key
-}
-`,
+			setup:   noSetup,
+			config:  derivedEditorConfig,
 			address: "permitio_role_derivation.manager_edits_files",
 			// The editor role's own read, which the derivation depends on, comes first.
 			readPath:    mockSchemaPath + "/resources/file/roles/editor",
@@ -533,7 +536,7 @@ resource "permitio_resource_instance_role_assignment" "alice" {
 			name: "group resource instance role assignment",
 			routes: []mockpermit.Routes{
 				mockpermit.Resources, mockpermit.ResourceRoles, mockpermit.Tenants,
-				mockpermit.TenantList, mockpermit.ResourceInstances, mockpermit.GroupRoles,
+				mockpermit.ResourceInstances, mockpermit.GroupRoles,
 			},
 			setup: func(m *mockpermit.Server) { m.AddGroup("readers", "acme") },
 			config: documentResourceConfig + acmeTenantConfig + handbookInstanceConfig +
@@ -548,18 +551,208 @@ resource "permitio_group_resource_instance_role_assignment" "readers" {
 `,
 			address:  "permitio_group_resource_instance_role_assignment.readers",
 			readPath: mockSchemaPath + "/groups/readers/roles",
-			stored:   "group_roles/readers:reader:document:handbook:acme",
+			stored:   "group_roles/group:readers:reader:document:handbook:acme",
 			// What the API answers to removing a role the group does not have is
 			// unconfirmed. It answers 404 when the group is gone, which takes its
 			// roles with it.
 			goneBeforeDestroy: []string{
-				"group_roles/readers:reader:document:handbook:acme", "groups/readers",
+				"group_roles/group:readers:reader:document:handbook:acme",
+				"groups/group:readers",
 			},
 			deletePath: mockSchemaPath + "/groups/readers/roles",
-			kept:       []string{"groups/readers"},
+			kept:       []string{"groups/group:readers"},
+		},
+		{
+			name: "resource action group",
+			routes: []mockpermit.Routes{
+				mockpermit.Resources, mockpermit.ResourceActionGroups,
+			},
+			setup:      noSetup,
+			config:     documentResourceConfig + editorsActionGroupConfig,
+			address:    "permitio_resource_action_group.editors",
+			readPath:   mockSchemaPath + "/resources/document/action_groups/editors",
+			stored:     "resource_action_groups/document:editors",
+			deletePath: mockSchemaPath + "/resources/document/action_groups/editors",
+		},
+		{
+			name:       "user",
+			routes:     []mockpermit.Routes{mockpermit.Users},
+			setup:      noSetup,
+			config:     ciUserConfig,
+			address:    "permitio_user.ci",
+			readPath:   mockFactsPath + "/users/ci-bot",
+			stored:     "users/ci-bot",
+			deletePath: mockFactsPath + "/users/ci-bot",
+		},
+		{
+			name: "relationship tuple",
+			routes: []mockpermit.Routes{
+				mockpermit.Resources, mockpermit.Tenants, mockpermit.ResourceRelations,
+				mockpermit.ResourceInstances, mockpermit.RelationshipTuples,
+			},
+			setup: noSetup,
+			config: folderAndFileConfig + parentRelationConfig + acmeTenantConfig +
+				reportsHoldsMemoConfig,
+			address:  "permitio_relationship_tuple.reports_holds_memo",
+			readPath: mockFactsPath + "/relationship_tuples",
+			stored:   "relationship_tuples/file:memo#parent@folder:reports",
+			// The API answers the delete of a tuple with a 404 when an instance is gone.
+			goneBeforeDestroy: []string{
+				"relationship_tuples/file:memo#parent@folder:reports",
+				"resource_instances/folder:reports",
+			},
+			deletePath: mockFactsPath + "/relationship_tuples",
+		},
+		{
+			name: "group",
+			routes: []mockpermit.Routes{
+				mockpermit.Resources, mockpermit.ResourceRoles, mockpermit.Tenants,
+				mockpermit.Groups,
+			},
+			setup:      noSetup,
+			config:     engineeringGroupConfig,
+			address:    "permitio_group.engineering",
+			readPath:   mockSchemaPath + "/groups/direct/group:engineering",
+			stored:     "groups/group:engineering",
+			deletePath: mockSchemaPath + "/groups/group:engineering",
+		},
+		{
+			// The conditions are kept on the role they apply to, so the role is what
+			// a change outside Terraform deletes, and destroy resets them with a PUT.
+			name: "role derivation conditions",
+			routes: []mockpermit.Routes{
+				mockpermit.Resources, mockpermit.ResourceRoles, mockpermit.ResourceRelations,
+				mockpermit.ImplicitGrants, mockpermit.RoleDerivationConditions,
+			},
+			setup:   noSetup,
+			config:  derivedEditorConfig + editorConditionsConfig,
+			address: "permitio_role_derivation_conditions.editor",
+			// The editor role's own read and the derivation's come first.
+			readPath:                 mockSchemaPath + "/resources/file/roles/editor",
+			readsBefore:              2,
+			stored:                   "resource_roles/file:editor",
+			deletePath:               editorConditionsPath,
+			deleteMethod:             http.MethodPut,
+			createSendsDeleteRequest: true,
+		},
+		{
+			name:       "Elements config",
+			routes:     []mockpermit.Routes{mockpermit.Roles, mockpermit.ElementsConfigs},
+			setup:      noSetup,
+			config:     usersElementsConfig,
+			address:    "permitio_elements_config.users",
+			readPath:   mockElementsPath + "/config/users",
+			stored:     "elements_configs/users",
+			deletePath: mockElementsPath + "/users",
+		},
+		{
+			name:       "environment",
+			routes:     []mockpermit.Routes{mockpermit.Environments},
+			setup:      noSetup,
+			config:     stagingEnvironmentConfig,
+			address:    "permitio_environment.staging",
+			readPath:   mockEnvironmentsPath + "/staging",
+			stored:     "environments/" + mockpermit.ProjectKey + ":staging",
+			deletePath: mockEnvironmentsPath + "/" + mockpermit.ObjectID(1),
+		},
+		{
+			// Removing a user who is not a member succeeds, as in the API.
+			name: "group member",
+			routes: []mockpermit.Routes{
+				mockpermit.Resources, mockpermit.ResourceRoles, mockpermit.Tenants,
+				mockpermit.Groups, mockpermit.Users, mockpermit.GroupMembers,
+			},
+			setup:      noSetup,
+			config:     engineeringGroupConfig + aliceMemberConfig,
+			address:    "permitio_group_member.alice",
+			readPath:   mockSchemaPath + "/groups/engineering/users",
+			stored:     "group_members/group:engineering:alice",
+			deletePath: mockSchemaPath + "/groups/engineering/users/alice",
+		},
+		{
+			name: "group nesting",
+			routes: []mockpermit.Routes{
+				mockpermit.Resources, mockpermit.ResourceRoles, mockpermit.Tenants,
+				mockpermit.Groups, mockpermit.GroupNesting,
+			},
+			setup:    noSetup,
+			config:   engineeringGroupConfig + platformNestingConfig,
+			address:  "permitio_group_nesting.engineering_platform",
+			readPath: mockSchemaPath + "/groups/engineering/children",
+			stored:   "group_links/group:engineering:group:platform",
+			// What the API answers to undoing a nesting that does not exist is
+			// unconfirmed. It answers 404 when the parent is gone, which takes its
+			// links with it.
+			goneBeforeDestroy: []string{"groups/group:engineering"},
+			deletePath:        mockSchemaPath + "/groups/engineering/assign_group",
+		},
+		{
+			name:       "project",
+			routes:     []mockpermit.Routes{mockpermit.Projects},
+			setup:      noSetup,
+			config:     billingProjectConfig,
+			address:    "permitio_project.billing",
+			readPath:   "/v2/projects/billing",
+			stored:     "projects/billing",
+			deletePath: "/v2/projects/billing",
+		},
+		{
+			// The mock stores a named API key under its name; the ID is the first
+			// the mock gives.
+			name:       "API key",
+			routes:     []mockpermit.Routes{mockpermit.APIKeys},
+			setup:      noSetup,
+			config:     ciAPIKeyConfig,
+			address:    "permitio_api_key.ci",
+			readPath:   mockAPIKeysPath + "/${id}",
+			stored:     "api_keys/ci",
+			deletePath: mockAPIKeysPath + "/" + mockpermit.ObjectID(1),
+		},
+		{
+			name:       "policy repository",
+			routes:     []mockpermit.Routes{mockpermit.PolicyRepos},
+			setup:      noSetup,
+			config:     policiesRepoConfig,
+			address:    "permitio_policy_repo.policies",
+			readPath:   mockPolicyReposPath + "/${id}",
+			stored:     "policy_repos/" + mockpermit.ProjectKey + ":policies",
+			deletePath: mockPolicyReposPath + "/" + mockpermit.ObjectID(1),
 		},
 	}
 }
+
+// ciAPIKeyConfig is an API key of the mock's environment, named by the keys of
+// the environment and its project.
+const ciAPIKeyConfig = `
+resource "permitio_api_key" "ci" {
+  name         = "ci"
+  object_type  = "env"
+  project      = "` + mockpermit.ProjectKey + `"
+  environment  = "` + mockpermit.EnvironmentKey + `"
+  access_level = "read"
+}
+`
+
+// usersElementsConfig is a user management Elements config that shows the admin
+// role at the first level and has a webhook without a bearer token, which an
+// import could not read back.
+const usersElementsConfig = `
+resource "permitio_role" "admin" {
+  key  = "admin"
+  name = "Admin"
+}
+
+resource "permitio_elements_config" "users" {
+  key             = "users"
+  name            = "Users"
+  elements_type   = "user_management"
+  settings        = jsonencode({ configureType = "RBAC" })
+  roles_to_levels = { LEVEL_1 = [permitio_role.admin.key] }
+  webhook = {
+    url = "https://hooks.example.com/users"
+  }
+}
+`
 
 const documentResourceConfig = `
 resource "permitio_resource" "document" {
@@ -626,11 +819,142 @@ resource "permitio_tenant" "acme" {
 }
 `
 
+// engineeringGroupConfig is the engineering group of acme, of the group resource
+// type, which it manages. Permit adds the type's member role.
+const engineeringGroupConfig = acmeTenantConfig + `
+resource "permitio_resource" "group" {
+  key  = "group"
+  name = "Group"
+  actions = {
+    join = { name = "Join" }
+  }
+}
+
+resource "permitio_group" "engineering" {
+  key           = "engineering"
+  tenant        = permitio_tenant.acme.key
+  resource_type = permitio_resource.group.key
+}
+`
+
+// aliceMemberConfig is the user alice, a member of the engineering group of
+// engineeringGroupConfig.
+const aliceMemberConfig = `
+resource "permitio_user" "alice" {
+  key = "alice"
+}
+
+resource "permitio_group_member" "alice" {
+  group = permitio_group.engineering.key
+  user  = permitio_user.alice.key
+}
+`
+
+// platformNestingConfig is the platform group of acme, nested in the engineering
+// group of engineeringGroupConfig.
+const platformNestingConfig = `
+resource "permitio_group" "platform" {
+  key           = "platform"
+  tenant        = permitio_tenant.acme.key
+  resource_type = permitio_resource.group.key
+}
+
+resource "permitio_group_nesting" "engineering_platform" {
+  parent_group = permitio_group.engineering.key
+  child_group  = permitio_group.platform.key
+}
+`
+
 const handbookInstanceConfig = `
 resource "permitio_resource_instance" "handbook" {
   key      = "handbook"
   resource = permitio_resource.document.key
   tenant   = permitio_tenant.acme.key
+}
+`
+
+const ciUserConfig = `
+resource "permitio_user" "ci" {
+  key   = "ci-bot"
+  email = "ci@example.com"
+}
+`
+
+const editorsActionGroupConfig = `
+resource "permitio_resource_action_group" "editors" {
+  resource = permitio_resource.document.key
+  key      = "editors"
+  name     = "Editors"
+  actions  = ["read"]
+}
+`
+
+// reportsHoldsMemoConfig is the reports folder and the memo file of acme, and the
+// tuple that says the folder is the memo's parent. It needs folderAndFileConfig,
+// parentRelationConfig and acmeTenantConfig.
+const reportsHoldsMemoConfig = `
+resource "permitio_resource_instance" "reports" {
+  key      = "reports"
+  resource = permitio_resource.folder.key
+  tenant   = permitio_tenant.acme.key
+}
+
+resource "permitio_resource_instance" "memo" {
+  key      = "memo"
+  resource = permitio_resource.file.key
+  tenant   = permitio_tenant.acme.key
+}
+
+resource "permitio_relationship_tuple" "reports_holds_memo" {
+  subject  = "folder:${permitio_resource_instance.reports.key}"
+  relation = permitio_relation.parent.key
+  object   = "file:${permitio_resource_instance.memo.key}"
+}
+`
+
+// derivedEditorConfig is folders with a manager role, files with an editor role,
+// and the derivation that makes folder managers editors of the files in their
+// folders.
+const derivedEditorConfig = folderAndFileConfig + parentRelationConfig + `
+resource "permitio_role" "manager" {
+  key         = "manager"
+  name        = "Manager"
+  resource    = permitio_resource.folder.key
+  permissions = ["list"]
+  extends     = []
+}
+
+resource "permitio_role" "editor" {
+  key         = "editor"
+  name        = "Editor"
+  resource    = permitio_resource.file.key
+  permissions = ["read"]
+  extends     = []
+}
+
+resource "permitio_role_derivation" "manager_edits_files" {
+  resource    = permitio_resource.file.key
+  to_role     = permitio_role.editor.key
+  on_resource = permitio_resource.folder.key
+  role        = permitio_role.manager.key
+  linked_by   = permitio_relation.parent.key
+}
+`
+
+// editorConditionsPath is the path of the conditions of the editor role of
+// derivedEditorConfig.
+const editorConditionsPath = mockSchemaPath +
+	"/resources/file/roles/editor/implicit_grants/conditions"
+
+// editorConditionsConfig is the conditions of the editor role of
+// derivedEditorConfig.
+const editorConditionsConfig = `
+resource "permitio_role_derivation_conditions" "editor" {
+  resource                  = permitio_resource.file.key
+  role                      = permitio_role.editor.key
+  no_direct_roles_on_object = true
+
+  depends_on = [permitio_role_derivation.manager_edits_files]
 }
 `
 
@@ -641,5 +965,33 @@ resource "permitio_role" "reader" {
   resource    = permitio_resource.document.key
   permissions = ["read"]
   extends     = []
+}
+`
+
+// stagingEnvironmentConfig is an environment in the provider's project.
+const stagingEnvironmentConfig = `
+resource "permitio_environment" "staging" {
+  key  = "staging"
+  name = "Staging"
+}
+`
+
+// billingProjectConfig is a project without environments.
+const billingProjectConfig = `
+resource "permitio_project" "billing" {
+  key  = "billing"
+  name = "Billing"
+}
+`
+
+// policiesRepoConfig is a policy repository in the provider's project.
+const policiesRepoConfig = `
+resource "permitio_policy_repo" "policies" {
+  key = "policies"
+  url = "git@github.com:acme/policies.git"
+  credentials = {
+    username    = "git"
+    private_key = "-----BEGIN OPENSSH PRIVATE KEY-----"
+  }
 }
 `

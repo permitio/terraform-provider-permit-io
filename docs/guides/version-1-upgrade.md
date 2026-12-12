@@ -13,6 +13,8 @@ Version 1.0 of the `permitio/permit-io` provider follows the 0.0.x releases. It 
 
 Most configurations upgrade with an empty plan. The provider's upgrade test applies 26 objects, of all 14 resource types, with 0.0.27, then plans the same configuration with 1.0 and expects no changes. It also checks the plans that entries S3, S9, S10, S15 and B10 describe. The entries below cover the configurations that do change. Read the entries for the arguments you use.
 
+To upgrade from 1.0.x to 1.1.0, read [Upgrading from 1.0.x to 1.1.0](#upgrading-from-10x-to-110).
+
 Each entry has an ID, such as `S4`, that stays the same across versions of this guide. Each says what changed, who is affected, what to do, and the plan impact. Entries marked **Bug fix: this could never work** describe behaviour that always failed in 0.0.x, so no working configuration relied on it.
 
 ## Plan impact
@@ -30,14 +32,38 @@ Each entry has an ID, such as `S4`, that stays the same across versions of this 
 3. Fix everything that fails the plan in 1.0. These entries have the plan impact **Plan error**:
    - `resource` on `permitio_user_set` ([S4](#s4-permitio_user_setresource-is-removed)) and any `updated_at` ([S5](#s5-updated_at-is-read-only)): remove them.
    - Outputs that reference `auth_secret` ([S6](#s6-permitio_proxy_configauth_secret-is-sensitive)): mark them sensitive.
-   - `auth_mechanism = "Headers"` ([S7](#s7-headers-proxy-authentication-is-rejected)), mapping rules that repeat a `url` and `http_method` ([S8](#s8-mapping-rules-with-the-same-url-and-http_method-are-rejected)), an `http_method` that isn't a lower-case method the API takes ([S17](#s17-http_method-must-be-a-method-the-api-takes)), and a mapping rule `priority` outside the 32-bit integer range ([S18](#s18-mapping-rule-priority-is-a-32-bit-integer)).
-   - A user set or resource set that has a parent in Permit and no `parent_id` in the configuration ([S10](#s10-removing-parent_id-fails-at-plan-time)).
+   - `auth_mechanism = "Headers"` on 1.0.x ([S7](#s7-headers-proxy-authentication-is-rejected)), mapping rules that repeat a `url` and `http_method` ([S8](#s8-mapping-rules-with-the-same-url-and-http_method-are-rejected)), an `http_method` that isn't a lower-case method the API takes ([S17](#s17-http_method-must-be-a-method-the-api-takes)), and a mapping rule `priority` outside the 32-bit integer range ([S18](#s18-mapping-rule-priority-is-a-32-bit-integer)).
+   - On 1.0.x, a user set or resource set that has a parent in Permit and no `parent_id` in the configuration ([S10](#s10-removing-parent_id-fails-at-plan-time)).
    - A `timeout` of 0 or less, or an `api_url` that isn't an `http` or `https` URL of a host alone, with an optional port ([S11](#s11-the-provider-checks-api_url-and-timeout)).
    - An ID in an argument that names a resource, role or relation ([S15](#s15-arguments-that-name-a-resource-role-or-relation-reject-ids)), and a `permitio_resource_instance` without `tenant` ([S16](#s16-permitio_resource_instancetenant-is-required)).
    - A condition set held in the state under the other type ([ST4](#st4-a-condition-set-of-the-other-type-is-refused)).
    - Placeholder values, and empty strings from variables, in the provider block ([B4](#b4-the-provider-block-overrides-environment-variables)), and runs without a valid API key ([B3](#b3-the-provider-checks-the-api-key-on-every-run)).
 4. Run `terraform plan`. Compare every change with the plan impact of its entry below. Stop at any replacement (`-/+`) you didn't expect.
 5. Apply. If the state has user sets, run `terraform apply -refresh-only` too, so the state no longer holds their removed `resource` ([S4](#s4-permitio_user_setresource-is-removed)).
+
+## Upgrading from 1.0.x to 1.1.0
+
+1.1.0 adds resource types, data sources and arguments, and removes or renames none. A `~> 1.0` constraint selects it on the next `terraform init -upgrade`. A configuration that plans no change on 1.0.x plans none on 1.1.0 either. One entry can fail such a run:
+
+- [B3](#b3-the-provider-checks-the-api-key-on-every-run): a run whose `PERMITIO_PROJECT` or `PERMITIO_ENVIRONMENT` names another project or environment than the environment-level key's. 1.0.x ignores both variables; 1.1.0 fails the plan. Unset them or correct them.
+
+1.1.0 fixes these known issues of 1.0.x:
+
+| Entry | 1.0.x | From 1.1.0 |
+|-------|-------|------------|
+| [K1](#k1-object-and-object_array-attribute-types) | A resource or user attribute with an `object` or `object_array` attribute type fails to refresh, and so does a resource set on such a resource. The `type` arguments reject both types. | The provider reads and sends both types, and the `type` arguments accept them. |
+| [K2](#k2-headers-proxy-authentication), [S7](#s7-headers-proxy-authentication-is-rejected) | `auth_mechanism = "Headers"` fails at plan time. | Headers authentication works, with the headers in `auth_secret.headers`. |
+| [K3](#k3-clearing-some-descriptions) | Removing the `description` of an action or an attribute of a `permitio_resource` doesn't clear it in Permit, and the apply can fail with an inconsistent result. | Removing it clears it. A `permitio_tenant` still keeps its description when the argument is left out: set `description = ""` to clear it. |
+| [K4](#k4-removing-a-parent-from-a-condition-set), [S10](#s10-removing-parent_id-fails-at-plan-time) | Removing `parent_id` from a user set or resource set that has a parent fails at plan time. | Removing it updates the set in place and detaches it from its parent. |
+
+1.1.0 also changes:
+
+- [B3](#b3-the-provider-checks-the-api-key-on-every-run): the provider takes project-level and organization-level API keys, with the `project` and `environment` arguments or the `PERMITIO_PROJECT` and `PERMITIO_ENVIRONMENT` environment variables. With an environment-level key they are optional, and when set they must name the key's own project and environment. 1.0.x ignores both variables, so 1.1.0 reads them: unset them or correct them in a pipeline that sets them for something else.
+- [B7](#b7-role-assignment-reads-find-every-assignment) and [K6](#k6-name-other-objects-by-key): importing a `permitio_group_resource_instance_role_assignment` fails when its tenant isn't the group's tenant, and the error names the import ID to use.
+- [B15](#b15-role-permissions-lists-action-groups): `permitio_resource_action_group` manages the action groups that role `permissions` list.
+- New arguments of existing resource types: `attributes` on `permitio_role` and on the actions of `permitio_resource`, which keep the attributes Permit holds while the configuration leaves them out ([B16](#b16-role-and-action-attributes-left-out-of-the-configuration-are-kept)), and `is_role` and `is_resource` on `permitio_condition_set_rule`, whose import ID takes a fourth part for them ([ST1](#st1-import-works-on-every-resource)).
+
+A configuration that uses a fix or an addition of 1.1.0, such as Headers authentication, `object` attribute types or a resource type that 1.0.x lacks, needs 1.1.0 or later. Require it with `version = "~> 1.1"`, so that `terraform init` fails on a lock file that still selects 1.0.x, instead of the plan or the apply.
 
 ## Summary
 
@@ -53,10 +79,10 @@ Each entry has an ID, such as `S4`, that stays the same across versions of this 
 | [S4](#s4-permitio_user_setresource-is-removed) | `permitio_user_set.resource` is removed | Plan error until removed |
 | [S5](#s5-updated_at-is-read-only) | `updated_at` is read-only | Plan error until removed |
 | [S6](#s6-permitio_proxy_configauth_secret-is-sensitive) | `permitio_proxy_config.auth_secret` is sensitive | Plan error for outputs that aren't sensitive |
-| [S7](#s7-headers-proxy-authentication-is-rejected) | `auth_mechanism = "Headers"` is rejected | Plan error |
+| [S7](#s7-headers-proxy-authentication-is-rejected) | `auth_mechanism = "Headers"` is rejected | Plan error in 1.0.x; none from 1.1.0 |
 | [S8](#s8-mapping-rules-with-the-same-url-and-http_method-are-rejected) | Mapping rules with the same `url` and `http_method` are rejected | Plan error |
 | [S9](#s9-removing-a-condition-set-description-clears-it) | Removing a user set or resource set `description` clears it | In-place update |
-| [S10](#s10-removing-parent_id-fails-at-plan-time) | Removing `parent_id` fails at plan time | Plan error |
+| [S10](#s10-removing-parent_id-fails-at-plan-time) | Removing `parent_id` fails at plan time | Plan error in 1.0.x; in-place update from 1.1.0 |
 | [S11](#s11-the-provider-checks-api_url-and-timeout) | The provider checks `api_url` and `timeout` | Plan error for invalid values |
 | [S12](#s12-data-sources-require-only-their-key) | Data sources require only their key; the condition set data source works | None |
 | [S13](#s13-permitio_user_attributedescription-is-optional) | `permitio_user_attribute.description` is optional | None |
@@ -84,6 +110,7 @@ Each entry has an ID, such as `S4`, that stays the same across versions of this 
 | [B13](#b13-proxy-mapping-rules-match-the-configuration-after-every-apply) | Proxy mapping rules match the configuration after every apply | In-place update |
 | [B14](#b14-role-derivation-role-and-to_role) | Role derivation `role` and `to_role` | Replacement, if you swap them |
 | [B15](#b15-role-permissions-lists-action-groups) | Role `permissions` lists action groups | None, or in-place update |
+| [B16](#b16-role-and-action-attributes-left-out-of-the-configuration-are-kept) | From 1.1.0, role and action `attributes` left out of the configuration are kept | None |
 | [D](#d-deprecations) | Deprecations | None in 1.0 |
 | [K1](#k1-object-and-object_array-attribute-types) to [K6](#k6-name-other-objects-by-key) | Known issues | |
 | [KP1](#kp1-role-permissions-and-extends) to [KP3](#kp3-the-provider-name-permitio-and-the-registry-name-permit-io) | Kept on purpose | |
@@ -343,13 +370,13 @@ output "billing_secret" {
 
 **Bug fix: this could never work.**
 
-**What changed.** `auth_mechanism = "Headers"` on `permitio_proxy_config` fails at plan time. The API returns a Headers secret as an object, and the Go SDK the provider uses reads the secret as a string, so the provider could never read such a proxy config back, not even the one a create returns. `auth_secret.headers` stays in the schema.
+**What changed.** In 1.0.x, `auth_mechanism = "Headers"` on `permitio_proxy_config` fails at plan time. The API returns a Headers secret as an object, and the Go SDK the provider uses reads the secret as a string, so the provider could never read such a proxy config back, not even the one a create returns. `auth_secret.headers` stays in the schema. From 1.1.0, the provider supports Headers: it sends and reads `auth_secret.headers` itself ([K2](#k2-headers-proxy-authentication)).
 
 **Who is affected.** Configurations that set `auth_mechanism = "Headers"`.
 
-**What to do.** Use `Bearer` or `Basic`, or manage the proxy config outside Terraform until the provider supports Headers ([K2](#k2-headers-proxy-authentication)).
+**What to do.** Require 1.1.0 or later, such as with `version = "~> 1.1"`, and set the headers in `auth_secret.headers`. On 1.0.x, use `Bearer` or `Basic`, or manage the proxy config outside Terraform.
 
-**Plan impact:** Plan error (`Headers authentication is not supported yet; use Bearer or Basic`).
+**Plan impact:** Plan error in 1.0.x (`Headers authentication is not supported yet; use Bearer or Basic`). None from 1.1.0.
 
 ### S8. Mapping rules with the same `url` and `http_method` are rejected
 
@@ -433,13 +460,14 @@ variable "reports_api_token" {
 
 **Bug fix: removing it never detached the set.**
 
-**What changed.** `parent_id` on `permitio_user_set` and `permitio_resource_set` is no longer computed. A plan that removes it from a set that has a parent fails, unless the same plan replaces the set: when its `key` changes ([S1](#s1-changing-key-replaces-the-object)), or a resource set's `resource` changes to another resource ([S3](#s3-changing-permitio_resource_setresource-to-another-resource-replaces-the-set)). Permit then creates the set again without a parent. The API detaches a set from its parent only on an explicit null, which the Go SDK the provider uses can't send ([K4](#k4-removing-a-parent-from-a-condition-set)). In 0.0.x, removing `parent_id` changed nothing, and the set kept its parent.
+**What changed.** `parent_id` on `permitio_user_set` and `permitio_resource_set` is no longer computed. In 1.0.x, a plan that removes it from a set that has a parent fails, unless the same plan replaces the set: when its `key` changes ([S1](#s1-changing-key-replaces-the-object)), or a resource set's `resource` changes to another resource ([S3](#s3-changing-permitio_resource_setresource-to-another-resource-replaces-the-set)). Permit then creates the set again without a parent. The API detaches a set from its parent only on an explicit null, which the Go SDK the 1.0.x provider uses can't send ([K4](#k4-removing-a-parent-from-a-condition-set)). From 1.1.0, the provider sends that null itself: removing `parent_id` updates the set in place and detaches it from its parent. In 0.0.x, removing `parent_id` changed nothing, and the set kept its parent.
 
 **Who is affected.** Sets whose configuration has no `parent_id` while the set has a parent in Permit, including a parent set outside Terraform, unless the plan replaces them.
 
-**What to do.** Choose one:
+**What to do.** On 1.1.0 or later, nothing: to keep the parent, keep `parent_id` in the configuration. On 1.0.x, choose one:
 
 - Keep `parent_id` in the configuration.
+- Require 1.1.0 or later, such as with `version = "~> 1.1"`, then remove `parent_id`.
 - Detach the set outside Terraform, then remove `parent_id`.
 - Replace the set: run `terraform taint` on it, then apply. Permit deletes the set's condition set rules with the set; run a second apply to create them again, or use `replace_triggered_by` as in [S1](#s1-changing-key-replaces-the-object). `terraform apply -replace` doesn't help: its plan still starts from the set with the parent and fails with the same error.
 
@@ -448,7 +476,7 @@ terraform taint permitio_user_set.interns
 terraform apply
 ```
 
-**Plan impact:** Plan error (`Cannot remove the parent of a condition set`) until you do one of these. Replacement, if you taint the set.
+**Plan impact:** Plan error in 1.0.x (`Cannot remove the parent of a condition set`) until you do one of these, and replacement if you taint the set. From 1.1.0, an in-place update that detaches the set, for each such set.
 
 ### S11. The provider checks `api_url` and `timeout`
 
@@ -657,7 +685,7 @@ resource "permitio_resource_instance" "handbook" {
 | `permitio_role_derivation` | `resource:to_role:on_resource:role:linked_by` | yes |
 | `permitio_role` | `role_key`, or `resource_key:role_key` for a resource role | no |
 | `permitio_resource_instance` | `resource_key:instance_key` | no |
-| `permitio_condition_set_rule` | `user_set,permission,resource_set` | no |
+| `permitio_condition_set_rule` | `user_set,permission,resource_set`, with an optional fourth part `is_role`, `is_resource` or `is_role+is_resource` from 1.1.0 | no |
 | `permitio_role_assignment` | `user:role:tenant` | no |
 | `permitio_resource_instance_role_assignment` | `user:role:resource:resource_instance:tenant` | no |
 | `permitio_group_resource_instance_role_assignment` | `group:role:resource:resource_instance:tenant` | no |
@@ -780,13 +808,13 @@ provider "permitio" {
 
 ### B3. The provider checks the API key on every run
 
-**What changed.** When the provider starts, it asks the API once for the key's organization, project and environment. It does this on every run that uses the provider, including `terraform plan -refresh=false` and a plan whose objects are all still to be created. A bad key, or an API it can't reach, fails there with the HTTP status, the API's message and a hint on what to check. A project-level or organization-level key fails there too, with an error that names the key's level (`Permit.io API key is not environment-level`): the provider manages one environment and needs an environment-level key. In 0.0.x, the failure came on the first request as `ErrorCode: ContextError … invalid -`, and a plan that sent no request, such as one whose objects were all still to be created, succeeded with an invalid key.
+**What changed.** When the provider starts, it asks the API once for the key's organization, project and environment. It does this on every run that uses the provider, including `terraform plan -refresh=false` and a plan whose objects are all still to be created. A bad key, or an API it can't reach, fails there with the HTTP status, the API's message and a hint on what to check. A project-level or organization-level key fails there too, with an error that names the key's level (`Permit.io API key is not environment-level`): the provider manages one environment and needs an environment-level key. In 0.0.x, the failure came on the first request as `ErrorCode: ContextError … invalid -`, and a plan that sent no request, such as one whose objects were all still to be created, succeeded with an invalid key. From 1.1.0, the provider accepts project-level and organization-level keys too: the `project` and `environment` arguments, or `PERMITIO_PROJECT` and `PERMITIO_ENVIRONMENT`, name the environment to manage, by key or ID, and the provider checks each one they name when it starts. With an environment-level key they are optional, and must name the key's project and environment.
 
-**Who is affected.** Pipelines that plan without a valid environment-level API key or without network access to the API. `terraform validate` doesn't configure the provider, so it makes no API call and isn't affected.
+**Who is affected.** Pipelines that plan without a valid API key (environment-level, or from 1.1.0 project-level or organization-level with `project` and `environment`) or without network access to the API. `terraform validate` doesn't configure the provider, so it makes no API call and isn't affected.
 
-**What to do.** Give every run that plans or applies a valid environment-level API key and access to the API.
+**What to do.** Give every run that plans or applies a valid API key (environment-level, or from 1.1.0 project-level or organization-level with `project` and `environment`) and access to the API.
 
-**Plan impact:** None with a valid environment-level key. Plan error with an invalid or missing key, or a project-level or organization-level key.
+**Plan impact:** None with a valid environment-level key. Plan error with an invalid or missing key, or, before 1.1.0, a project-level or organization-level key. From 1.1.0, plan error when `project` or `environment` names a project or environment that doesn't exist or isn't the key's, and, for every resource and data source that works in an environment, with a project-level or organization-level key and no `environment`.
 
 ### B4. The provider block overrides environment variables
 
@@ -852,14 +880,14 @@ provider "permitio" {
 **What changed.** The assignment resources find every assignment:
 
 - `permitio_resource_instance_role_assignment`: an assignment past the first 100 read as deleted in 0.0.x, so every plan created it again. 1.0 sends one list request, filtered by the user, role, tenant and resource instance, which holds the assignment or shows it gone. It reads further pages only while a page holds other assignments alone, which only an API that ignored the filter would send.
-- `permitio_group_resource_instance_role_assignment`: in a group with more than 30 roles, the other assignments read as deleted in 0.0.25, so every plan created them again. 1.0 reads every page of the group's roles. Also in 0.0.26. Permit doesn't return the tenant of a group's role, so the read and an import can't check `tenant`: an assignment with a tenant other than the instance's reads as present. When Permit answers the removal of an assignment with a 404, the destroy lists the group's roles. It succeeds when the group or the role is gone. Otherwise it fails, and says to remove the assignment from the state with `terraform state rm` and import it again with the tenant of the resource instance ([ST1](#st1-import-works-on-every-resource)).
+- `permitio_group_resource_instance_role_assignment`: in a group with more than 30 roles, the other assignments read as deleted in 0.0.25, so every plan created them again. 1.0 reads every page of the group's roles. Also in 0.0.26. Permit doesn't return the tenant of a group's role, so the read and an import can't check `tenant`: an assignment with a tenant other than the instance's reads as present. When Permit answers the removal of an assignment with a 404, the destroy lists the group's roles. It succeeds when the group or the role is gone. Otherwise it fails, and says to remove the assignment from the state with `terraform state rm` and import it again with the tenant of the resource instance ([ST1](#st1-import-works-on-every-resource)). From 1.1.0, an import reads the group and fails when `tenant` isn't the group's tenant, which Permit keeps the group's roles in, whatever tenant the assignment names. The destroy error then names the group's tenant and the import ID to use.
 - `permitio_role_assignment`: the API's list also holds the user's assignments of a resource role with the same key on resource instances. 0.0.x took the first row, so a tenant-level assignment deleted outside Terraform still read as present while an instance-level one existed. 1.0 skips instance-level rows.
 
 An error on any page fails the read, except a 404, which counts as gone: the refresh removes the assignment from the state, and the plan creates it again ([B1](#b1-objects-deleted-outside-terraform-are-created-again)).
 
-**Who is affected.** Users and groups with many assignments, users with both tenant-level and instance-level assignments of a role with the same key, and group resource instance role assignments whose `tenant` isn't the resource instance's.
+**Who is affected.** Users and groups with many assignments, users with both tenant-level and instance-level assignments of a role with the same key, and group resource instance role assignments whose `tenant` isn't the group's tenant.
 
-**What to do.** Nothing, except that the `tenant` of a group resource instance role assignment must be the key of the resource instance's tenant.
+**What to do.** Nothing, except that the `tenant` of a group resource instance role assignment must be the key of the group's tenant: Permit keeps a group's roles there, whatever tenant the assignment names. 1.0.x can't check it; from 1.1.0, an import fails with any other tenant and names the import ID to use.
 
 **Plan impact:** None for assignments that exist. The create planned on every run for an assignment past the first page stops. Create, for a tenant-level assignment that was deleted outside Terraform and that 0.0.x read as present.
 
@@ -981,7 +1009,7 @@ A role that sets `permissions` owns the full set: an apply removes every permiss
 
 **Who is affected.** Resource roles that set `permissions` while Permit holds an action group grant that the list doesn't have, and configurations that list an action group key.
 
-**What to do.** Add the key of every action group grant you want to keep to the role's `permissions`, or leave `permissions` out to keep what the role has in Permit ([KP1](#kp1-role-permissions-and-extends)). The provider doesn't manage action groups: create them in Permit before a role lists them.
+**What to do.** Add the key of every action group grant you want to keep to the role's `permissions`, or leave `permissions` out to keep what the role has in Permit ([KP1](#kp1-role-permissions-and-extends)). Version 1.0 doesn't manage action groups: create them in Permit before a role lists them. From 1.1.0, `permitio_resource_action_group` manages them.
 
 ```terraform
 resource "permitio_role" "reviewer" {
@@ -994,6 +1022,24 @@ resource "permitio_role" "reviewer" {
 
 **Plan impact:** In-place update that removes the action group grant, for each resource role whose `permissions` leaves out a group it has in Permit. None otherwise.
 
+### B16. Role and action `attributes` left out of the configuration are kept
+
+**What changed.** From 1.1.0, `permitio_role`, for top-level and resource roles, and each action in `permitio_resource.actions` have an optional `attributes` argument, a JSON object. Leaving it out keeps the attributes the role or action has in Permit, including ones set in the Permit UI or through the API: the refresh reads them into the state, and the plan changes nothing. Removing the argument from a configuration that set it keeps them too, as [B11](#b11-descriptions-left-out-of-the-configuration-are-kept) does for descriptions. 1.0.x neither reads nor sends these attributes.
+
+**Who is affected.** Configurations that clear the attributes of a role or an action.
+
+**What to do.** To clear them, set `attributes = jsonencode({})`:
+
+```terraform
+resource "permitio_role" "auditor" {
+  key        = "auditor"
+  name       = "Auditor"
+  attributes = jsonencode({})
+}
+```
+
+**Plan impact:** None on upgrade. An in-place update for each role, and each resource with an action, whose `attributes` the configuration sets to an object other than the one in Permit, `jsonencode({})` included.
+
 ## D: Deprecations
 
 1.0 deprecates nothing for removal in 2.0. `permitio_user_set.resource` is removed in 1.0 rather than deprecated, because it never had an effect ([S4](#s4-permitio_user_setresource-is-removed)).
@@ -1002,19 +1048,21 @@ resource "permitio_role" "reviewer" {
 
 ### K1. `object` and `object_array` attribute types
 
-The provider can't read a resource that has an attribute of type `object` or `object_array`, or a user attribute of either type: the Go SDK the provider uses doesn't know these types. Such an object fails to refresh, whether a resource or a data source reads it. The provider's `type` arguments accept `bool`, `number`, `string`, `time`, `array` and `json`. Manage objects that use these types outside Terraform until this is fixed.
+In 1.0.x, the provider can't read a resource that has an attribute of type `object` or `object_array`, or a user attribute of either type: the Go SDK the provider uses doesn't know these types. Such an object fails to refresh, whether a resource or a data source reads it, and so does a resource set on such a resource. The `type` arguments of 1.0.x accept only `bool`, `number`, `string`, `time`, `array` and `json`. 1.1.0 fixes this: the provider sends and reads resources, user attributes and condition sets itself, and the `type` arguments also accept `object` and `object_array`. Require 1.1.0 or later, such as with `version = "~> 1.1"`, to manage these types. On 1.0.x, manage objects that use them outside Terraform.
 
 ### K2. Headers proxy authentication
 
-`auth_mechanism = "Headers"` fails at plan time ([S7](#s7-headers-proxy-authentication-is-rejected)). The API returns a Headers secret as an object, and the Go SDK reads the proxy secret as a string. The provider doesn't support Headers yet; support is planned.
+In 1.0.x, `auth_mechanism = "Headers"` fails at plan time ([S7](#s7-headers-proxy-authentication-is-rejected)). The API returns a Headers secret as an object, and the Go SDK reads the proxy secret as a string. 1.1.0 fixes this: the provider sends and reads the proxy config itself, and `auth_secret.headers` holds the headers. As with Bearer and Basic, the API returns the headers only to an API key that may update the proxy config, and the provider keeps the headers the state has for any other key.
 
 ### K3. Clearing some descriptions
 
-Removing the `description` of a `permitio_tenant`, or of an action or attribute of a `permitio_resource`, doesn't clear it in Permit. The Go SDK leaves a missing value out of the request instead of sending a null, and the API keeps the old value. For an action or attribute, the apply can then fail with an inconsistent result. Clear the description in the Permit UI or with the API, then remove it from the configuration.
+In 1.0.x, removing the `description` of a `permitio_tenant`, or of an action or attribute of a `permitio_resource`, doesn't clear it in Permit. The Go SDK leaves a missing value out of the request instead of sending a null, and the API keeps the old value. For an action or attribute, the apply can then fail with an inconsistent result. On 1.0.x, clear the description in the Permit UI or with the API, then remove it from the configuration.
+
+1.1.0 fixes this for actions and attributes: the provider sends the resource update itself, with a null for a removed description, and Permit clears it. A `permitio_tenant` that leaves out `description` still keeps the one in Permit, as every object in [B11](#b11-descriptions-left-out-of-the-configuration-are-kept) does. To clear a tenant's description, set `description = ""`.
 
 ### K4. Removing a parent from a condition set
 
-The provider can't detach a user set or resource set from its parent in place, because the Go SDK can't send the null the API needs. See [S10](#s10-removing-parent_id-fails-at-plan-time) for what to do.
+In 1.0.x, the provider can't detach a user set or resource set from its parent in place, because the Go SDK can't send the null the API needs. See [S10](#s10-removing-parent_id-fails-at-plan-time) for what to do. 1.1.0 fixes this: the provider sends the update itself, and removing `parent_id` detaches the set in place.
 
 ### K5. A URL placeholder in a mapping rule adds a resource attribute
 
@@ -1061,7 +1109,7 @@ Arguments that name another object work reliably only with keys. Permit returns 
 
 1.0 rejects IDs at plan time in the arguments that name a resource, role or relation on relations, role derivations, resource instances and role assignments ([S15](#s15-arguments-that-name-a-resource-role-or-relation-reject-ids)). It doesn't check these arguments:
 
-- `user`, `group`, `tenant` and `resource_instance` on the role assignment resources, and `tenant` on `permitio_resource_instance`. Their keys can have the form of a UUID, such as user keys from an identity provider. Their descriptions say to use the key. A group resource instance role assignment keeps its `group` and `tenant` as written, so an ID there doesn't show a change; in the other arguments, an ID still doesn't match. Permit doesn't return the tenant of a group's role, so the provider can't check that `tenant` names the resource instance's tenant, and a destroy can fail on it ([B7](#b7-role-assignment-reads-find-every-assignment)).
+- `user`, `group`, `tenant` and `resource_instance` on the role assignment resources, and `tenant` on `permitio_resource_instance`. Their keys can have the form of a UUID, such as user keys from an identity provider. Their descriptions say to use the key. A group resource instance role assignment keeps its `group` and `tenant` as written, so an ID there doesn't show a change; in the other arguments, an ID still doesn't match. Permit keeps a group's roles in the group's tenant, whatever tenant the assignment names, and doesn't return the tenant of a group's role, so a refresh can't check `tenant`, and a destroy can fail on it ([B7](#b7-role-assignment-reads-find-every-assignment)). From 1.1.0, an import reads the group and fails when the tenant in the import ID, by key or ID, isn't the group's tenant. The error names the group's tenant and the import ID to use. An import by the tenant's ID stores the tenant's key, so a configuration that names the tenant by key doesn't replace the assignment.
 - `resource`, `extends` and `permissions` on `permitio_role`, and `resource` on `permitio_resource_set`.
 
 ## KP: Kept on purpose

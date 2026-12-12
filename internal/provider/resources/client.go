@@ -2,90 +2,32 @@ package resources
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
 	"fmt"
-	"maps"
-	"slices"
+	"net/http"
 
 	"github.com/hashicorp/terraform-plugin-framework/types"
-	"github.com/hashicorp/terraform-plugin-log/tflog"
-	permitErrors "github.com/permitio/permit-golang/pkg/errors"
 	"github.com/permitio/permit-golang/pkg/models"
 	"github.com/permitio/permit-golang/pkg/permit"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/apiclient"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
 )
 
-// unreadableTypes are the attribute types Permit has that the SDK cannot decode, so
-// the provider cannot read a resource with an attribute of one of them: known issue
-// K1 in the provider's version 1 upgrade guide.
-var unreadableTypes = []string{"object", "object_array"}
-
 type ResourceClient struct {
 	client *permit.Client
+	// api sends the create, read and update requests, whose answers the provider
+	// decodes into ResourceRead: the SDK cannot decode a resource with an attribute
+	// of type object or object_array.
+	api *apiclient.Client
 }
 
 func (d *ResourceClient) ResourceRead(ctx context.Context, data ResourceModel) (ResourceModel, error) {
-	resource, err := d.client.Api.Resources.Get(ctx, data.Key.ValueString())
+	var resource ResourceRead
+	err := d.api.Do(ctx, http.MethodGet, d.api.SchemaURL("resources", data.Key.ValueString()),
+		nil, &resource)
 	if err != nil {
-		return ResourceModel{}, explainUnreadableAttribute(err)
+		return ResourceModel{}, err
 	}
-
-	var (
-		actions    map[string]actionsModel
-		attributes attributesModel
-	)
-
-	if resource.Actions != nil {
-		actions = actionsFromSDK(*resource.Actions)
-	}
-	attributes = newAttributesModelsFromSDKWithPlan(resource.Attributes, data.Attributes)
-
-	state := ResourceModel{
-		Id:             types.StringValue(resource.Id),
-		OrganizationId: types.StringValue(resource.OrganizationId),
-		ProjectId:      types.StringValue(resource.ProjectId),
-		EnvironmentId:  types.StringValue(resource.EnvironmentId),
-		CreatedAt:      types.StringValue(resource.CreatedAt.String()),
-		UpdatedAt:      types.StringValue(resource.UpdatedAt.String()),
-		Key:            types.StringValue(resource.Key),
-		Name:           types.StringValue(resource.Name),
-		Urn:            types.StringPointerValue(resource.Urn),
-		Description:    types.StringPointerValue(resource.Description),
-		Actions:        actions,
-		Attributes:     attributes,
-	}
-	return state, nil
-}
-
-// explainUnreadableAttribute returns err, the error of reading a resource, or, when
-// the answer has an attribute whose type is in unreadableTypes, which the SDK
-// failed to decode, an error that names the attribute, the known issue and what to
-// do. It decides from the types in the answer's body, not from the SDK's message.
-func explainUnreadableAttribute(err error) error {
-	var permitErr permitErrors.PermitError
-	if !errors.As(err, &permitErr) {
-		return err
-	}
-	var resource struct {
-		Attributes map[string]struct {
-			Type string `json:"type"`
-		} `json:"attributes"`
-	}
-	if json.Unmarshal([]byte(permitErr.ResponseBody), &resource) != nil {
-		return err
-	}
-	for _, key := range slices.Sorted(maps.Keys(resource.Attributes)) {
-		attributeType := resource.Attributes[key].Type
-		if slices.Contains(unreadableTypes, attributeType) {
-			return fmt.Errorf("its attribute %q has type %q in Permit, which this version of "+
-				"the provider cannot read yet (known issue K1 in the provider's version 1 "+
-				"upgrade guide). Manage this resource outside Terraform: remove it from the "+
-				"configuration, and from the state with terraform state rm if the state "+
-				"holds it", key, attributeType)
-		}
-	}
-	return err
+	return resource.toModel(data)
 }
 
 func (r *ResourceClient) ResourceCreate(ctx context.Context, resourcePlan *ResourceModel) error {
@@ -96,9 +38,14 @@ func (r *ResourceClient) ResourceCreate(ctx context.Context, resourcePlan *Resou
 	attributes = resourcePlan.Attributes.toSDK()
 	actions = make(map[string]models.ActionBlockEditable)
 	for actionKey, action := range resourcePlan.Actions {
+		actionAttributes, err := common.OptionalJSONObject(action.Attributes)
+		if err != nil {
+			return fmt.Errorf("the attributes of action %q: %w", actionKey, err)
+		}
 		actions[actionKey] = models.ActionBlockEditable{
 			Name:        action.Name.ValueStringPointer(),
 			Description: action.Description.ValueStringPointer(),
+			Attributes:  actionAttributes,
 		}
 	}
 	resourceCreate := models.ResourceCreate{
@@ -109,7 +56,9 @@ func (r *ResourceClient) ResourceCreate(ctx context.Context, resourcePlan *Resou
 		Actions:     actions,
 		Attributes:  &attributes,
 	}
-	resourceRead, err := r.client.Api.Resources.Create(ctx, resourceCreate)
+	var resourceRead ResourceRead
+	err := r.api.Do(ctx, http.MethodPost, r.api.SchemaURL("resources"), resourceCreate,
+		&resourceRead)
 	if err != nil {
 		return err
 	}
@@ -117,49 +66,98 @@ func (r *ResourceClient) ResourceCreate(ctx context.Context, resourcePlan *Resou
 		return fmt.Errorf("the API answered the create of resource %q with no actions",
 			resourcePlan.Key.ValueString())
 	}
-	resourcePlan.Actions = actionsFromSDK(*resourceRead.Actions)
-	resourcePlan.Attributes = newAttributesModelsFromSDKWithPlan(resourceRead.Attributes, resourcePlan.Attributes)
-	resourcePlan.Urn = types.StringPointerValue(resourceRead.Urn)
-	resourcePlan.Description = types.StringPointerValue(resourceRead.Description)
-	resourcePlan.CreatedAt = types.StringValue(resourceRead.CreatedAt.String())
-	resourcePlan.UpdatedAt = types.StringValue(resourceRead.UpdatedAt.String())
-	resourcePlan.Id = types.StringValue(resourceRead.Id)
-	resourcePlan.OrganizationId = types.StringValue(resourceRead.OrganizationId)
-	resourcePlan.ProjectId = types.StringValue(resourceRead.ProjectId)
-	resourcePlan.EnvironmentId = types.StringValue(resourceRead.EnvironmentId)
+	created, err := resourceRead.toModel(*resourcePlan)
+	if err != nil {
+		return err
+	}
+	*resourcePlan = created
 	return nil
 }
 
-// ResourceUpdate sends the plan's resource. priorAttributes is the attributes of
-// the prior state. The API keeps the attributes when the request nulls them and
-// deletes them all for an empty object, so when the plan has no attributes and
-// the prior state has some, it sends {} to delete them.
+// resourceUpdate is the body of a resource update. Unlike the SDK's model, it can
+// send the description of an action or an attribute as null, which the API reads
+// as "clear it".
+type resourceUpdate struct {
+	Name        string                          `json:"name"`
+	Urn         *string                         `json:"urn,omitempty"`
+	Description *string                         `json:"description,omitempty"`
+	Actions     map[string]actionBlockUpdate    `json:"actions"`
+	Attributes  map[string]attributeBlockUpdate `json:"attributes"`
+}
+
+// actionBlockUpdate is an action of a resource update.
+type actionBlockUpdate struct {
+	Name        *string                    `json:"name,omitempty"`
+	Description common.ClearableString     `json:"description,omitzero"`
+	Attributes  common.ClearableJSONObject `json:"attributes,omitzero"`
+}
+
+// attributeBlockUpdate is an attribute of a resource update.
+type attributeBlockUpdate struct {
+	Type        string                 `json:"type"`
+	Description common.ClearableString `json:"description,omitzero"`
+}
+
+// blockDescription returns the description to send for an action or attribute
+// whose planned description is planned and whose description in the prior state
+// is prior. The API keeps the description of an action or attribute whose
+// description the request leaves out, so when the plan removes the description it
+// is sent as null, which clears it. A description that neither has is left out.
+func blockDescription(planned, prior types.String) common.ClearableString {
+	switch {
+	case !planned.IsNull():
+		return common.ClearableStringOf(planned)
+	case prior.IsNull():
+		return common.ClearableString{}
+	default:
+		return common.ClearString()
+	}
+}
+
+// ResourceUpdate sends the plan's resource. prior is the prior state. The API keeps
+// the attributes when the request nulls them and deletes them all for an empty
+// object, so when the plan has no attributes and the prior state has some, it
+// sends {} to delete them. The attributes of an action are sent as planned: an
+// empty object as null, which clears them, and null or unknown ones, which the
+// configuration leaves out, are left out (see common.ClearableJSONObjectOf).
 func (r *ResourceClient) ResourceUpdate(ctx context.Context, resourcePlan *ResourceModel,
-	priorAttributes attributesModel,
+	prior ResourceModel,
 ) error {
-	actions := make(map[string]models.ActionBlockEditable)
+	actions := make(map[string]actionBlockUpdate, len(resourcePlan.Actions))
 	for actionKey, action := range resourcePlan.Actions {
-		// TODO: Known bug with Go SDK - null description doesn't get updated correctly
-		actions[actionKey] = models.ActionBlockEditable{
+		// An action the prior state lacks has a null description.
+		priorAction := prior.Actions[actionKey]
+		actionAttributes, err := common.ClearableJSONObjectOf(action.Attributes)
+		if err != nil {
+			return fmt.Errorf("the attributes of action %q: %w", actionKey, err)
+		}
+		actions[actionKey] = actionBlockUpdate{
 			Name:        action.Name.ValueStringPointer(),
-			Description: action.Description.ValueStringPointer(),
+			Description: blockDescription(action.Description, priorAction.Description),
+			Attributes:  actionAttributes,
 		}
 	}
-	attributes := resourcePlan.Attributes.toSDK()
-	if resourcePlan.Attributes == nil && len(priorAttributes) > 0 {
-		attributes = map[string]models.AttributeBlockEditable{}
+	var attributes map[string]attributeBlockUpdate
+	if resourcePlan.Attributes != nil || len(prior.Attributes) > 0 {
+		attributes = make(map[string]attributeBlockUpdate, len(resourcePlan.Attributes))
 	}
-	resourceUpdate := models.ResourceUpdate{
-		Name:        resourcePlan.Name.ValueStringPointer(),
+	for attributeKey, attribute := range resourcePlan.Attributes {
+		attributes[attributeKey] = attributeBlockUpdate{
+			Type: attribute.Type.ValueString(),
+			Description: blockDescription(attribute.Description,
+				prior.Attributes[attributeKey].Description),
+		}
+	}
+	body := resourceUpdate{
+		Name:        resourcePlan.Name.ValueString(),
 		Urn:         common.KnownStringPointer(resourcePlan.Urn),
 		Description: common.KnownStringPointer(resourcePlan.Description),
-		Actions:     &actions,
-		Attributes:  &attributes,
+		Actions:     actions,
+		Attributes:  attributes,
 	}
-	for actionKey, action := range *resourceUpdate.Actions {
-		tflog.Info(ctx, fmt.Sprintf("Updating action: %s, %v", actionKey, action))
-	}
-	resourceRead, err := r.client.Api.Resources.Update(ctx, resourcePlan.Key.ValueString(), resourceUpdate)
+	var resourceRead ResourceRead
+	err := r.api.Do(ctx, http.MethodPatch, r.api.SchemaURL("resources",
+		resourcePlan.Key.ValueString()), body, &resourceRead)
 	if err != nil {
 		return err
 	}
@@ -167,36 +165,69 @@ func (r *ResourceClient) ResourceUpdate(ctx context.Context, resourcePlan *Resou
 		return fmt.Errorf("the API answered the update of resource %q with no actions",
 			resourcePlan.Key.ValueString())
 	}
-
-	resourcePlan.Attributes = newAttributesModelsFromSDKWithPlan(resourceRead.Attributes, resourcePlan.Attributes)
-	resourcePlan.Name = types.StringValue(resourceRead.Name)
-	resourcePlan.Description = types.StringPointerValue(resourceRead.Description)
-	resourcePlan.Urn = types.StringPointerValue(resourceRead.Urn)
-	resourcePlan.Actions = actionsFromSDK(*resourceRead.Actions)
-	resourcePlan.UpdatedAt = types.StringValue(resourceRead.UpdatedAt.String())
-	resourcePlan.CreatedAt = types.StringValue(resourceRead.CreatedAt.String())
-	resourcePlan.EnvironmentId = types.StringValue(resourceRead.EnvironmentId)
-	resourcePlan.ProjectId = types.StringValue(resourceRead.ProjectId)
-	resourcePlan.Id = types.StringValue(resourceRead.Id)
-	resourcePlan.OrganizationId = types.StringValue(resourceRead.OrganizationId)
-
+	updated, err := resourceRead.toModel(*resourcePlan)
+	if err != nil {
+		return err
+	}
+	*resourcePlan = updated
 	return nil
 }
 
-// actionsFromSDK converts the actions the API returns for a resource. An action
-// that the API returns without a name gets its key as the name.
-func actionsFromSDK(read map[string]models.ActionBlockRead) map[string]actionsModel {
+// toModel returns the model of the resource the API answered with. prior is the
+// plan, the prior state or the data source's configuration, from which the model
+// takes what the API's answer leaves open: see actionsFromAPI and
+// newAttributesModelsWithPlan. The actions are nil when the answer has none.
+func (r ResourceRead) toModel(prior ResourceModel) (ResourceModel, error) {
+	var actions map[string]actionsModel
+	if r.Actions != nil {
+		var err error
+		actions, err = actionsFromAPI(r.Actions, prior.Actions)
+		if err != nil {
+			return ResourceModel{}, err
+		}
+	}
+	return ResourceModel{
+		Id:             types.StringValue(r.ID),
+		OrganizationId: types.StringValue(r.OrganizationID),
+		ProjectId:      types.StringValue(r.ProjectID),
+		EnvironmentId:  types.StringValue(r.EnvironmentID),
+		CreatedAt:      types.StringValue(r.CreatedAt.String()),
+		UpdatedAt:      types.StringValue(r.UpdatedAt.String()),
+		Key:            types.StringValue(r.Key),
+		Name:           types.StringValue(r.Name),
+		Urn:            types.StringPointerValue(r.Urn),
+		Description:    types.StringPointerValue(r.Description),
+		Actions:        actions,
+		Attributes:     newAttributesModelsWithPlan(r.Attributes, prior.Attributes),
+	}, nil
+}
+
+// actionsFromAPI converts the actions the API returns for a resource. An action
+// that the API returns without a name gets its key as the name. prior holds the
+// actions of the plan, the prior state or the data source's configuration, whose
+// attributes an action keeps when the API holds the same attributes (see
+// common.OptionalJSONObjectValue).
+func actionsFromAPI(read map[string]ActionBlockRead, prior map[string]actionsModel) (
+	map[string]actionsModel, error,
+) {
 	actions := make(map[string]actionsModel, len(read))
 	for actionKey, action := range read {
 		name := types.StringValue(actionKey)
 		if action.Name != nil {
 			name = types.StringValue(*action.Name)
 		}
+		// An action prior lacks has null attributes.
+		attributes, err := common.OptionalJSONObjectValue(action.Attributes,
+			prior[actionKey].Attributes)
+		if err != nil {
+			return nil, fmt.Errorf("encoding the attributes of action %q: %w", actionKey, err)
+		}
 		actions[actionKey] = actionsModel{
-			Id:          types.StringValue(action.Id),
+			Id:          types.StringValue(action.ID),
 			Name:        name,
 			Description: types.StringPointerValue(action.Description),
+			Attributes:  attributes,
 		}
 	}
-	return actions
+	return actions, nil
 }

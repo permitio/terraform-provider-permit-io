@@ -42,6 +42,10 @@ func TestResourceInstanceState(t *testing.T) {
 	send(t, m, http.MethodGet, resourceInstancesPath+"/document:missing", "", http.StatusNotFound)
 	send(t, m, http.MethodPost, resourceInstancesPath, `{"key": "handbook",
 		"resource": "document", "tenant": "acme"}`, http.StatusConflict)
+	for _, key := range []string{"", "a b", "document:x", "a.b"} {
+		send(t, m, http.MethodPost, resourceInstancesPath, `{"key": "`+key+`",
+			"resource": "document", "tenant": "acme"}`, http.StatusUnprocessableEntity)
+	}
 	wantFields(t, send(t, m, http.MethodPost, resourceInstancesPath, `{"key": "memo",
 		"resource": "document", "tenant": "acme"}`, http.StatusOK),
 		`{"id": "`+ObjectID(4)+`", "attributes": {}}`)

@@ -43,7 +43,7 @@ resource "permitio_tenant" "acme" {
 ### Optional
 
 - `attributes` (String) Arbitrary tenant attributes in JSON format that will be used to enforce attribute-based access control policies. A JSON object, such as `jsonencode({ tier = "gold" })`. Differences in whitespace and key order from the object Permit returns do not show as changes. Leaving the argument out means the tenant has no attributes, so removing it clears them in Permit.
-- `description` (String) A description of the object; leaving it out keeps the one in Permit.
+- `description` (String) A description of the tenant. Leaving it out keeps the one in Permit; set it to `""` to clear it.
 
 ### Read-Only
 

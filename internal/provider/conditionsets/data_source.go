@@ -2,16 +2,14 @@ package conditionsets
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 
 	"github.com/hashicorp/terraform-plugin-framework-jsontypes/jsontypes"
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/datasource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/types"
-	"github.com/permitio/permit-golang/pkg/models"
-	"github.com/permitio/permit-golang/pkg/permit"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/providerdata"
 )
 
 var (
@@ -44,21 +42,11 @@ type conditionSetDataSourceModel struct {
 }
 
 func (d *ConditionSetDataSource) Configure(ctx context.Context, request datasource.ConfigureRequest, response *datasource.ConfigureResponse) {
-	if request.ProviderData == nil {
+	data := providerdata.ConfigureDataSource(ctx, request, response)
+	if data == nil {
 		return
 	}
-
-	client, ok := request.ProviderData.(*permit.Client)
-
-	if !ok {
-		response.Diagnostics.AddError(
-			"Unexpected Data Source Configure Type",
-			fmt.Sprintf("Expected *permit.Client, got: %T. Please report this issue to the provider developers.", request.ProviderData),
-		)
-		return
-	}
-
-	d.client = ConditionSetClient{client: client}
+	d.client = ConditionSetClient{client: data.Client, api: data.API}
 }
 
 func (d *ConditionSetDataSource) Metadata(_ context.Context, req datasource.MetadataRequest, resp *datasource.MetadataResponse) {
@@ -143,7 +131,7 @@ func (d *ConditionSetDataSource) Read(ctx context.Context, request datasource.Re
 	}
 
 	key := config.Key.ValueString()
-	conditionSet, err := d.client.client.Api.ConditionSets.Get(ctx, key)
+	conditionSet, err := d.client.get(ctx, key)
 	if err != nil {
 		response.Diagnostics.AddError(
 			"Unable to read condition set",
@@ -165,7 +153,7 @@ func (d *ConditionSetDataSource) Read(ctx context.Context, request datasource.Re
 }
 
 func newConditionSetDataSourceModel(
-	conditionSet *models.ConditionSetRead,
+	conditionSet *ConditionSetRead,
 ) (conditionSetDataSourceModel, error) {
 	conditions, err := common.JSONObjectValue(conditionSet.Conditions,
 		jsontypes.NewNormalizedNull())
@@ -178,31 +166,17 @@ func newConditionSetDataSourceModel(
 		resource = types.StringValue(conditionSet.Resource.Key)
 	}
 
-	parentId := types.StringNull()
-	if conditionSet.ParentId != nil {
-		encoded, err := json.Marshal(conditionSet.ParentId)
-		if err != nil {
-			return conditionSetDataSourceModel{}, fmt.Errorf("encoding the parent_id: %w", err)
-		}
-		var id string
-		if err := json.Unmarshal(encoded, &id); err != nil {
-			return conditionSetDataSourceModel{}, fmt.Errorf("decoding the parent_id %s: %w",
-				encoded, err)
-		}
-		parentId = types.StringValue(id)
-	}
-
 	return conditionSetDataSourceModel{
-		Id:             types.StringValue(conditionSet.Id),
-		OrganizationId: types.StringValue(conditionSet.OrganizationId),
-		ProjectId:      types.StringValue(conditionSet.ProjectId),
-		EnvironmentId:  types.StringValue(conditionSet.EnvironmentId),
+		Id:             types.StringValue(conditionSet.ID),
+		OrganizationId: types.StringValue(conditionSet.OrganizationID),
+		ProjectId:      types.StringValue(conditionSet.ProjectID),
+		EnvironmentId:  types.StringValue(conditionSet.EnvironmentID),
 		Key:            types.StringValue(conditionSet.Key),
 		Name:           types.StringValue(conditionSet.Name),
 		Description:    types.StringPointerValue(conditionSet.Description),
 		Type:           types.StringValue(string(typeOf(conditionSet))),
 		Resource:       resource,
 		Conditions:     conditions,
-		ParentId:       parentId,
+		ParentId:       types.StringPointerValue(conditionSet.ParentID),
 	}, nil
 }

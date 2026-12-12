@@ -3,7 +3,6 @@ package group_resource_instance_role_assignments
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -15,8 +14,8 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/permitio/terraform-provider-permit-io/internal/acctest/mockpermit"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/apiclient"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
-	"github.com/permitio/terraform-provider-permit-io/internal/provider/config"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/httpclient"
 )
 
@@ -33,10 +32,10 @@ func TestHTTPRoutesMatchTheClient(t *testing.T) {
 	}
 	client := func(url string) *groupResourceInstanceRoleAssignmentClient {
 		return &groupResourceInstanceRoleAssignmentClient{
-			api: &config.API{
+			api: apiclient.New(apiclient.Config{
 				HTTPClient: httpclient.New("test"), URL: url, Key: mockpermit.APIKey,
 				ProjectID: mockpermit.ProjectID, EnvironmentID: mockpermit.EnvironmentID,
-			},
+			}),
 		}
 	}
 	const pkg = "group_resource_instance_role_assignments."
@@ -47,14 +46,122 @@ func TestHTTPRoutesMatchTheClient(t *testing.T) {
 				plan := model
 				_ = client(url).Create(ctx, &plan)
 			},
-			pkg + "listRolesPage (HTTP)": func(ctx context.Context, url string) {
+			pkg + "findRole (HTTP)": func(ctx context.Context, url string) {
 				_, _ = client(url).Read(ctx, model)
 			},
 			pkg + "Delete (HTTP)": func(ctx context.Context, url string) {
 				plan := model
 				_ = client(url).Delete(ctx, &plan)
 			},
+			pkg + "groupTenant (HTTP)": func(ctx context.Context, url string) {
+				_, _ = client(url).groupTenant(ctx, "x")
+			},
 		})
+}
+
+// TestGroupTenant answers the read of a group's tenant in each way the client
+// handles, and checks the tenant it returns or its error: the tenant, a 404 that
+// counts as not found, an answer without the tenant or that is not JSON, a failed
+// answer, which is redacted, and a success status it does not expect, whose body
+// is not shown. The group key is escaped into one path segment.
+func TestGroupTenant(t *testing.T) {
+	const group = "dev/ops#1?x y"
+	tests := []struct {
+		name     string
+		status   int
+		body     string
+		want     string
+		notFound bool
+		wantErr  string
+	}{
+		{name: "tenant", status: http.StatusOK, body: `{"id": "1",
+			"group_resource_type_key": "group", "group_instance_key": "developers",
+			"group_tenant": "acme"}`, want: "acme"},
+		{name: "not found", status: http.StatusNotFound, body: `{"message": "no group"}`,
+			notFound: true, wantErr: "API request failed with status 404"},
+		{name: "no tenant", status: http.StatusOK, body: `{"group_instance_key": "developers"}`,
+			wantErr: "the API answered without the group's tenant"},
+		{name: "not JSON", status: http.StatusOK, body: `[`,
+			wantErr: "decoding the answer to GET /v2/schema/proj/env/groups/direct/"},
+		{name: "failed", status: http.StatusBadRequest, body: mockpermit.CredentialsBody,
+			wantErr: "API request failed with status 400: " + mockpermit.RedactedCredentialsBody},
+		{name: "another success status", status: http.StatusCreated,
+			body: `{"group_tenant": "acme"}`, want: "acme"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var got []string
+			mux := http.NewServeMux()
+			mux.HandleFunc("/v2/schema/proj/env/groups/direct/{group}",
+				func(w http.ResponseWriter, r *http.Request) {
+					got = append(got, r.Method+" "+r.PathValue("group")+" "+
+						r.Header.Get("Authorization"))
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(tt.status)
+					_, _ = io.WriteString(w, tt.body)
+				})
+			mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+				t.Errorf("unexpected request %s %s", r.Method, r.URL)
+				http.NotFound(w, r)
+			})
+			server := httptest.NewServer(mux)
+			defer server.Close()
+			api := testAPI(server.Client(), server.URL, mockpermit.APIKey)
+			client := &groupResourceInstanceRoleAssignmentClient{api: api}
+
+			tenant, err := client.groupTenant(t.Context(), group)
+
+			if want := []string{"GET " + group + " Bearer " + mockpermit.APIKey}; !slices.Equal(
+				got, want) {
+				t.Errorf("requests = %q, want %q", got, want)
+			}
+			if tenant != tt.want {
+				t.Errorf("groupTenant() = %q, want %q", tenant, tt.want)
+			}
+			switch {
+			case tt.wantErr == "" && err != nil:
+				t.Errorf("groupTenant() error = %v, want none", err)
+			case tt.wantErr != "" && (err == nil || !strings.HasPrefix(err.Error(), tt.wantErr)):
+				t.Errorf("groupTenant() error = %v, want one starting with %q", err, tt.wantErr)
+			}
+			if common.IsNotFoundErr(err) != tt.notFound {
+				t.Errorf("IsNotFoundErr(%v) = %v, want %v", err, !tt.notFound, tt.notFound)
+			}
+		})
+	}
+}
+
+// TestGroupTenantFailsWhenTheRequestFails checks that groupTenant fails, with an
+// error that says which step failed and does not count as not found, when the
+// request cannot be made, cannot be sent, or its answer cannot be read.
+func TestGroupTenantFailsWhenTheRequestFails(t *testing.T) {
+	closed := httptest.NewServer(http.NotFoundHandler())
+	closed.Close()
+	truncated := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Length", "100")
+		_, _ = io.WriteString(w, "{")
+	}))
+	defer truncated.Close()
+	tests := []struct {
+		name string
+		api  *apiclient.Client
+		want string
+	}{
+		{"bad URL", testAPI(http.DefaultClient, "http://api.example.com\x7f", "token"),
+			"creating the GET request: "},
+		{"server unreachable", testAPI(closed.Client(), closed.URL, "token"),
+			"sending the request: "},
+		{"answer cut short", testAPI(truncated.Client(), truncated.URL, "token"),
+			"reading the answer to GET /v2/schema/proj/env/groups/direct/developers: "},
+	}
+	for _, tt := range tests {
+		client := &groupResourceInstanceRoleAssignmentClient{api: tt.api}
+		_, err := client.groupTenant(t.Context(), "developers")
+		if err == nil || !strings.HasPrefix(err.Error(), tt.want) || common.IsNotFoundErr(err) {
+			t.Errorf("%s: groupTenant() error = %v, want one starting with %q, not counted "+
+				"as not found", tt.name, err, tt.want)
+		}
+	}
 }
 
 type groupRole struct {
@@ -177,7 +284,7 @@ func TestRead(t *testing.T) {
 			roles:     groupRoles(250),
 			role:      "r210",
 			errOn:     2,
-			wantErr:   `list roles of group "developers" (page 2): API request failed with status 500`,
+			wantErr:   `list roles of group "developers": page 2: API request failed with status 500`,
 			wantPages: []int{1, 2},
 		},
 		{
@@ -185,7 +292,7 @@ func TestRead(t *testing.T) {
 			roles:     groupRoles(250),
 			role:      "r210",
 			badBodyOn: 2,
-			wantErr:   "failed to parse response",
+			wantErr:   "decoding the answer to GET /v2/schema/proj/env/groups/developers/roles",
 			wantPages: []int{1, 2},
 		},
 		// Without total_count only an empty page ends the walk, since a short page may not
@@ -210,7 +317,7 @@ func TestRead(t *testing.T) {
 			roles:     groupRoles(250),
 			role:      "missing",
 			errOn:     4,
-			wantErr:   `list roles of group "developers" (page 1): API request failed with status 500`,
+			wantErr:   `list roles of group "developers": page 1: API request failed with status 500`,
 			wantPages: []int{1, 2, 3, 1},
 		},
 		// A 4xx fails the refresh like a 5xx; only a real miss may drop the assignment.
@@ -220,7 +327,7 @@ func TestRead(t *testing.T) {
 			role:      "r5",
 			errOn:     1,
 			errStatus: http.StatusForbidden,
-			wantErr:   `list roles of group "developers" (page 1): API request failed with status 403`,
+			wantErr:   `list roles of group "developers": page 1: API request failed with status 403`,
 			wantPages: []int{1},
 		},
 		// A cancelled refresh must fail before any request, not read as a deletion.
@@ -314,7 +421,7 @@ func TestRead(t *testing.T) {
 			defer server.Close()
 
 			client := &groupResourceInstanceRoleAssignmentClient{
-				api: testAPI(server.Client(), server.URL),
+				api: testAPI(server.Client(), server.URL, "token"),
 			}
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
@@ -418,7 +525,7 @@ func TestRequestsGoThroughTheProviderClient(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(handler))
 			defer server.Close()
 			client := &groupResourceInstanceRoleAssignmentClient{
-				api: testAPI(httpclient.New("test"), server.URL),
+				api: testAPI(httpclient.New("test"), server.URL, "token"),
 			}
 
 			if err := call(t.Context(), client); err != nil {
@@ -448,8 +555,7 @@ func TestErrorsRedactCredentials(t *testing.T) {
 					_, _ = io.WriteString(w, mockpermit.CredentialsBody)
 				}))
 			defer server.Close()
-			api := testAPI(httpclient.New("test"), server.URL)
-			api.Key = mockpermit.APIKey
+			api := testAPI(httpclient.New("test"), server.URL, mockpermit.APIKey)
 
 			err := call(t.Context(), &groupResourceInstanceRoleAssignmentClient{api: api})
 
@@ -471,21 +577,22 @@ func TestErrorsRedactCredentials(t *testing.T) {
 	}
 }
 
-// TestUnexpectedSuccessHidesTheBody answers each call with a success status it does
-// not expect and a body full of credentials and other data, and checks that the
-// call fails with an error that gives only the status, as does the diagnostic the
-// resource makes of it: the body of a successful response is never shown.
-func TestUnexpectedSuccessHidesTheBody(t *testing.T) {
+// TestSuccessStatuses answers each call with a 2xx status other than the one the
+// API sends and a body full of credentials and other data. Create and Delete read
+// no body and succeed. Read cannot decode the body as a page of roles and fails
+// with an error that, like the diagnostic the resource makes of it, shows nothing
+// from the body: the body of a successful response is never shown.
+func TestSuccessStatuses(t *testing.T) {
 	tests := []struct {
-		call   string
-		status int
-		want   string
+		call    string
+		status  int
+		wantErr string
 	}{
-		{"Create", http.StatusAccepted, "API request answered with unexpected status 202 Accepted"},
-		{"Create", http.StatusNoContent,
-			"API request answered with unexpected status 204 No Content"},
-		{"Read", http.StatusCreated, "API request answered with unexpected status 201 Created"},
-		{"Delete", http.StatusAccepted, "API request answered with unexpected status 202 Accepted"},
+		{"Create", http.StatusAccepted, ""},
+		{"Create", http.StatusNoContent, ""},
+		{"Read", http.StatusCreated, "decoding the answer to GET " +
+			"/v2/schema/proj/env/groups/developers/roles: the page has no data list"},
+		{"Delete", http.StatusAccepted, ""},
 	}
 	for _, tt := range tests {
 		t.Run(fmt.Sprintf("%s %d", tt.call, tt.status), func(t *testing.T) {
@@ -497,20 +604,22 @@ func TestUnexpectedSuccessHidesTheBody(t *testing.T) {
 					_, _ = io.WriteString(w, mockpermit.CredentialsBody)
 				}))
 			defer server.Close()
-			api := testAPI(httpclient.New("test"), server.URL)
-			api.Key = mockpermit.APIKey
+			api := testAPI(httpclient.New("test"), server.URL, mockpermit.APIKey)
 
 			err := clientCalls[tt.call](t.Context(),
 				&groupResourceInstanceRoleAssignmentClient{api: api})
 
-			if err == nil || !strings.HasSuffix(err.Error(), tt.want) {
-				t.Fatalf("%s() error = %v, want one that ends with %q", tt.call, err, tt.want)
+			if tt.wantErr == "" {
+				if err != nil {
+					t.Errorf("%s() error = %v, want none", tt.call, err)
+				}
+				return
+			}
+			if err == nil || !strings.HasSuffix(err.Error(), tt.wantErr) {
+				t.Fatalf("%s() error = %v, want one that ends with %q", tt.call, err, tt.wantErr)
 			}
 			detail := common.APIErrorDetail(strings.ToLower(tt.call),
 				"group resource instance role assignment", "developers", err)
-			if !strings.HasSuffix(detail, ": "+tt.want) {
-				t.Errorf("APIErrorDetail = %q, want it to end with %q", detail, tt.want)
-			}
 			for _, shown := range []string{err.Error(), detail} {
 				for _, hidden := range append([]string{"billing", "INVALID_PROXY_CONFIG",
 					"[REDACTED]"}, mockpermit.Credentials...) {
@@ -520,46 +629,6 @@ func TestUnexpectedSuccessHidesTheBody(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-// TestRequestsNeedTheProviderConfiguration checks that a client the provider has
-// not configured fails every call without sending a request, even when API keys
-// are set in the environment.
-func TestRequestsNeedTheProviderConfiguration(t *testing.T) {
-	t.Setenv("PERMITIO_API_KEY", "key-from-env")
-	t.Setenv("PERMIT_API_KEY", "key-from-env")
-	// A request would otherwise go to the real Permit API.
-	blocked := &http.Client{Transport: roundTripFunc(
-		func(r *http.Request) (*http.Response, error) {
-			t.Errorf("sent %s %s", r.Method, r.URL)
-			return nil, errors.New("requests are blocked in this test")
-		})}
-	defaultTransport := http.DefaultTransport
-	http.DefaultTransport = blocked.Transport
-	t.Cleanup(func() { http.DefaultTransport = defaultTransport })
-
-	tests := []struct {
-		name string
-		api  *config.API
-		want error
-	}{
-		{name: "not configured", want: errNotConfigured},
-		{
-			name: "no HTTP client",
-			api: &config.API{
-				URL: "https://api.example.com", Key: "key", ProjectID: "proj", EnvironmentID: "env",
-			},
-			want: errNotConfigured,
-		},
-	}
-	for _, tt := range tests {
-		for name, call := range clientCalls {
-			client := &groupResourceInstanceRoleAssignmentClient{api: tt.api}
-			if err := call(t.Context(), client); !errors.Is(err, tt.want) {
-				t.Errorf("%s: %s() error = %v, want %v", tt.name, name, err, tt.want)
-			}
-		}
 	}
 }
 
@@ -590,7 +659,9 @@ func TestGroupKeyIsEscaped(t *testing.T) {
 	})
 	server := httptest.NewServer(mux)
 	defer server.Close()
-	client := &groupResourceInstanceRoleAssignmentClient{api: testAPI(server.Client(), server.URL)}
+	client := &groupResourceInstanceRoleAssignmentClient{
+		api: testAPI(server.Client(), server.URL, "token"),
+	}
 	model := developersEditor
 	model.Group = types.StringValue(group)
 
@@ -613,17 +684,13 @@ func TestGroupKeyIsEscaped(t *testing.T) {
 	}
 }
 
-// testAPI returns a connection to url through httpClient, with the API key token,
-// in the project proj and the environment env.
-func testAPI(httpClient *http.Client, url string) *config.API {
-	return &config.API{
-		HTTPClient: httpClient, URL: url, Key: "token", ProjectID: "proj", EnvironmentID: "env",
-	}
+// testAPI returns a client that sends its requests to url through httpClient, with
+// key, in the project proj and the environment env.
+func testAPI(httpClient *http.Client, url, key string) *apiclient.Client {
+	return apiclient.New(apiclient.Config{
+		HTTPClient: httpClient, URL: url, Key: key, ProjectID: "proj", EnvironmentID: "env",
+	})
 }
-
-type roundTripFunc func(*http.Request) (*http.Response, error)
-
-func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 // TestReadStopsAtThePageLimit runs Read against an API that answers every page with
 // a full page of other roles and no total_count, and checks that Read gives up after
@@ -645,11 +712,13 @@ func TestReadStopsAtThePageLimit(t *testing.T) {
 		_, _ = fmt.Fprint(w, fullPage)
 	}))
 	defer server.Close()
-	client := &groupResourceInstanceRoleAssignmentClient{api: testAPI(server.Client(), server.URL)}
+	client := &groupResourceInstanceRoleAssignmentClient{
+		api: testAPI(server.Client(), server.URL, "token"),
+	}
 
 	_, err := client.Read(t.Context(), developersEditor)
 
-	want := `list roles of group "developers": stopped after 1000 pages of up to 100 roles ` +
+	want := `list roles of group "developers": stopped after 1000 pages of up to 100 items ` +
 		`without reaching the last page`
 	if err == nil || err.Error() != want {
 		t.Errorf("Read() error = %v, want %q", err, want)
@@ -667,29 +736,66 @@ func TestReadStopsAtThePageLimit(t *testing.T) {
 // group has lost the role, the group is gone, the group still has the role, and
 // the list fails. Only the first two count as removed. The others fail with an
 // error that does not count as not found, so the resource does not drop the
-// assignment while the group may keep the role.
+// assignment while the group may keep the role. When the group keeps the role,
+// confirmRemoved reads the group, and its error names the group's tenant and the
+// import ID with it, or, when that read fails, says to import with the group's
+// tenant, without counting a group that is not found as removed.
 func TestConfirmRemoved(t *testing.T) {
 	const editorOfWS1 = `{"key": "editor", "resource": {"key": "workspace"},
 		"resource_instance": {"key": "ws-1"}}`
+	const (
+		rolesPath = "/v2/schema/proj/env/groups/developers/roles"
+		groupPath = "/v2/schema/proj/env/groups/direct/developers"
+		kept      = `the API answered the removal with 404 Not Found, but group "developers" ` +
+			`still has role "editor" on workspace:ws-1. `
+		readFailed = kept + `Remove the assignment from the state with terraform state rm ` +
+			`and import it with the group's tenant, which reading the group failed to return: `
+	)
 	tests := []struct {
-		name    string
-		status  int
-		body    string
-		wantErr string // "" means confirmed removed
+		name        string
+		status      int
+		body        string
+		groupStatus int
+		groupBody   string
+		wantErr     string // "" means confirmed removed
+		wantPaths   []string
 	}{
 		{
 			name: "role gone",
 			body: `{"data": [{"key": "viewer", "resource": {"key": "workspace"},
 				"resource_instance": {"key": "ws-1"}}], "total_count": 1}`,
+			wantPaths: []string{rolesPath, rolesPath},
 		},
-		{name: "group gone", status: http.StatusNotFound, body: `{"message": "not found"}`},
 		{
-			name: "role kept",
-			body: `{"data": [` + editorOfWS1 + `], "total_count": 1}`,
-			wantErr: `the API answered the removal with 404 Not Found, but group "developers" ` +
-				`still has role "editor" on workspace:ws-1. Its tenant may not be "acme": the ` +
-				`provider cannot read the tenant back. Remove the assignment from the state ` +
-				`with terraform state rm and import it with the tenant of the resource instance`,
+			name: "group gone", status: http.StatusNotFound, body: `{"message": "not found"}`,
+			wantPaths: []string{rolesPath},
+		},
+		{
+			name:      "role kept",
+			body:      `{"data": [` + editorOfWS1 + `], "total_count": 1}`,
+			groupBody: `{"group_instance_key": "developers", "group_tenant": "beta"}`,
+			wantErr: kept + `Group "developers" belongs to tenant "beta", and Permit keeps a ` +
+				`group's roles in the group's tenant, whatever tenant the assignment names. ` +
+				`Remove the assignment from the state with terraform state rm, set tenant to ` +
+				`"beta" in the configuration and import it as ` +
+				`"developers:editor:workspace:ws-1:beta"`,
+			wantPaths: []string{rolesPath, groupPath},
+		},
+		{
+			name:        "role kept, group not found",
+			body:        `{"data": [` + editorOfWS1 + `], "total_count": 1}`,
+			groupStatus: http.StatusNotFound,
+			groupBody:   `{"message": "not found"}`,
+			wantErr:     readFailed,
+			wantPaths:   []string{rolesPath, groupPath},
+		},
+		{
+			name:        "role kept, group read fails",
+			body:        `{"data": [` + editorOfWS1 + `], "total_count": 1}`,
+			groupStatus: http.StatusInternalServerError,
+			groupBody:   `{"message": "try later"}`,
+			wantErr:     readFailed + `API request failed with status 500`,
+			wantPaths:   []string{rolesPath, groupPath},
 		},
 		{
 			name:   "list fails",
@@ -697,23 +803,33 @@ func TestConfirmRemoved(t *testing.T) {
 			body:   `{"message": "try later"}`,
 			wantErr: `the API answered the removal with 404 Not Found, and listing the roles ` +
 				`of group "developers" to check that it no longer has the role failed: list ` +
-				`roles of group "developers" (page 1): API request failed with status 500`,
+				`roles of group "developers": page 1: API request failed with status 500`,
+			wantPaths: []string{rolesPath},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			var requests []string
-			handler := func(w http.ResponseWriter, r *http.Request) {
-				requests = append(requests, r.Method+" "+r.URL.Path)
-				if tt.status != 0 {
-					w.WriteHeader(tt.status)
+			var paths []string
+			answer := func(status int, body string) http.HandlerFunc {
+				return func(w http.ResponseWriter, r *http.Request) {
+					if r.Method != http.MethodGet {
+						t.Errorf("confirmRemoved() sent %s %s, want only GET requests",
+							r.Method, r.URL.Path)
+					}
+					paths = append(paths, r.URL.Path)
+					if status != 0 {
+						w.WriteHeader(status)
+					}
+					_, _ = io.WriteString(w, body)
 				}
-				_, _ = io.WriteString(w, tt.body)
 			}
-			server := httptest.NewServer(http.HandlerFunc(handler))
+			mux := http.NewServeMux()
+			mux.Handle(rolesPath, answer(tt.status, tt.body))
+			mux.Handle(groupPath, answer(tt.groupStatus, tt.groupBody))
+			server := httptest.NewServer(mux)
 			defer server.Close()
 			client := &groupResourceInstanceRoleAssignmentClient{
-				api: testAPI(server.Client(), server.URL),
+				api: testAPI(server.Client(), server.URL, "token"),
 			}
 
 			err := client.confirmRemoved(t.Context(), developersEditor)
@@ -728,14 +844,8 @@ func TestConfirmRemoved(t *testing.T) {
 				t.Errorf("confirmRemoved() error = %v counts as not found, which would drop "+
 					"the assignment", err)
 			}
-			for _, request := range requests {
-				if request != http.MethodGet+" /v2/schema/proj/env/groups/developers/roles" {
-					t.Errorf("confirmRemoved() sent %s, want only lists of the group's roles",
-						request)
-				}
-			}
-			if len(requests) == 0 {
-				t.Error("confirmRemoved() sent no request")
+			if !slices.Equal(paths, tt.wantPaths) {
+				t.Errorf("confirmRemoved() requested %q, want %q", paths, tt.wantPaths)
 			}
 		})
 	}

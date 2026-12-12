@@ -1,1 +1,1 @@
-main.tf:13: Invalid Permit.io API URL
+main.tf:13: Invalid Permit.io API URL: api_url is "api.permit.io", which is not an absolute http or https URL such as https://api.permit.io.

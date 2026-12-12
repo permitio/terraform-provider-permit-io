@@ -2,12 +2,11 @@ package user_attributes
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/datasource/schema"
-	"github.com/permitio/permit-golang/pkg/permit"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/providerdata"
 )
 
 // Ensure the implementation satisfies the expected interfaces.
@@ -24,19 +23,14 @@ type UserAttributeDataSource struct {
 	client userAttributesClient
 }
 
-func (d *UserAttributeDataSource) Configure(_ context.Context, request datasource.ConfigureRequest, response *datasource.ConfigureResponse) {
-	if request.ProviderData == nil {
+func (d *UserAttributeDataSource) Configure(ctx context.Context,
+	request datasource.ConfigureRequest, response *datasource.ConfigureResponse,
+) {
+	data := providerdata.ConfigureDataSource(ctx, request, response)
+	if data == nil {
 		return
 	}
-	client, ok := request.ProviderData.(*permit.Client)
-	if !ok {
-		response.Diagnostics.AddError(
-			"Unexpected Data Source Configure Type",
-			fmt.Sprintf("Expected *permit.Client, got: %T. Please report this issue to the provider developers.", request.ProviderData),
-		)
-		return
-	}
-	d.client = userAttributesClient{client: client}
+	d.client = userAttributesClient{client: data.Client, api: data.API}
 }
 
 func (d *UserAttributeDataSource) Metadata(_ context.Context, request datasource.MetadataRequest, response *datasource.MetadataResponse) {

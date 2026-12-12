@@ -1,0 +1,1 @@
+main.tf:15: auth_mechanism was set to `headers` but auth_secret.headers is not set

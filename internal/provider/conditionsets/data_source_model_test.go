@@ -3,8 +3,6 @@ package conditionsets
 import (
 	"encoding/json"
 	"testing"
-
-	"github.com/permitio/permit-golang/pkg/models"
 )
 
 // TestConditionSetDataSourceType decodes condition set answers of the Permit API
@@ -25,7 +23,7 @@ func TestConditionSetDataSourceType(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			var answer models.ConditionSetRead
+			var answer ConditionSetRead
 			if err := json.Unmarshal([]byte(test.answer), &answer); err != nil {
 				t.Fatalf("decoding the answer %s: %v", test.answer, err)
 			}
