@@ -176,8 +176,9 @@ func TestAccElementsConfigTypes(t *testing.T) {
 }
 
 // testAccElementsConfig is what an Elements config holds in Permit: its settings
-// as text, as Permit stores them, and the role keys at each level but
-// UNCONFIGURED, sorted.
+// as text, with a boolean as 1 or 0, and the role keys at each level but
+// UNCONFIGURED, sorted. Permit stores a boolean setting as 1 or 0, or, in newer
+// versions, as the boolean.
 type testAccElementsConfig struct {
 	name     string
 	settings map[string]string
@@ -206,6 +207,12 @@ func testAccCheckElementsConfig(
 			settings: map[string]string{}, levels: map[string][]string{},
 		}
 		for name, value := range config.Settings {
+			switch value {
+			case true:
+				value = 1
+			case false:
+				value = 0
+			}
 			got.settings[name] = fmt.Sprint(value)
 		}
 		for level, roles := range config.RolesToLevels {
