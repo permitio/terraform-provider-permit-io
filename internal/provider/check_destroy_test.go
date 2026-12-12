@@ -107,6 +107,8 @@ func testAccObjectExists(
 	case "permitio_group_nesting":
 		return testAccGroupListHas(ctx, attrs["parent_group"], "children",
 			"group_instance_key", attrs["child_group"])
+	case "permitio_project":
+		return testAccProjectExists(ctx, attrs["key"])
 	default:
 		return false, fmt.Errorf("no destroy check for resource type %s", rs.Type)
 	}
@@ -350,6 +352,16 @@ func testAccGroupListHas(ctx context.Context, group, list, field, value string) 
 	return false, nil
 }
 
+// testAccProjectExists reads the project with key key.
+func testAccProjectExists(ctx context.Context, key string) (bool, error) {
+	api, err := testAccAPIClient(ctx)
+	if err != nil {
+		return false, err
+	}
+	err = api.Do(ctx, http.MethodGet, api.ProjectsURL(key), nil, nil)
+	return testAccExistsFromErr(err)
+}
+
 func testAccExistsFromErr(err error) (bool, error) {
 	if err == nil {
 		return true, nil
@@ -439,6 +451,7 @@ func TestCheckDestroy(t *testing.T) {
 		groupGet       = "GET /v2/schema/proj/env/groups/direct/tfacc-1-type:tfacc-1-team"
 		conditionsGet  = "GET /v2/schema/proj/env/resources/tfacc-1-file/roles/tfacc-1-editor"
 		environmentGet = "GET /v2/projects/tfacc-1-project-id/envs/tfacc-1-staging"
+		projectGet     = "GET /v2/projects/tfacc-1-billing"
 		elementsGet    = "GET /v2/elements/proj/env/config/tfacc-1-users"
 		teamUsers      = "GET /v2/schema/proj/env/groups/tfacc-1-team/users"
 		teamChildren   = "GET /v2/schema/proj/env/groups/tfacc-1-team/children"
@@ -514,6 +527,8 @@ func TestCheckDestroy(t *testing.T) {
 			map[string]string{"group": "tfacc-1-team", "user": "tfacc-1-alice"}),
 		"permitio_group_nesting.team_ops": testResourceState("permitio_group_nesting",
 			map[string]string{"parent_group": "tfacc-1-team", "child_group": "tfacc-1-ops"}),
+		"permitio_project.billing": testResourceState("permitio_project",
+			map[string]string{"key": "tfacc-1-billing"}),
 		"data.permitio_user_attribute.lookup": testResourceState("permitio_user_attribute",
 			map[string]string{"key": "tfacc_1_lookup"}),
 	})
@@ -855,6 +870,20 @@ func TestCheckDestroy(t *testing.T) {
 			},
 			wantErr: "listing the children of group tfacc-1-team",
 		},
+		{
+			name: "a project that still exists fails",
+			replies: map[string]fakeReply{
+				projectGet: {http.StatusOK, `{"key":"tfacc-1-billing"}`},
+			},
+			wantErr: "permitio_project.billing still exists",
+		},
+		{
+			name: "an error reading a project is not a 404",
+			replies: map[string]fakeReply{
+				projectGet: {http.StatusForbidden, `{}`},
+			},
+			wantErr: "checking that permitio_project.billing was destroyed",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -877,7 +906,7 @@ func TestCheckDestroy(t *testing.T) {
 				proxyGet, relationGet, attributeGet, tenantGet, toRoleGet, instanceGet,
 				assignments, assignments, groupRoles, actionGroup, userGet, tuples,
 				groupGet, conditionsGet, environmentGet,
-				elementsGet, teamUsers, teamChildren,
+				elementsGet, teamUsers, teamChildren, projectGet,
 			}))
 			if got := requests(); !slices.Equal(got, want) {
 				t.Errorf("requests = %q, want one lookup per managed object %q", got, want)

@@ -83,8 +83,10 @@ PERMITIO_API_KEY=<key> GOTOOLCHAIN=auto TF_ACC=1 \
 
 The `TestAccProjectKey` tests configure the provider with a project-level key, which they read
 from `PERMITIO_PROJECT_API_KEY`, and work in the first environment of its project or create and
-delete an environment there. They fail without it. CI's acceptance legs leave them out with
-`-skip '^TestAccProjectKey'`.
+delete an environment there. The `TestAccOrgKey` tests configure the provider with an
+organization-level key, which they read from `PERMITIO_ORG_API_KEY`, and create and delete a
+project in its organization. Each fails without its key. CI's acceptance legs leave both out with
+`-skip '^TestAcc(ProjectKey|OrgKey)'`.
 
 CI runs the acceptance tests with keys of its own on pushes to `main`, on pull requests from
 branches of this repository, and in a release. Pull requests from forks and from Dependabot get

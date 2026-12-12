@@ -66,11 +66,11 @@ operations:
   invite_members_to_organization: {status: excluded, reason: account-admin}
   cancel_invite: {status: excluded, reason: account-admin}
   # Projects
-  list_projects: {status: excluded, reason: not-planned}
-  create_project: {status: excluded, reason: not-planned}
-  get_project: {status: covered, surface: [provider, permitio_environment], calls: ["provider.readProject (HTTP)", "environments.readProject (HTTP)"]}
-  delete_project: {status: excluded, reason: not-planned}
-  update_project: {status: excluded, reason: not-planned}
+  list_projects: {status: equivalent, surface: [permitio_project], reason: list-variant}
+  create_project: {status: covered, surface: [permitio_project], calls: ["projects.create (HTTP)"]}
+  get_project: {status: covered, surface: [provider, permitio_environment, permitio_project], calls: ["provider.readProject (HTTP)", "environments.readProject (HTTP)", "projects.read (HTTP)"]}
+  delete_project: {status: covered, surface: [permitio_project], calls: ["projects.delete (HTTP)"]}
+  update_project: {status: covered, surface: [permitio_project], calls: ["projects.update (HTTP)"]}
   # Environments
   stats_environments: {status: excluded, reason: read-only}
   list_environments: {status: equivalent, surface: [permitio_environment], reason: list-variant}

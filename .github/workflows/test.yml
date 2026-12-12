@@ -519,7 +519,7 @@ jobs:
       # when you add or remove a resource or data source.
       - name: Check generated files
         env:
-          MIN_DOCS: 28
+          MIN_DOCS: 29
         run: .github/scripts/ci-check-generated-files.sh
       # tfplugindocs 0.16 validate checks the file layout only: which files and
       # directories templates/ and docs/ hold, such as a stray docs/notes.md or a
@@ -716,8 +716,8 @@ jobs:
       # checkgotest fails a test step in which a test fails or skips, such as every
       # acceptance test when TF_ACC is not set, or in which no test runs. No test in
       # internal/provider skips on Terraform 1.0 to 1.4. The steps leave out the
-      # TestAccProjectKey tests, which need a project-level API key the legs do not
-      # have.
+      # TestAccProjectKey and TestAccOrgKey tests, which need a project-level or an
+      # organization-level API key the legs do not have.
       - name: Build checkgotest
         if: env.HAS_PERMIT_SECRETS == 'true'
         run: go build -o "$RUNNER_TEMP/checkgotest" ./internal/acctest/checkgotest
@@ -736,7 +736,7 @@ jobs:
           token=$(openssl rand -hex 16)
           status=0
           echo "::stop-commands::${token}"
-          go test -count=1 -json -cover -coverpkg=./... -skip '^TestAccProjectKey' \
+          go test -count=1 -json -cover -coverpkg=./... -skip '^TestAcc(ProjectKey|OrgKey)' \
             ./internal/provider/ |
             "$RUNNER_TEMP/checkgotest" || status=$?
           echo "::${token}::"
@@ -754,7 +754,7 @@ jobs:
           token=$(openssl rand -hex 16)
           status=0
           echo "::stop-commands::${token}"
-          go test -count=1 -json -cover -coverpkg=./... -skip '^TestAccProjectKey' \
+          go test -count=1 -json -cover -coverpkg=./... -skip '^TestAcc(ProjectKey|OrgKey)' \
             ./internal/provider/ |
             "$RUNNER_TEMP/checkgotest" || status=$?
           echo "::${token}::"
@@ -772,7 +772,7 @@ jobs:
           token=$(openssl rand -hex 16)
           status=0
           echo "::stop-commands::${token}"
-          go test -count=1 -json -cover -coverpkg=./... -skip '^TestAccProjectKey' \
+          go test -count=1 -json -cover -coverpkg=./... -skip '^TestAcc(ProjectKey|OrgKey)' \
             ./internal/provider/ |
             "$RUNNER_TEMP/checkgotest" || status=$?
           echo "::${token}::"
@@ -790,7 +790,7 @@ jobs:
           token=$(openssl rand -hex 16)
           status=0
           echo "::stop-commands::${token}"
-          go test -count=1 -json -cover -coverpkg=./... -skip '^TestAccProjectKey' \
+          go test -count=1 -json -cover -coverpkg=./... -skip '^TestAcc(ProjectKey|OrgKey)' \
             ./internal/provider/ |
             "$RUNNER_TEMP/checkgotest" || status=$?
           echo "::${token}::"
@@ -808,7 +808,7 @@ jobs:
           token=$(openssl rand -hex 16)
           status=0
           echo "::stop-commands::${token}"
-          go test -count=1 -json -cover -coverpkg=./... -skip '^TestAccProjectKey' \
+          go test -count=1 -json -cover -coverpkg=./... -skip '^TestAcc(ProjectKey|OrgKey)' \
             ./internal/provider/ |
             "$RUNNER_TEMP/checkgotest" || status=$?
           echo "::${token}::"

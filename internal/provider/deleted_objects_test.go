@@ -682,6 +682,16 @@ resource "permitio_group_resource_instance_role_assignment" "readers" {
 			goneBeforeDestroy: []string{"groups/group:engineering"},
 			deletePath:        mockSchemaPath + "/groups/engineering/assign_group",
 		},
+		{
+			name:       "project",
+			routes:     []mockpermit.Routes{mockpermit.Projects},
+			setup:      noSetup,
+			config:     billingProjectConfig,
+			address:    "permitio_project.billing",
+			readPath:   "/v2/projects/billing",
+			stored:     "projects/billing",
+			deletePath: "/v2/projects/billing",
+		},
 	}
 }
 
@@ -925,5 +935,13 @@ const stagingEnvironmentConfig = `
 resource "permitio_environment" "staging" {
   key  = "staging"
   name = "Staging"
+}
+`
+
+// billingProjectConfig is a project without environments.
+const billingProjectConfig = `
+resource "permitio_project" "billing" {
+  key  = "billing"
+  name = "Billing"
 }
 `

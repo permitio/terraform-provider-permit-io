@@ -472,6 +472,76 @@
         }
       }
     },
+    "permitio_project": {
+      "version": 0,
+      "description": "Manages a project of a Permit.io organization. The provider creates the project without environments: add each environment with a `permitio_environment` whose `project` is the project's key or ID, as the example does. Destroying the project, or replacing it, deletes it in Permit with every environment in it and everything in those environments, such as their policy, tenants, users and role assignments. To keep Terraform from doing so, set `prevent_destroy` in the resource's `lifecycle` block, as the example does. Terraform does not see that a replacement deleted the project's environments until it refreshes them: the next plan creates each `permitio_environment` of the project again, empty.\n\nCreating a project needs an organization-level API key. A project-level key of the project can import, update and delete it, but not create one. The project's settings and active policy repository are not arguments: Terraform leaves them as they are in Permit. See [the documentation](https://api.permit.io/v2/redoc#tag/Projects) for more information.",
+      "import_state": true,
+      "attributes": {
+        "created_at": {
+          "type": "string",
+          "computed": true,
+          "description": "When Permit created the project, as an RFC 3339 timestamp.",
+          "plan_modifiers": [
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
+          ]
+        },
+        "description": {
+          "type": "string",
+          "optional": true,
+          "description": "A description of the project. Removing it clears the description in Permit."
+        },
+        "id": {
+          "type": "string",
+          "computed": true,
+          "description": "The ID Permit assigns to the project.",
+          "plan_modifiers": [
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
+          ]
+        },
+        "key": {
+          "type": "string",
+          "required": true,
+          "description": "The key that identifies the project in its organization, such as `billing`. It holds letters, digits, `-` and `_`. Changing it replaces the project.",
+          "plan_modifiers": [
+            "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
+          ],
+          "validators": [
+            "must hold only letters, digits, - and _"
+          ]
+        },
+        "name": {
+          "type": "string",
+          "required": true,
+          "description": "The name of the project, such as `Billing`."
+        },
+        "organization_id": {
+          "type": "string",
+          "computed": true,
+          "description": "The ID of the organization the project is in.",
+          "plan_modifiers": [
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
+          ]
+        },
+        "updated_at": {
+          "type": "string",
+          "computed": true,
+          "description": "When Permit last updated the project, as an RFC 3339 timestamp."
+        },
+        "urn_namespace": {
+          "type": "string",
+          "optional": true,
+          "computed": true,
+          "description": "The namespace of the URNs of the project's objects. It starts with at least two lower-case letters, digits or `-`, such as `billing-eu`. Without it, Permit makes the URNs from the project's key. Permit cannot change it, so changing it to another value replaces the project. Removing it from the configuration keeps the namespace the project has.",
+          "plan_modifiers": [
+            "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource.",
+            "stringplanmodifier.useStateForUnknownModifier: Once set, the value of this attribute in state will not change."
+          ],
+          "validators": [
+            "must start with at least two lower-case letters, digits or -"
+          ]
+        }
+      }
+    },
     "permitio_proxy_config": {
       "version": 0,
       "description": "Manages a proxy config: how the Permit Proxy authenticates to a backend service, and which requests to it map to which resource actions. See [the documentation](https://api.permit.io/v2/redoc#tag/Proxy-Config/operation/create_proxy_config) for more information about proxy configs.",

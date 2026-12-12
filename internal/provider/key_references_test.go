@@ -50,6 +50,7 @@ var keyOnlyArguments = map[string][]string{
 	// A group's and a user's key can be a UUID.
 	"permitio_group_member":  {},
 	"permitio_group_nesting": {},
+	"permitio_project":       {},
 }
 
 // TestKeyOnlyArgumentsRejectIDs validates, through the provider's protocol server
@@ -117,10 +118,11 @@ func testKeyOnlyArgumentsRejectID(t *testing.T, id string) {
 	// names and attributes, a relationship tuple's subject, object and tenant, the
 	// group's own key and tenant, an Elements config's key, name, type and settings,
 	// the environment's project, key, name, description and custom branch name, a
-	// group member's group and user, and a group nesting's two groups. These do not
-	// raise "Expected a key, got an ID"; a tuple's subject and object still reject a
-	// bare ID, with "Invalid resource instance".
-	const minAccepted = 41
+	// group member's group and user, a group nesting's two groups, and the project's
+	// key, name, description and URN namespace. These do not raise "Expected a key,
+	// got an ID"; a tuple's subject and object still reject a bare ID, with "Invalid
+	// resource instance".
+	const minAccepted = 45
 	if accepted < minAccepted {
 		t.Errorf("DID NOT RUN: %d other arguments accepted an ID, want at least %d",
 			accepted, minAccepted)

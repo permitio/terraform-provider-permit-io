@@ -221,6 +221,23 @@ resource "permitio_environment" "this" {
 				{"key", "stage"}, {"project", mockpermit.OtherProjectKey},
 			},
 		},
+		{
+			resourceType: "permitio_project",
+			routes:       []mockpermit.Routes{mockpermit.Projects},
+			config: func(v map[string]string) string {
+				return fmt.Sprintf(`
+resource "permitio_project" "this" {
+  key           = %q
+  name          = "Billing"
+  urn_namespace = %q
+}
+`, v["key"], v["urn_namespace"])
+			},
+			base: map[string]string{"key": "billing", "urn_namespace": "billing"},
+			changes: []attributeChange{
+				{"key", "payments"}, {"urn_namespace", "billing-eu"},
+			},
+		},
 	}
 }
 

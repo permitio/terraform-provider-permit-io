@@ -15,20 +15,21 @@ var builtInEnvironments = map[string]string{
 
 // Environments serves the environment operations that permitio_environment sends
 // through apiclient: create in a project, and get, update and delete by key or ID.
-// The project in a path is ProjectID or OtherProjectID, by key or ID; any other is
-// a 404. The fake stores an environment under "project key:environment key", so
-// that two projects can each have an environment with one key, and answers 409 on
-// a key that an environment of the project already has, EnvironmentKey and
-// OtherEnvironmentKey in ProjectID included. A PATCH overwrites each field it has,
-// an explicit null included. The fake does not model what the API adds to a new
-// environment (a default tenant, built-in resources and a PDP key), the key level
-// the API needs to create one, or the time the API keeps a deleted environment's
-// key, and fails the test on a body that sets jwks or settings, which it does not
-// model either. It reads EnvironmentID and OtherEnvironmentID, which ScopeLookups
-// also serves, and fails the test on an update or delete of them, since the fake
-// keeps its other objects in EnvironmentID. It also reads a project by key or ID,
-// as ScopeLookups does, with which permitio_environment tells a project that does
-// not exist from one the environment is not in. The patterns are written out whole.
+// The project in a path is ProjectID, OtherProjectID or one that Projects created,
+// by key or ID; any other is a 404. The fake stores an environment under "project
+// key:environment key", so that two projects can each have an environment with one
+// key, and answers 409 on a key that an environment of the project already has,
+// EnvironmentKey and OtherEnvironmentKey in ProjectID included. A PATCH overwrites
+// each field it has, an explicit null included. The fake does not model what the
+// API adds to a new environment (a default tenant, built-in resources and a PDP
+// key), the key level the API needs to create one, or the hour for which the docs
+// say the API keeps a deleted environment's key, which no test confirms, and fails
+// the test on a body that sets jwks or settings, which it does not model either.
+// It reads EnvironmentID and OtherEnvironmentID, which ScopeLookups also serves,
+// and fails the test on an update or delete of them, since the fake keeps its
+// other objects in EnvironmentID. It also reads a project by key or ID, as
+// ScopeLookups does, with which permitio_environment tells a project that does not
+// exist from one the environment is not in. The patterns are written out whole.
 var Environments = Routes{
 	{
 		"POST " + projectPattern + "/envs", "environments.create (HTTP)",
@@ -64,13 +65,13 @@ func (s *Server) createEnvironment(w http.ResponseWriter, r *http.Request) {
 			"name is required")
 		return
 	}
-	projectID, projectKey, found := lookup(projects, r.PathValue("project"))
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	projectID, projectKey, found := s.projectIDKey(r.PathValue("project"))
 	if !found {
 		s.writeError(w, http.StatusNotFound, "NOT_FOUND", "project not found")
 		return
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	if _, _, exists := s.findEnvironment(projectID, projectKey, key); exists {
 		s.writeError(w, http.StatusConflict, "DUPLICATE_ENTITY",
 			"environment "+key+" already exists")
@@ -156,7 +157,7 @@ func (s *Server) environmentFieldsValid(w http.ResponseWriter, body map[string]a
 func (s *Server) pathEnvironment(w http.ResponseWriter, r *http.Request) (
 	string, map[string]any, bool,
 ) {
-	projectID, projectKey, found := lookup(projects, r.PathValue("project"))
+	projectID, projectKey, found := s.projectIDKey(r.PathValue("project"))
 	if !found {
 		s.writeError(w, http.StatusNotFound, "NOT_FOUND", "project not found")
 		return "", nil, false

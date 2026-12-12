@@ -105,6 +105,9 @@ var upgradeExpectations = map[string]upgradeExpectation{
 	"permitio_environment.staging": {
 		excluded: true, why: "added in 1.1.0: v0.0.27 has no permitio_environment",
 	},
+	"permitio_project.billing": {
+		excluded: true, why: "added in 1.1.0: v0.0.27 has no permitio_project",
+	},
 	"permitio_resource_set.all_documents":            noChange,
 	"permitio_resource_set.drafts":                   noChange,
 	"permitio_role.editor":                           noChange,

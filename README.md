@@ -182,7 +182,8 @@ To run the full test suite, acceptance tests included, set `PERMITIO_API_KEY` to
 of a Permit.io environment kept for testing and run `make testacc`; the acceptance tests fail
 without it. The `TestAccProjectKey` tests also need `PERMITIO_PROJECT_API_KEY`, a project-level
 key of a project kept for testing: they work in its first environment or create and delete an
-environment there.
+environment there. The `TestAccOrgKey` tests need `PERMITIO_ORG_API_KEY`, an organization-level
+key of an organization kept for testing: they create and delete a project there.
 
 _Note:_ Acceptance tests create and delete real objects in that Permit.io environment.
 

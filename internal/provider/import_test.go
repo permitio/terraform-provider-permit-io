@@ -59,6 +59,7 @@ func importCases() map[string]importCase {
 		"environment":                {id: "staging"},
 		"group member":               {id: "engineering:alice"},
 		"group nesting":              {id: "engineering:platform"},
+		"project":                    {id: "billing"},
 	}
 }
 
@@ -182,6 +183,7 @@ func TestImportRejectsMalformedIDs(t *testing.T) {
 			},
 			format: `"parent_group:child_group"`,
 		},
+		"permitio_project": {ids: []string{""}, format: keyFormat},
 		// The IDs below are checked against the example of the format that the
 		// errors of these resource types give.
 		"permitio_role": {

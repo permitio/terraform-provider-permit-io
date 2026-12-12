@@ -155,3 +155,229 @@ func TestRequestsUnder(t *testing.T) {
 		t.Errorf("RequestsUnder(POST, /v2/projects/) = %d requests, want none", len(got))
 	}
 }
+
+const projectsPath = "/v2/projects"
+
+// TestProjectState creates projects, reads them by key and by ID in either form,
+// updates one and deletes them: the key of a project, a built-in one included, is
+// refused, a PATCH overwrites only the fields it has, and a project that is gone is
+// not found.
+func TestProjectState(t *testing.T) {
+	m := New(t, Projects)
+
+	created := send(t, m, http.MethodPost, projectsPath, `{"key": "billing",
+		"name": "Billing", "description": "Invoices", "urn_namespace": "billing-ns",
+		"initial_environments": []}`, http.StatusOK)
+	send(t, m, http.MethodPost, projectsPath, `{"key": "ledger", "name": "Ledger",
+		"initial_environments": []}`, http.StatusOK)
+
+	billing := `{"id": "` + ObjectID(1) + `", "key": "billing", "name": "Billing",
+		"description": "Invoices", "urn_namespace": "billing-ns", "settings": {},
+		"active_policy_repo_id": null, "organization_id": "` + OrganizationID + `",
+		"created_at": "` + timestamp + `", "updated_at": "` + timestamp + `"}`
+	wantObject(t, created, billing)
+	wantIDFields(t, "the created project", created)
+	for _, path := range []string{
+		projectsPath + "/billing", projectsPath + "/" + ObjectID(1),
+		projectsPath + "/" + strings.ToUpper(dashedID(ObjectID(1))),
+	} {
+		wantObject(t, send(t, m, http.MethodGet, path, "", http.StatusOK), billing)
+	}
+	wantFields(t, send(t, m, http.MethodGet, projectsPath+"/ledger", "", http.StatusOK),
+		`{"id": "`+ObjectID(2)+`", "description": null, "urn_namespace": null}`)
+	send(t, m, http.MethodGet, projectsPath+"/missing", "", http.StatusNotFound)
+	for _, key := range []string{"billing", ProjectKey, OtherProjectKey} {
+		wantFields(t, send(t, m, http.MethodPost, projectsPath, `{"key": "`+key+`",
+			"name": "Again", "initial_environments": []}`, http.StatusConflict),
+			`{"error_code": "DUPLICATE_ENTITY"}`)
+	}
+	wantStoredKeys(t, m, "projects/billing", "projects/ledger")
+
+	wantObject(t, send(t, m, http.MethodPatch, projectsPath+"/billing", `{
+		"name": "Payments", "description": null}`, http.StatusOK),
+		strings.NewReplacer(`"Billing"`, `"Payments"`, `"Invoices"`, `null`).Replace(billing))
+	wantFields(t, send(t, m, http.MethodPatch, projectsPath+"/"+ObjectID(1), `{
+		"description": "Kept name"}`, http.StatusOK), `{"name": "Payments",
+		"description": "Kept name", "urn_namespace": "billing-ns"}`)
+
+	send(t, m, http.MethodDelete, projectsPath+"/"+ObjectID(1), "", http.StatusNoContent)
+	send(t, m, http.MethodGet, projectsPath+"/billing", "", http.StatusNotFound)
+	send(t, m, http.MethodPatch, projectsPath+"/billing", `{"name": "Gone"}`,
+		http.StatusNotFound)
+	send(t, m, http.MethodDelete, projectsPath+"/billing", "", http.StatusNotFound)
+	wantStoredKeys(t, m, "projects/ledger")
+}
+
+// TestProjectDeleteDeletesItsEnvironments creates environments in a project that
+// Projects created, which it names by key and by ID, and in the fake's project,
+// deletes the first project, and checks that its environments went with it and the
+// other stayed.
+func TestProjectDeleteDeletesItsEnvironments(t *testing.T) {
+	m := New(t, Projects, Environments)
+	send(t, m, http.MethodPost, projectsPath, `{"key": "billing", "name": "Billing",
+		"initial_environments": []}`, http.StatusOK)
+	for _, environment := range []struct{ project, key string }{
+		{"billing", "dev"}, {ObjectID(1), "staging"}, {ProjectKey, "dev"},
+	} {
+		send(t, m, http.MethodPost, projectsPath+"/"+environment.project+"/envs",
+			`{"key": "`+environment.key+`", "name": "Env"}`, http.StatusOK)
+	}
+	wantFields(t, send(t, m, http.MethodGet, projectsPath+"/billing/envs/staging", "",
+		http.StatusOK), `{"project_id": "`+ObjectID(1)+`"}`)
+	wantStoredKeys(t, m, "environments/billing:dev", "environments/billing:staging",
+		"environments/"+ProjectKey+":dev", "projects/billing")
+
+	send(t, m, http.MethodDelete, projectsPath+"/billing", "", http.StatusNoContent)
+
+	wantStoredKeys(t, m, "environments/"+ProjectKey+":dev")
+	wantFields(t, send(t, m, http.MethodGet, projectsPath+"/billing/envs/dev", "",
+		http.StatusNotFound), `{"message": "project not found"}`)
+}
+
+// TestProjectBuiltIns reads the projects the fake keeps without storing them,
+// through Projects as through ScopeLookups, and checks that an update or a delete
+// of one fails the test.
+func TestProjectBuiltIns(t *testing.T) {
+	rec := &errorRecorder{TB: t}
+	m := New(rec, Projects)
+
+	wantFields(t, send(t, m, http.MethodGet, projectsPath+"/"+ProjectKey, "",
+		http.StatusOK), `{"id": "`+ProjectID+`"}`)
+	wantFields(t, send(t, m, http.MethodGet, projectsPath+"/"+OtherProjectID, "",
+		http.StatusOK), `{"key": "`+OtherProjectKey+`"}`)
+	if got := rec.take(); len(got) != 0 {
+		t.Fatalf("reads of the built-in projects failed the test: %q", got)
+	}
+
+	for _, request := range []struct{ method, body, what string }{
+		{http.MethodPatch, `{"name": "Renamed"}`, "updates"},
+		{http.MethodDelete, "", "deletes"},
+	} {
+		send(t, m, request.method, projectsPath+"/"+ProjectKey, request.body,
+			http.StatusNotImplemented)
+		got := rec.take()
+		want := "the request " + request.what + " a project the fake only reads"
+		if len(got) != 1 || !strings.Contains(got[0], want) {
+			t.Errorf("%s of a built-in project: test errors = %q, want one containing %q",
+				request.method, got, want)
+		}
+	}
+	wantStoredKeys(t, m)
+}
+
+// TestProjectBodyErrors sends bodies the API rejects, and bodies with fields the
+// fake does not model, and checks that none changes what the fake stores.
+func TestProjectBodyErrors(t *testing.T) {
+	billingPath := projectsPath + "/billing"
+	tests := []struct {
+		name, method, path, body string
+		wantStatus               int
+		// wantTestError is in the test error the request causes, or "" for none.
+		wantTestError string
+	}{
+		{
+			name: "key missing", method: http.MethodPost, path: projectsPath,
+			body:       `{"name": "Ledger", "initial_environments": []}`,
+			wantStatus: http.StatusUnprocessableEntity,
+		},
+		{
+			name: "key with a dot", method: http.MethodPost, path: projectsPath,
+			body:       `{"key": "a.b", "name": "Ledger", "initial_environments": []}`,
+			wantStatus: http.StatusUnprocessableEntity,
+		},
+		{
+			name: "name missing", method: http.MethodPost, path: projectsPath,
+			body:       `{"key": "ledger", "initial_environments": []}`,
+			wantStatus: http.StatusUnprocessableEntity,
+		},
+		{
+			name: "name null", method: http.MethodPatch, path: billingPath,
+			body: `{"name": null}`, wantStatus: http.StatusUnprocessableEntity,
+		},
+		{
+			name: "description not a string", method: http.MethodPatch, path: billingPath,
+			body: `{"description": 1}`, wantStatus: http.StatusUnprocessableEntity,
+		},
+		{
+			name: "URN namespace too short", method: http.MethodPost, path: projectsPath,
+			body: `{"key": "ledger", "name": "Ledger", "urn_namespace": "l",
+				"initial_environments": []}`,
+			wantStatus: http.StatusUnprocessableEntity,
+		},
+		{
+			name: "URN namespace in upper case", method: http.MethodPost, path: projectsPath,
+			body: `{"key": "ledger", "name": "Ledger", "urn_namespace": "Ledger",
+				"initial_environments": []}`,
+			wantStatus: http.StatusUnprocessableEntity,
+		},
+		{
+			name: "URN namespace not a string", method: http.MethodPost, path: projectsPath,
+			body: `{"key": "ledger", "name": "Ledger", "urn_namespace": 1,
+				"initial_environments": []}`,
+			wantStatus: http.StatusUnprocessableEntity,
+		},
+		{
+			name: "URN namespace in an update", method: http.MethodPatch, path: billingPath,
+			body: `{"urn_namespace": "billing"}`, wantStatus: http.StatusUnprocessableEntity,
+		},
+		{
+			name: "key in an update", method: http.MethodPatch, path: billingPath,
+			body: `{"key": "payments"}`, wantStatus: http.StatusUnprocessableEntity,
+		},
+		{
+			name: "unknown field", method: http.MethodPost, path: projectsPath,
+			body: `{"key": "ledger", "name": "Ledger", "color": "red",
+				"initial_environments": []}`,
+			wantStatus: http.StatusUnprocessableEntity,
+		},
+		{
+			name: "default environments", method: http.MethodPost, path: projectsPath,
+			body:          `{"key": "ledger", "name": "Ledger"}`,
+			wantStatus:    http.StatusNotImplemented,
+			wantTestError: "the body does not set initial_environments to []",
+		},
+		{
+			name: "initial environments", method: http.MethodPost, path: projectsPath,
+			body: `{"key": "ledger", "name": "Ledger",
+				"initial_environments": [{"key": "dev", "name": "Development"}]}`,
+			wantStatus:    http.StatusNotImplemented,
+			wantTestError: "the body does not set initial_environments to []",
+		},
+		{
+			name: "settings", method: http.MethodPost, path: projectsPath,
+			body: `{"key": "ledger", "name": "Ledger", "settings": {},
+				"initial_environments": []}`,
+			wantStatus: http.StatusNotImplemented, wantTestError: "the body sets settings",
+		},
+		{
+			name: "active policy repo", method: http.MethodPatch, path: billingPath,
+			body: `{"active_policy_repo_id": null}`, wantStatus: http.StatusNotImplemented,
+			wantTestError: "the body sets active_policy_repo_id",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := &errorRecorder{TB: t}
+			m := New(rec, Projects)
+			send(t, m, http.MethodPost, projectsPath, `{"key": "billing", "name": "Billing",
+				"initial_environments": []}`, http.StatusOK)
+
+			send(t, m, tt.method, tt.path, tt.body, tt.wantStatus)
+
+			got := rec.take()
+			switch {
+			case tt.wantTestError == "" && len(got) != 0:
+				t.Errorf("test errors = %q, want none", got)
+			case tt.wantTestError != "" &&
+				(len(got) != 1 || !strings.Contains(got[0], tt.wantTestError)):
+				t.Errorf("test errors = %q, want one containing %q", got, tt.wantTestError)
+			}
+			wantObject(t, send(t, m, http.MethodGet, billingPath, "", http.StatusOK),
+				`{"id": "`+ObjectID(1)+`", "key": "billing", "name": "Billing",
+				"description": null, "urn_namespace": null, "settings": {},
+				"active_policy_repo_id": null, "organization_id": "`+OrganizationID+`",
+				"created_at": "`+timestamp+`", "updated_at": "`+timestamp+`"}`)
+			wantStoredKeys(t, m, "projects/billing")
+		})
+	}
+}

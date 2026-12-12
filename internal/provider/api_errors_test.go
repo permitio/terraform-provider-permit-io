@@ -386,5 +386,13 @@ func apiErrorCases() map[string]apiErrorCase {
 			createPath:   mockSchemaPath + "/groups/engineering/assign_group",
 			createMethod: http.MethodPut,
 		},
+		"project": {
+			object:     `project "billing"`,
+			createPath: "/v2/projects",
+			update: &configUpdate{
+				path: "/v2/projects/billing",
+				from: `name = "Billing"`, to: `name = "Payments"`,
+			},
+		},
 	}
 }
