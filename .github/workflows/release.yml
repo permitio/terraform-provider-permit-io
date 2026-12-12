@@ -79,11 +79,8 @@ jobs:
       pull-requests: write  # for test.yml's dependency review, which a release run skips
     uses: ./.github/workflows/test.yml # zizmor: ignore[self-repository] actionlint v1.7.12 rejects the $/ form
     secrets:
-      PERMITIO_API_KEY_1_0: ${{ secrets.PERMITIO_API_KEY_1_0 }}
-      PERMITIO_API_KEY_1_1: ${{ secrets.PERMITIO_API_KEY_1_1 }}
-      PERMITIO_API_KEY_1_2: ${{ secrets.PERMITIO_API_KEY_1_2 }}
-      PERMITIO_API_KEY_1_3: ${{ secrets.PERMITIO_API_KEY_1_3 }}
-      PERMITIO_API_KEY_1_4: ${{ secrets.PERMITIO_API_KEY_1_4 }}
+      PERMITIO_PROJECT_API_KEY: ${{ secrets.PERMITIO_PROJECT_API_KEY }}
+      PERMITIO_ORG_API_KEY: ${{ secrets.PERMITIO_ORG_API_KEY }}
 
   # Builds the release as it will be published, but unsigned and unpublished.
   build:

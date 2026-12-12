@@ -15,6 +15,7 @@ import (
 // triggers pins the events that start each workflow, by file name. A workflow that is
 // not listed fails, so a new trigger is a deliberate change here.
 var triggers = map[string][]string{
+	"acc-sweeper.yml":        {"schedule", "workflow_dispatch"},
 	"coverage.yml":           {"schedule", "workflow_dispatch"},
 	"mutation.yml":           {"pull_request", "schedule", "workflow_dispatch"},
 	"release.yml":            {"push"},
@@ -45,16 +46,14 @@ var acceptedLongRuns = map[string]bool{
 	"release.yml attest Check the files against the checked checksums":           true,
 	"test.yml build Scan for vulnerabilities":                                    true,
 	"test.yml offline Install ${{ matrix.cli }} ${{ matrix.version }}":           true,
+	"test.yml test Run the acceptance tests":                                     true,
+	"test.yml test Run the project-key acceptance tests":                         true,
+	"test.yml test Run the organization-key acceptance tests":                    true,
 	"test.yml offline Run offline tests":                                         true,
 	"test.yml prek Install prek":                                                 true,
 	"test.yml prek Run hooks":                                                    true,
 	"test.yml coverage Check the API coverage":                                   true,
 	"test.yml goreleaser Check whether the release files or the Go code changed": true,
-	"test.yml test Run tests with Terraform 1.0":                                 true,
-	"test.yml test Run tests with Terraform 1.1":                                 true,
-	"test.yml test Run tests with Terraform 1.2":                                 true,
-	"test.yml test Run tests with Terraform 1.3":                                 true,
-	"test.yml test Run tests with Terraform 1.4":                                 true,
 	"vuln-weekly.yml scan Scan the source":                                       true,
 	"vuln-weekly.yml scan Download the latest release":                           true,
 	"vuln-weekly.yml scan Scan the latest release":                               true,

@@ -1,0 +1,53 @@
+# Deletes the scratch environments that acceptance runs left behind, once a week. An
+# environment is deleted when its key is tf-acc-<run ID>-<run attempt> and it is more than a
+# day old; nothing else in the CI project is touched. A failed sweep posts to Slack through the
+# SLACK_WEBHOOK_URL secret.
+name: Acceptance sweep
+
+on:
+  schedule:
+    - cron: '17 5 * * 2'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: List the scratch environments that would be deleted and delete none
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash --noprofile --norc -euo pipefail {0}
+
+jobs:
+  sweep:
+    name: Delete the old scratch environments
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Delete the old scratch environments
+        env:
+          PERMITIO_PROJECT_API_KEY: ${{ secrets.PERMITIO_PROJECT_API_KEY }}
+          DRY_RUN: ${{ inputs.dry_run && '1' || '' }}
+        run: .github/scripts/ci-acc-environment-sweep.sh
+      - name: Write the Slack message
+        if: ${{ failure() }}
+        run: |
+          printf 'The acceptance sweep failed: %s/%s/actions/runs/%s\n' \
+            "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >"$RUNNER_TEMP/slack.txt"
+      - name: Post the failure to Slack
+        if: ${{ failure() }}
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          SECRET_NAME: SLACK_WEBHOOK_URL
+        run: .github/scripts/report-post-slack.sh "$RUNNER_TEMP/slack.txt"

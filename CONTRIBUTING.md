@@ -87,13 +87,22 @@ delete an environment, API keys or a policy repository there; the repository's U
 resolve, so Permit never makes it the project's active one. The key must have the admin access
 level, which creating an API key needs. The `TestAccOrgKey` tests configure the provider with an
 organization-level key, which they read from `PERMITIO_ORG_API_KEY`, and create and delete a
-project in its organization. Each fails without its key. CI's acceptance legs leave both out with
-`-skip '^TestAcc(ProjectKey|OrgKey)'`.
+project in its organization. Each fails without its key. CI's acceptance job leaves both out with
+`-skip '^TestAcc(ProjectKey|OrgKey)'` and runs each in a step of its own.
 
-CI runs the acceptance tests with keys of its own on pushes to `main`, on pull requests from
-branches of this repository, and in a release. Pull requests from forks and from Dependabot get
-no key, so their acceptance legs skip the tests; a maintainer can run them with **Run workflow**
-on a branch of this repository.
+CI runs the acceptance tests on pushes to `main`, on pull requests from branches of this
+repository, and in a release, on the pinned Terraform version. Each run creates its own
+environment, named `tf-acc-<run ID>-<run attempt>`, in the project of the repository secret
+`PERMITIO_PROJECT_API_KEY`, which must be a project-level key. The run then runs the tests with
+that environment's key, and deletes the environment in its last step, even when a test fails.
+The `TestAccOrgKey` tests run only when the optional repository secret `PERMITIO_ORG_API_KEY` is
+set. `acc-sweeper.yml` runs weekly and deletes the environments named `tf-acc-<run ID>-<run
+attempt>` more than a day old, so an environment that a failed delete left behind does not stay;
+it deletes no other environment, other `tf-acc-` keys included. A failed sweep posts to Slack.
+With **Run workflow**, setting `dry_run` lists the environments the sweep would delete and deletes
+none.
+Pull requests from forks and from Dependabot get no key, so the acceptance job skips the tests; a
+maintainer can run them with **Run workflow** on a branch of this repository.
 
 ## Pull requests
 

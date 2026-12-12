@@ -12,16 +12,12 @@ on:
   workflow_dispatch:
   workflow_call:
     secrets:
-      PERMITIO_API_KEY_1_0:
+      # The project-level key creates and deletes each run's scratch environment, and runs
+      # the TestAccProjectKey tests. The organization-level key is optional.
+      PERMITIO_PROJECT_API_KEY:
         required: true
-      PERMITIO_API_KEY_1_1:
-        required: true
-      PERMITIO_API_KEY_1_2:
-        required: true
-      PERMITIO_API_KEY_1_3:
-        required: true
-      PERMITIO_API_KEY_1_4:
-        required: true
+      PERMITIO_ORG_API_KEY:
+        required: false
       # Read only by the CI job's failure report on a push to main. A release's call
       # does not pass it, and its tag push never reaches that report.
       SLACK_WEBHOOK_URL:
@@ -34,7 +30,7 @@ defaults:
     shell: bash --noprofile --norc -euo pipefail {0}
 
 # Concurrency is set per job, not for the whole run: cancelling a run would also
-# cancel an acceptance leg that is already running against its Permit environment.
+# cancel an acceptance run that is already running against its scratch environment.
 # Build, each offline leg, prek, coverage, generate, goreleaser and dependency review
 # run once per ref at a time.
 # A new push to a pull request cancels the older run of these jobs; on main, and
@@ -42,12 +38,12 @@ defaults:
 
 # The Terraform that go generate (generate) and the prek job's go test hook use,
 # and that mutation.yml reads from here. The offline job's Terraform legs above the
-# floor use the same version, and the prek job fails when they do not; change them
-# together. The checksum is the linux_amd64 line of the release's SHA256SUMS, whose
-# HashiCorp signature was verified when the version was pinned. Pin only a release
-# published before HashiCorp's December 2026 CI incident, whose signing keys may have
-# leaked, and check each zip against a copy archived before the incident (Wayback
-# Machine).
+# floor and the acceptance tests use the same version, and the prek job fails when the
+# offline legs do not; change them together. The checksum is the linux_amd64 line of the
+# release's SHA256SUMS, whose HashiCorp signature was verified when the version was pinned.
+# Pin only a release published before HashiCorp's December 2026 CI incident, whose
+# signing keys may have leaked, and check each zip against a copy archived before the
+# incident (Wayback Machine).
 env:
   TERRAFORM_VERSION: 1.17.2
   TERRAFORM_SHA256: e6f16b2f0b137ee5729caa8c4e79a3bae4ee261acd198a1fcfa8584a6296605b
@@ -612,17 +608,17 @@ jobs:
           fail-on-severity: high
           comment-summary-in-pr: on-failure
 
-  # Runs the acceptance tests against the Permit API on Terraform 1.0 to 1.4, below
-  # the supported floor (1.5.7): extra coverage, not a support claim. Each version
-  # has its own Permit environment and API key, and the check names stay as they
-  # are. These legs will move to one Terraform version once each run can get a
-  # scratch Permit environment of its own. They start only after the build, the
-  # offline tests and the prek hooks pass.
+  # Runs the acceptance tests against the Permit API, on the pinned Terraform
+  # (TERRAFORM_VERSION). Each run creates its own environment, tf-acc-<run ID>-<attempt>,
+  # in the CI project, runs the tests in it, and deletes it in the last step even when a
+  # test fails. A delete that fails leaves the environment for the weekly sweep
+  # (acc-sweeper.yml). The job starts only after the build, the offline tests and the
+  # prek hooks pass.
   test:
-    name: Terraform Provider Acceptance Tests (${{ matrix.terraform }})
+    name: Terraform Provider Acceptance Tests
     needs: [build, offline, prek]
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     permissions:
       contents: read
     env:
@@ -633,53 +629,9 @@ jobs:
         ${{ github.actor != 'dependabot[bot]' &&
         (github.event_name != 'pull_request' ||
         github.event.pull_request.head.repo.full_name == github.repository) }}
-    # Each Terraform version's leg uses its own fixed Permit environment, so only one
-    # leg per version runs at a time across pull requests, main and manual runs. This
-    # group never cancels a running leg, and the workflow has no run-level group, so a
-    # new push does not cancel one either. GitHub keeps one waiting leg per group: a
-    # newer leg from any ref cancels the waiting one, and that run's CI fails until it
-    # is re-run. A release's legs, which run on its tag, have a group of their own, so
-    # that a pull request cannot cancel one and fail the release; a release leg can
-    # then run beside another leg of its version. The acceptance tests allow that:
-    # each key they create, and each condition set name, carries the run's random ID,
-    # the destroy check asks only about the run's own objects, and no test lists or
-    # counts what else the environment holds. If a release leg still fails or is
-    # cancelled, Re-run failed jobs on the release run starts it again.
-    # Runs without the API key reach no environment and get a group per ref. The
-    # condition repeats HAS_PERMIT_SECRETS because env is not available here.
-    concurrency:
-      group: >-
-        acceptance-${{ (github.actor != 'dependabot[bot]' &&
-        (github.event_name != 'pull_request' ||
-        github.event.pull_request.head.repo.full_name == github.repository))
-        && (startsWith(github.ref, 'refs/tags/') && 'release' || 'permit')
-        || github.ref }}-${{ matrix.terraform }}
-      cancel-in-progress: false
-    strategy:
-      fail-fast: false
-      matrix:
-        # One exact Terraform CLI version per leg: a 1.x.* wildcard installs any new
-        # patch release, and HashiCorp's signing keys may have leaked in its December
-        # 2026 CI incident. The 1.x.* labels keep the check names the Main ruleset
-        # requires. Each sha256 is the release's linux_amd64 zip checksum,
-        # cross-checked against SHA256SUMS copies made before the incident (Wayback
-        # Machine, pantsbuild/pants).
-        include:
-          - terraform: '1.0.*'
-            version: '1.0.11'
-            sha256: eeb46091a42dc303c3a3c300640c7774ab25cbee5083dafa5fd83b54c8aca664
-          - terraform: '1.1.*'
-            version: '1.1.9'
-            sha256: 9d2d8a89f5cc8bc1c06cb6f34ce76ec4b99184b07eb776f8b39183b513d7798a
-          - terraform: '1.2.*'
-            version: '1.2.9'
-            sha256: 0e0fc38641addac17103122e1953a9afad764a90e74daf4ff8ceeba4e362f2fb
-          - terraform: '1.3.*'
-            version: '1.3.10'
-            sha256: 2e3931c3db6999cdd4c7e55227cb877c6946d1f52923d7d057036d2827311402
-          - terraform: '1.4.*'
-            version: '1.4.7'
-            sha256: 247c75658065b8691e19455f79969f583029f905a37026489f22c56a8830b8b2
+      # The organization-level key is optional: its TestAccOrgKey tests run only when
+      # the secret is set.
+      HAS_ORG_KEY: ${{ secrets.PERMITIO_ORG_API_KEY != '' }}
     steps:
       - name: Explain skipped acceptance tests
         if: env.HAS_PERMIT_SECRETS != 'true'
@@ -703,8 +655,8 @@ jobs:
       - name: Install Terraform
         if: env.HAS_PERMIT_SECRETS == 'true'
         env:
-          TF_VERSION: ${{ matrix.version }}
-          TF_SHA256: ${{ matrix.sha256 }}
+          TF_VERSION: ${{ env.TERRAFORM_VERSION }}
+          TF_SHA256: ${{ env.TERRAFORM_SHA256 }}
         run: |
           bash .github/scripts/ci-install-terraform.sh "$TF_VERSION" linux_amd64 "$TF_SHA256" \
             "$RUNNER_TEMP/terraform"
@@ -714,114 +666,77 @@ jobs:
       - run: go mod download
         if: env.HAS_PERMIT_SECRETS == 'true'
       # checkgotest fails a test step in which a test fails or skips, such as every
-      # acceptance test when TF_ACC is not set, or in which no test runs. No test in
-      # internal/provider skips on Terraform 1.0 to 1.4. The steps leave out the
-      # TestAccProjectKey and TestAccOrgKey tests, which need a project-level or an
-      # organization-level API key the legs do not have.
+      # acceptance test when TF_ACC is not set, or in which no test runs.
       - name: Build checkgotest
         if: env.HAS_PERMIT_SECRETS == 'true'
         run: go build -o "$RUNNER_TEMP/checkgotest" ./internal/acctest/checkgotest
-
-      # Each leg runs the one step below whose if matches its label: its id starts
-      # with tests- and it passes the leg's own API key.
-      - name: Run tests with Terraform 1.0
-        id: tests-1-0
-        if: env.HAS_PERMIT_SECRETS == 'true' && matrix.terraform == '1.0.*'
-        env:
-          TF_ACC: "1"
-          PERMITIO_API_KEY: ${{ secrets.PERMITIO_API_KEY_1_0 }}
-          PERMITIO_TIMEOUT: 20
-        run: |
-          # The test output carries Permit API responses, so it prints inside stop-commands.
-          token=$(openssl rand -hex 16)
-          status=0
-          echo "::stop-commands::${token}"
-          go test -count=1 -json -cover -coverpkg=./... -skip '^TestAcc(ProjectKey|OrgKey)' \
-            ./internal/provider/ |
-            "$RUNNER_TEMP/checkgotest" || status=$?
-          echo "::${token}::"
-          exit "$status"
-
-      - name: Run tests with Terraform 1.1
-        id: tests-1-1
-        if: env.HAS_PERMIT_SECRETS == 'true' && matrix.terraform == '1.1.*'
-        env:
-          TF_ACC: "1"
-          PERMITIO_API_KEY: ${{ secrets.PERMITIO_API_KEY_1_1 }}
-          PERMITIO_TIMEOUT: 20
-        run: |
-          # The test output carries Permit API responses, so it prints inside stop-commands.
-          token=$(openssl rand -hex 16)
-          status=0
-          echo "::stop-commands::${token}"
-          go test -count=1 -json -cover -coverpkg=./... -skip '^TestAcc(ProjectKey|OrgKey)' \
-            ./internal/provider/ |
-            "$RUNNER_TEMP/checkgotest" || status=$?
-          echo "::${token}::"
-          exit "$status"
-
-      - name: Run tests with Terraform 1.2
-        id: tests-1-2
-        if: env.HAS_PERMIT_SECRETS == 'true' && matrix.terraform == '1.2.*'
-        env:
-          TF_ACC: "1"
-          PERMITIO_API_KEY: ${{ secrets.PERMITIO_API_KEY_1_2 }}
-          PERMITIO_TIMEOUT: 20
-        run: |
-          # The test output carries Permit API responses, so it prints inside stop-commands.
-          token=$(openssl rand -hex 16)
-          status=0
-          echo "::stop-commands::${token}"
-          go test -count=1 -json -cover -coverpkg=./... -skip '^TestAcc(ProjectKey|OrgKey)' \
-            ./internal/provider/ |
-            "$RUNNER_TEMP/checkgotest" || status=$?
-          echo "::${token}::"
-          exit "$status"
-
-      - name: Run tests with Terraform 1.3
-        id: tests-1-3
-        if: env.HAS_PERMIT_SECRETS == 'true' && matrix.terraform == '1.3.*'
-        env:
-          TF_ACC: "1"
-          PERMITIO_API_KEY: ${{ secrets.PERMITIO_API_KEY_1_3 }}
-          PERMITIO_TIMEOUT: 20
-        run: |
-          # The test output carries Permit API responses, so it prints inside stop-commands.
-          token=$(openssl rand -hex 16)
-          status=0
-          echo "::stop-commands::${token}"
-          go test -count=1 -json -cover -coverpkg=./... -skip '^TestAcc(ProjectKey|OrgKey)' \
-            ./internal/provider/ |
-            "$RUNNER_TEMP/checkgotest" || status=$?
-          echo "::${token}::"
-          exit "$status"
-
-      - name: Run tests with Terraform 1.4
-        id: tests-1-4
-        if: env.HAS_PERMIT_SECRETS == 'true' && matrix.terraform == '1.4.*'
-        env:
-          TF_ACC: "1"
-          PERMITIO_API_KEY: ${{ secrets.PERMITIO_API_KEY_1_4 }}
-          PERMITIO_TIMEOUT: 20
-        run: |
-          # The test output carries Permit API responses, so it prints inside stop-commands.
-          token=$(openssl rand -hex 16)
-          status=0
-          echo "::stop-commands::${token}"
-          go test -count=1 -json -cover -coverpkg=./... -skip '^TestAcc(ProjectKey|OrgKey)' \
-            ./internal/provider/ |
-            "$RUNNER_TEMP/checkgotest" || status=$?
-          echo "::${token}::"
-          exit "$status"
-
-      # A leg whose label no test step matches would pass without a test. Exits 2 when
-      # no step whose id starts with tests- ran, and 1 when more than one did.
-      - name: Check that one test step ran
+      # Exports the environment's key to the steps after it as PERMITIO_API_KEY, and the
+      # environment's and its project's IDs as TF_ACC_ENVIRONMENT_ID and TF_ACC_PROJECT_ID
+      # for the delete step. The key is masked in the log.
+      - name: Create the scratch environment
         if: env.HAS_PERMIT_SECRETS == 'true'
         env:
-          LABEL: ${{ matrix.terraform }}
-          STEPS: ${{ toJSON(steps) }}
-        run: .github/scripts/ci-check-test-step.sh
+          PERMITIO_PROJECT_API_KEY: ${{ secrets.PERMITIO_PROJECT_API_KEY }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: .github/scripts/ci-acc-environment-create.sh
+      # The TestAccProjectKey and TestAccOrgKey tests need their own keys, so the steps
+      # below leave them out by name and run them in steps of their own.
+      - name: Run the acceptance tests
+        if: env.HAS_PERMIT_SECRETS == 'true'
+        env:
+          TF_ACC: "1"
+          PERMITIO_TIMEOUT: 20
+        run: |
+          # The test output carries Permit API responses, so it prints inside stop-commands.
+          token=$(openssl rand -hex 16)
+          status=0
+          echo "::stop-commands::${token}"
+          go test -count=1 -json -cover -coverpkg=./... -skip '^TestAcc(ProjectKey|OrgKey)' \
+            ./internal/provider/ |
+            "$RUNNER_TEMP/checkgotest" || status=$?
+          echo "::${token}::"
+          exit "$status"
+      - name: Run the project-key acceptance tests
+        if: env.HAS_PERMIT_SECRETS == 'true'
+        env:
+          TF_ACC: "1"
+          PERMITIO_PROJECT_API_KEY: ${{ secrets.PERMITIO_PROJECT_API_KEY }}
+          PERMITIO_TIMEOUT: 20
+        run: |
+          # The test output carries Permit API responses, so it prints inside stop-commands.
+          token=$(openssl rand -hex 16)
+          status=0
+          echo "::stop-commands::${token}"
+          go test -count=1 -json -cover -coverpkg=./... -run '^TestAccProjectKey' \
+            ./internal/provider/ |
+            "$RUNNER_TEMP/checkgotest" || status=$?
+          echo "::${token}::"
+          exit "$status"
+      - name: Run the organization-key acceptance tests
+        if: env.HAS_PERMIT_SECRETS == 'true' && env.HAS_ORG_KEY == 'true'
+        env:
+          TF_ACC: "1"
+          PERMITIO_ORG_API_KEY: ${{ secrets.PERMITIO_ORG_API_KEY }}
+          PERMITIO_TIMEOUT: 20
+        run: |
+          # The test output carries Permit API responses, so it prints inside stop-commands.
+          token=$(openssl rand -hex 16)
+          status=0
+          echo "::stop-commands::${token}"
+          go test -count=1 -json -cover -coverpkg=./... -run '^TestAccOrgKey' \
+            ./internal/provider/ |
+            "$RUNNER_TEMP/checkgotest" || status=$?
+          echo "::${token}::"
+          exit "$status"
+      # Runs after a failed test too, and after a failed create step that already recorded
+      # the environment's ID. A failure here is a warning, and the weekly sweep removes an
+      # environment that a failed delete leaves behind.
+      - name: Delete the scratch environment
+        if: always() && env.TF_ACC_ENVIRONMENT_ID != ''
+        env:
+          PERMITIO_PROJECT_API_KEY: ${{ secrets.PERMITIO_PROJECT_API_KEY }}
+        run: .github/scripts/ci-acc-environment-delete.sh
 
   # The migration skill's tests (skill.yml), on every event like the other jobs, so
   # CI gates them and a release runs them through its call of this workflow.

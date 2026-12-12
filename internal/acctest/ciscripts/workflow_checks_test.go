@@ -237,64 +237,6 @@ func TestCheckDeclaredVersionsNeedsTheLegs(t *testing.T) {
 	wantResult(t, got, 2, "No Terraform or OpenTofu legs read")
 }
 
-const testStepScript = "ci-check-test-step.sh"
-
-// stepsJSON is the toJSON(steps) of a job whose steps have the given outcomes.
-func stepsJSON(t *testing.T, outcomes map[string]string) string {
-	t.Helper()
-	steps := map[string]map[string]string{}
-	for id, outcome := range outcomes {
-		steps[id] = map[string]string{"outcome": outcome}
-	}
-	data, err := json.Marshal(steps)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(data)
-}
-
-func TestCheckTestStepRunsExactlyOne(t *testing.T) {
-	cases := map[string]struct {
-		steps      string
-		wantCode   int
-		wantOutput string
-	}{
-		"one test step ran": {
-			steps: stepsJSON(t, map[string]string{
-				"tests-1-0": "success", "setup": "success", "tests-1-1": "skipped",
-			}),
-			wantCode:   0,
-			wantOutput: "ran its tests in step tests-1-0",
-		},
-		"no test step ran": {
-			steps: stepsJSON(t, map[string]string{
-				"tests-1-0": "skipped", "setup": "success",
-			}),
-			wantCode:   2,
-			wantOutput: "No test step ran for Terraform 1.0.*",
-		},
-		"two test steps ran": {
-			steps: stepsJSON(t, map[string]string{
-				"tests-1-0": "success", "tests-1-1": "success",
-			}),
-			wantCode:   1,
-			wantOutput: "give each label one step",
-		},
-		"the steps are not JSON": {
-			steps:      "{",
-			wantCode:   2,
-			wantOutput: "Could not read the step outcomes",
-		},
-	}
-	for name, tc := range cases {
-		t.Run(name, func(t *testing.T) {
-			got := runScript(t, t.TempDir(), testStepScript,
-				[]string{"LABEL=1.0.*", "STEPS=" + tc.steps})
-			wantResult(t, got, tc.wantCode, tc.wantOutput)
-		})
-	}
-}
-
 const neededJobsScript = "ci-check-needed-jobs.sh"
 
 // neededJobs is the toJSON(needs) of CI, with each job's result.
