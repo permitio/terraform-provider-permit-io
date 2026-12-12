@@ -278,6 +278,81 @@ func TestAPIErrorDetailRedactsCredentials(t *testing.T) {
 	}
 }
 
+// TestAPIErrorDetailHidesValuesInBodiesWithoutAMessage gives APIErrorDetail error
+// bodies that have no message and no validation detail of the usual shape, each
+// holding a value that must not be shown: a submitted value that the API echoes
+// under "input", a credential in a document that is not valid JSON, or an API key
+// written with a JSON escape in a member that a later duplicate replaces. The body
+// is shown, if at all, as the decoded document, compact and without "input".
+func TestAPIErrorDetailHidesValuesInBodiesWithoutAMessage(t *testing.T) {
+	useProviderAPIKey(t, fakeKey)
+	const value = "h34der-v4lue"
+	escapedKey := jsonEscaped(fakeKey, "f")
+	escapedPermitKey := jsonEscaped("permit_key_FAKEdup0123", "p")
+	const status = "422 Unprocessable Entity"
+	tests := []struct {
+		name, body, want string
+	}{
+		{
+			"input in a detail object",
+			`{"detail":{"input":"` + value + `"}}`,
+			status + `: {"detail":{}}`,
+		},
+		{
+			"message of a detail object",
+			`{"detail":{"message":"Header value is not allowed","input":"` + value + `"}}`,
+			status + ": Header value is not allowed",
+		},
+		{
+			"input in a problem whose message is not a string",
+			`{"detail":[{"loc":["body","secret","X-Custom"],"msg":1,"input":"` + value + `"}]}`,
+			status + `: {"detail":[{"loc":["body","secret","X-Custom"],"msg":1}]}`,
+		},
+		{
+			"input in a problem whose location is not a list",
+			`{"detail":[{"loc":"body.secret","msg":"bad","input":"` + value + `"}]}`,
+			status + `: {"detail":[{"loc":"body.secret","msg":"bad"}]}`,
+		},
+		{"truncated document", `{"secret": "` + value + `"`, status},
+		{"document with a trailing comma", `{"secret": "` + value + `",}`, status},
+		{
+			"escaped API key in a duplicate member",
+			`{"note":"` + escapedKey + `","note":"x"}`,
+			status + `: {"note":"x"}`,
+		},
+		{
+			"escaped permit_key_ value in a duplicate member inside a list",
+			`[{"note":"` + escapedPermitKey + `","note":"x"}]`,
+			status + `: [{"note":"x"}]`,
+		},
+		{"plain text", "upstream answered " + fakeKey, status + ": upstream answered [REDACTED]"},
+	}
+
+	for _, tt := range tests {
+		for _, kind := range []struct {
+			name string
+			err  error
+		}{
+			{"SDK", sdkErrorWithBody(t, http.StatusUnprocessableEntity, tt.body)},
+			{"own request", NewAPIStatusError(http.StatusUnprocessableEntity,
+				[]byte(tt.body), fakeKey)},
+		} {
+			t.Run(tt.name+"/"+kind.name, func(t *testing.T) {
+				got := APIErrorDetail("update", "proxy config", "billing", kind.err)
+				want := `Unable to update proxy config "billing": ` + tt.want
+				if got != want {
+					t.Errorf("APIErrorDetail =\n%q, want\n%q", got, want)
+				}
+				for _, hidden := range []string{value, escapedKey, escapedPermitKey} {
+					if strings.Contains(got, hidden) {
+						t.Errorf("APIErrorDetail shows %q: %q", hidden, got)
+					}
+				}
+			})
+		}
+	}
+}
+
 // TestNewAPIStatusErrorRedactsCredentials checks that the error of the provider's
 // own request holds no credential, so its text shows none wherever it is printed.
 func TestNewAPIStatusErrorRedactsCredentials(t *testing.T) {

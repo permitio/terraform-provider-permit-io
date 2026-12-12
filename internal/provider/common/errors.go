@@ -167,9 +167,17 @@ func findAPIResponse(err error) (status int, body, apiErrText string) {
 
 // apiMessage returns the message of an API error body: the "message" of the
 // Permit API's error details, the "detail" of a validation error, or else the
-// whole body.
+// whole body. A body that is a JSON document is shown as bodyDocument gives it,
+// and one that only looks like a JSON document is not shown at all, since
+// redaction by field name could not read it.
 func apiMessage(body string) string {
 	body = strings.TrimSpace(body)
+	if !json.Valid([]byte(body)) {
+		if strings.HasPrefix(body, "{") || strings.HasPrefix(body, "[") {
+			return ""
+		}
+		return shorten(body)
+	}
 	var fields struct {
 		Message string          `json:"message"`
 		Detail  json.RawMessage `json:"detail"`
@@ -182,16 +190,59 @@ func apiMessage(body string) string {
 			return shorten(detail)
 		}
 	}
-	return shorten(body)
+	return shorten(bodyDocument(body))
+}
+
+// bodyDocument returns the JSON document body decoded and encoded again, compact,
+// without its members named "input" at any depth, where a validation error echoes
+// the value it rejected, which can be a header value or a private key. Decoding
+// also drops the earlier of two members with the same name and removes JSON
+// escapes, so an API key written with escapes is plain text that the caller's
+// redaction finds. It returns "" when body cannot be decoded or encoded.
+func bodyDocument(body string) string {
+	decoder := json.NewDecoder(strings.NewReader(body))
+	decoder.UseNumber()
+	var document any
+	if decoder.Decode(&document) != nil {
+		return ""
+	}
+	encoded, err := encodeJSON(withoutInputs(document))
+	if err != nil {
+		return ""
+	}
+	return encoded
+}
+
+// withoutInputs returns value with every object member named "input" removed, at
+// any depth.
+func withoutInputs(value any) any {
+	switch typed := value.(type) {
+	case map[string]any:
+		delete(typed, "input")
+		for name, item := range typed {
+			typed[name] = withoutInputs(item)
+		}
+	case []any:
+		for i, item := range typed {
+			typed[i] = withoutInputs(item)
+		}
+	}
+	return value
 }
 
 // validationDetail returns the "detail" of a validation error body, which is a
-// string or a list of problems, each with a field's location and a message. A list
-// is returned as "location: message" pairs.
+// string, an object with a message, or a list of problems, each with a field's
+// location and a message. A list is returned as "location: message" pairs.
 func validationDetail(detail json.RawMessage) string {
 	var text string
 	if json.Unmarshal(detail, &text) == nil {
 		return text
+	}
+	var object struct {
+		Message string `json:"message"`
+	}
+	if json.Unmarshal(detail, &object) == nil {
+		return object.Message
 	}
 	var problems []struct {
 		Loc []any  `json:"loc"`
