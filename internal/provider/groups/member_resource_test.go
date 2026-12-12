@@ -280,31 +280,6 @@ func TestGroupMemberListFailsTheCreate(t *testing.T) {
 	stop()
 }
 
-// TestGroupMemberRemovedOutsideTerraform removes the user from the group outside
-// Terraform, and checks that the next plan adds the user again.
-func TestGroupMemberRemovedOutsideTerraform(t *testing.T) {
-	m := mockpermit.New(t, memberRoutes...)
-
-	resource.UnitTest(t, resource.TestCase{
-		ProtoV6ProviderFactories: providerFactories,
-		CheckDestroy:             m.CheckEmpty,
-		Steps: []resource.TestStep{
-			{Config: memberConfig},
-			{
-				PreConfig: func() { m.DeleteStored("group_members/group:engineering:alice") },
-				Config:    memberConfig,
-				ConfigPlanChecks: resource.ConfigPlanChecks{
-					PreApply: []plancheck.PlanCheck{
-						plancheck.ExpectResourceAction(memberAddress,
-							plancheck.ResourceActionCreate),
-					},
-				},
-				Check: checkRequestCount(m, http.MethodPut, aliceMemberPath, 2),
-			},
-		},
-	})
-}
-
 // TestGroupMemberUserThatIsADotSegment checks that a user key of "." or "..", which
 // a request path would take as a dot segment, fails the plan.
 func TestGroupMemberUserThatIsADotSegment(t *testing.T) {

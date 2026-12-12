@@ -11,7 +11,8 @@ import (
 
 // immutableAttributesCase is a resource type with attributes the Permit API cannot
 // change in place, while it updates the others: a key names the object in the
-// update URL, and a PATCH cannot move a resource set to another resource.
+// update URL, and a PATCH cannot move a resource set, a role or a resource instance
+// to another resource or tenant.
 type immutableAttributesCase struct {
 	resourceType string
 	routes       []mockpermit.Routes
@@ -316,6 +317,64 @@ resource "permitio_policy_repo" "this" {
 				{"credentials.username", "deploy"}, {"credentials.private_key", "second key"},
 				{"credentials.public_key", "ssh-ed25519 B"},
 				{"project", mockpermit.OtherProjectKey},
+			},
+		},
+		{
+			resourceType: "permitio_role",
+			routes: []mockpermit.Routes{
+				mockpermit.Resources, mockpermit.Roles, mockpermit.ResourceRoles,
+			},
+			config: func(v map[string]string) string {
+				scope := ""
+				if v["resource"] != "" {
+					scope = fmt.Sprintf("  resource    = permitio_resource.%s.key\n", v["resource"])
+				}
+				return documentAndFolderConfig + fmt.Sprintf(`
+resource "permitio_role" "this" {
+  key         = %q
+  name        = "Editor"
+  permissions = []
+  extends     = []
+%s}
+`, v["key"], scope)
+			},
+			base: map[string]string{"key": "editor", "resource": ""},
+			// The role starts top-level, becomes a document role, then a folder role.
+			changes: []attributeChange{
+				{"key", "writer"}, {"resource", "document"}, {"resource", "folder"},
+			},
+		},
+		{
+			resourceType: "permitio_tenant",
+			routes:       []mockpermit.Routes{mockpermit.Tenants},
+			config: func(v map[string]string) string {
+				return fmt.Sprintf(`
+resource "permitio_tenant" "this" {
+  key  = %q
+  name = "Acme"
+}
+`, v["key"])
+			},
+			base:    map[string]string{"key": "acme"},
+			changes: []attributeChange{{"key", "globex"}},
+		},
+		{
+			resourceType: "permitio_resource_instance",
+			routes: []mockpermit.Routes{
+				mockpermit.Resources, mockpermit.Tenants, mockpermit.ResourceInstances,
+			},
+			config: func(v map[string]string) string {
+				return documentAndFolderConfig + tenantsConfig + fmt.Sprintf(`
+resource "permitio_resource_instance" "this" {
+  key      = %q
+  resource = permitio_resource.%s.key
+  tenant   = permitio_tenant.%s.key
+}
+`, v["key"], v["resource"], v["tenant"])
+			},
+			base: map[string]string{"key": "handbook", "resource": "document", "tenant": "acme"},
+			changes: []attributeChange{
+				{"key", "guide"}, {"resource", "folder"}, {"tenant", "globex"},
 			},
 		},
 	}

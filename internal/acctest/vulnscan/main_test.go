@@ -650,16 +650,24 @@ func TestSlackMessageLinksAndCapsFindings(t *testing.T) {
 	}
 }
 
-func TestSlackMessageNotWritableExits2(t *testing.T) {
-	scanner := &fakeScanner{results: map[string]result{
-		"./...": {stdout: fixture(t, "source-clean.json")},
-	}}
-	slack := filepath.Join(t.TempDir(), "missing-dir", "slack.txt")
-	code, _, stderr := runSplit(t, scanner, "-mode", "source", "-slack", slack, "./...")
-	if code != exitDidNotRun {
-		t.Fatalf("exit %d, want %d", code, exitDidNotRun)
+// TestMessageFileNotWritableExits2 gives -slack and then -comment a file in a
+// directory that does not exist, and checks that the scan exits 2 and names the
+// message it could not write.
+func TestMessageFileNotWritableExits2(t *testing.T) {
+	messages := map[string]string{"-slack": "slack message", "-comment": "comment message"}
+	for flag, message := range messages {
+		t.Run(flag, func(t *testing.T) {
+			scanner := &fakeScanner{results: map[string]result{
+				"./...": {stdout: fixture(t, "source-clean.json")},
+			}}
+			file := filepath.Join(t.TempDir(), "missing-dir", "message.txt")
+			code, _, stderr := runSplit(t, scanner, "-mode", "source", flag, file, "./...")
+			if code != exitDidNotRun {
+				t.Fatalf("exit %d, want %d", code, exitDidNotRun)
+			}
+			assertContains(t, stderr, message, "DID NOT COMPLETE")
+		})
 	}
-	assertContains(t, stderr, "slack message", "DID NOT COMPLETE")
 }
 
 func TestCommentMessageForEachVerdict(t *testing.T) {
@@ -749,18 +757,6 @@ func TestCommentMessageCapsFindings(t *testing.T) {
 	if strings.Contains(comment, "GO-2026-000P") {
 		t.Errorf("the comment lists the sixteenth finding; it lists %d at most", slackMaxFindings)
 	}
-}
-
-func TestCommentMessageNotWritableExits2(t *testing.T) {
-	scanner := &fakeScanner{results: map[string]result{
-		"./...": {stdout: fixture(t, "source-clean.json")},
-	}}
-	comment := filepath.Join(t.TempDir(), "missing-dir", "comment.md")
-	code, _, stderr := runSplit(t, scanner, "-mode", "source", "-comment", comment, "./...")
-	if code != exitDidNotRun {
-		t.Fatalf("exit %d, want %d", code, exitDidNotRun)
-	}
-	assertContains(t, stderr, "comment message", "DID NOT COMPLETE")
 }
 
 func TestCommentMessageSaysWhenGovulncheckFoundVulnerabilitiesWithoutAList(t *testing.T) {

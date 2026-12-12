@@ -1069,41 +1069,41 @@ func groupRole(role, resource, instance string) string {
 		role, resource, instance)
 }
 
-// TestCheckDestroyRejectsUnknownType checks that an object of a type the destroy
-// check does not know fails the check rather than passing unchecked.
-func TestCheckDestroyRejectsUnknownType(t *testing.T) {
-	requests := newFakePermitAPI(t, nil)
-	state := testState(map[string]*terraform.ResourceState{
-		"permitio_unknown.a": testResourceState("permitio_unknown",
-			map[string]string{"key": "tfacc-1-a"}),
-	})
-
-	err := testAccCheckDestroy(state)
-
-	const want = "no destroy check for resource type permitio_unknown"
-	if err == nil || !strings.Contains(err.Error(), want) {
-		t.Fatalf("testAccCheckDestroy() = %v, want an error containing %q", err, want)
+// TestCheckDestroyFailsWithoutSendingRequests checks that the destroy check fails
+// before it sends a request: on an object of a type it does not know, rather than
+// passing it unchecked, and when it cannot build its client.
+func TestCheckDestroyFailsWithoutSendingRequests(t *testing.T) {
+	tests := []struct {
+		name, resourceType, timeout, want string
+	}{
+		{
+			name: "unknown type", resourceType: "permitio_unknown",
+			want: "no destroy check for resource type permitio_unknown",
+		},
+		{
+			name: "malformed timeout", resourceType: "permitio_resource", timeout: "soon",
+			want: "building the client for the destroy check",
+		},
 	}
-	if got := requests(); len(got) != 0 {
-		t.Errorf("requests = %q, want none", got)
-	}
-}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			requests := newFakePermitAPI(t, nil)
+			if tt.timeout != "" {
+				t.Setenv("PERMITIO_TIMEOUT", tt.timeout)
+			}
+			state := testState(map[string]*terraform.ResourceState{
+				tt.resourceType + ".a": testResourceState(tt.resourceType,
+					map[string]string{"key": "tfacc-1-a"}),
+			})
 
-func TestCheckDestroyRejectsMalformedTimeout(t *testing.T) {
-	requests := newFakePermitAPI(t, nil)
-	t.Setenv("PERMITIO_TIMEOUT", "soon")
-	state := testState(map[string]*terraform.ResourceState{
-		"permitio_resource.doc": testResourceState("permitio_resource",
-			map[string]string{"key": "tfacc-1-doc"}),
-	})
+			err := testAccCheckDestroy(state)
 
-	err := testAccCheckDestroy(state)
-
-	const want = "building the client for the destroy check"
-	if err == nil || !strings.Contains(err.Error(), want) {
-		t.Fatalf("testAccCheckDestroy() = %v, want an error containing %q", err, want)
-	}
-	if got := requests(); len(got) != 0 {
-		t.Errorf("requests = %q, want none", got)
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("testAccCheckDestroy() = %v, want an error containing %q", err, tt.want)
+			}
+			if got := requests(); len(got) != 0 {
+				t.Errorf("requests = %q, want none", got)
+			}
+		})
 	}
 }

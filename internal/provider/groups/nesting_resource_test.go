@@ -247,33 +247,6 @@ resource "permitio_group_nesting" "engineering_platform" {
 	})
 }
 
-// TestGroupNestingRemovedOutsideTerraform undoes the nesting outside Terraform, and
-// checks that the next plan nests the group again.
-func TestGroupNestingRemovedOutsideTerraform(t *testing.T) {
-	m := mockpermit.New(t, nestingRoutes...)
-
-	resource.UnitTest(t, resource.TestCase{
-		ProtoV6ProviderFactories: providerFactories,
-		CheckDestroy:             m.CheckEmpty,
-		Steps: []resource.TestStep{
-			{Config: nestingConfig},
-			{
-				PreConfig: func() {
-					m.DeleteStored("group_links/group:engineering:group:platform")
-				},
-				Config: nestingConfig,
-				ConfigPlanChecks: resource.ConfigPlanChecks{
-					PreApply: []plancheck.PlanCheck{
-						plancheck.ExpectResourceAction(nestingAddress,
-							plancheck.ResourceActionCreate),
-					},
-				},
-				Check: checkRequestCount(m, http.MethodPut, childPath, 2),
-			},
-		},
-	})
-}
-
 // TestGroupNestingGoneBeforeTheDelete undoes the nesting outside Terraform between
 // the refresh and the request that undoes it, which the server answers with 422,
 // and checks that the destroy takes the nesting the parent no longer lists as

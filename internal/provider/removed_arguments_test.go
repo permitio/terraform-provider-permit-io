@@ -55,7 +55,7 @@ var removedArgumentExemptions = map[string]string{
 	"permitio_relationship_tuple.tenant": "names the tuple's tenant, which a configured " +
 		"change replaces; left out, it takes the instances' tenant",
 	"permitio_role.resource": "names the role's resource: removing it replaces the role " +
-		"with a top-level role, as TestKeyAndScopeChangesForceReplacement checks",
+		"with a top-level role, as TestImmutableAttributesForceReplacement checks",
 	"permitio_api_key.name": "Permit cannot update an API key, so removing the name " +
 		"replaces the key, as TestAPIKeyChangesReplace checks for a change",
 	"permitio_api_key.project": "names what the key belongs to, which object_type " +

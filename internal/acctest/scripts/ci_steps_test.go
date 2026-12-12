@@ -119,31 +119,30 @@ func docsRepo(t *testing.T) string {
 	})
 }
 
-func TestValidateDocPagesPassesWhenBothValidate(t *testing.T) {
-	bin := stubCommands(t, map[string]string{"go": goStub})
-	got := runWithPath(t, docsRepo(t), bin, "ci-validate-doc-pages.sh", map[string]string{})
-	if got.code != 0 {
-		t.Fatalf("exit %d, want 0; stderr:\n%s", got.code, got.stderr)
+// TestValidateDocPages runs the doc page check with a tfplugindocs that accepts
+// the templates and the pages, then with one that rejects the templates, and then
+// with one that rejects the pages, and checks that only the first passes.
+func TestValidateDocPages(t *testing.T) {
+	tests := []struct {
+		name     string
+		env      map[string]string
+		wantPass bool
+	}{
+		{name: "both validate", env: map[string]string{}, wantPass: true},
+		{name: "templates rejected", env: map[string]string{"STUB_VALIDATE": "1"}},
+		{name: "pages rejected", env: map[string]string{"STUB_PAGES": "1"}},
 	}
-}
-
-func TestValidateDocPagesFailsWhenTheTemplatesDoNotValidate(t *testing.T) {
-	bin := stubCommands(t, map[string]string{"go": goStub})
-	got := runWithPath(t, docsRepo(t), bin, "ci-validate-doc-pages.sh", map[string]string{
-		"STUB_VALIDATE": "1",
-	})
-	if got.code == 0 {
-		t.Fatal("exit 0, want a failure when tfplugindocs rejects the templates")
-	}
-}
-
-func TestValidateDocPagesFailsWhenThePagesDoNotValidate(t *testing.T) {
-	bin := stubCommands(t, map[string]string{"go": goStub})
-	got := runWithPath(t, docsRepo(t), bin, "ci-validate-doc-pages.sh", map[string]string{
-		"STUB_PAGES": "1",
-	})
-	if got.code == 0 {
-		t.Fatal("exit 0, want a failure when tfplugindocs rejects the pages")
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			bin := stubCommands(t, map[string]string{"go": goStub})
+			got := runWithPath(t, docsRepo(t), bin, "ci-validate-doc-pages.sh", tt.env)
+			if tt.wantPass && got.code != 0 {
+				t.Fatalf("exit %d, want 0; stderr:\n%s", got.code, got.stderr)
+			}
+			if !tt.wantPass && got.code == 0 {
+				t.Fatalf("exit 0 with the %s, want a failure", tt.name)
+			}
+		})
 	}
 }
 

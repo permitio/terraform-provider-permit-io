@@ -115,10 +115,18 @@ func TestPrintGuardedResumesCommandsWhenAFileIsMissing(t *testing.T) {
 	}
 }
 
-func TestPrintGuardedNeedsAFile(t *testing.T) {
-	got := run(t, "", "report-print-guarded.sh", nil)
-	if got.code != 2 {
-		t.Fatalf("exit %d, want 2", got.code)
+// TestScriptsExit2WithoutTheirArgument runs each script that takes a file or a
+// command without it, and checks that it exits 2.
+func TestScriptsExit2WithoutTheirArgument(t *testing.T) {
+	for _, script := range []string{
+		"report-print-guarded.sh", "report-run-guarded.sh", "report-release-notice.sh",
+	} {
+		t.Run(script, func(t *testing.T) {
+			got := run(t, "", script, nil)
+			if got.code != 2 {
+				t.Fatalf("exit %d, want 2", got.code)
+			}
+		})
 	}
 }
 
@@ -132,13 +140,6 @@ func TestRunGuardedKeepsTheCommandsExitCodeAndGuardsItsOutput(t *testing.T) {
 	want := fmt.Sprintf("::stop-commands::%s\n::warning::planted\nplain\n::%s::\n", token, token)
 	if got.stdout != want {
 		t.Errorf("stdout %q, want %q", got.stdout, want)
-	}
-}
-
-func TestRunGuardedNeedsACommand(t *testing.T) {
-	got := run(t, "", "report-run-guarded.sh", nil)
-	if got.code != 2 {
-		t.Fatalf("exit %d, want 2", got.code)
 	}
 }
 
@@ -474,13 +475,6 @@ func TestReleaseNoticeNeedsItsResults(t *testing.T) {
 		t.Fatalf("exit %d, want 1", got.code)
 	}
 	assertContains(t, got.stderr, "RESULTS is not set")
-}
-
-func TestReleaseNoticeNeedsOneFile(t *testing.T) {
-	got := run(t, "", "report-release-notice.sh", nil)
-	if got.code != 2 {
-		t.Fatalf("exit %d, want 2", got.code)
-	}
 }
 
 func TestInstallGoReleaserNeedsTheToolVersionsFile(t *testing.T) {

@@ -536,7 +536,7 @@ resource "permitio_resource_instance_role_assignment" "alice" {
 			name: "group resource instance role assignment",
 			routes: []mockpermit.Routes{
 				mockpermit.Resources, mockpermit.ResourceRoles, mockpermit.Tenants,
-				mockpermit.TenantList, mockpermit.ResourceInstances, mockpermit.GroupRoles,
+				mockpermit.ResourceInstances, mockpermit.GroupRoles,
 			},
 			setup: func(m *mockpermit.Server) { m.AddGroup("readers", "acme") },
 			config: documentResourceConfig + acmeTenantConfig + handbookInstanceConfig +

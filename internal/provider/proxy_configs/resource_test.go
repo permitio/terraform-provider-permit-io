@@ -320,59 +320,67 @@ func TestProxyConfigRegexURLType(t *testing.T) {
 	})
 }
 
-// TestProxyConfigRejectsURLType checks that a plan fails on a url_type other than
-// regex, before the provider sends anything: the API takes only regex, or no
-// url_type for a URL.
-func TestProxyConfigRejectsURLType(t *testing.T) {
+// TestProxyConfigRejectsValuesTheAPIDoesNotTake checks that a plan fails, before
+// the provider sends anything, on a value the API does not take: a url_type other
+// than regex, as the API takes only regex or no url_type for a URL; an http_method
+// that is not one of the lower-case methods; an auth_mechanism the API does not
+// take, in another case included; and a header of auth_secret.headers whose value
+// is null.
+func TestProxyConfigRejectsValuesTheAPIDoesNotTake(t *testing.T) {
 	m := mockpermit.New(t, mockpermit.ProxyConfigs)
-
+	headers := `headers = { "x-api-key" = "example-api-key" }`
+	type rejectCase struct {
+		name, config, wantError string
+	}
+	var cases []rejectCase
 	for _, urlType := range []string{"", "Regex", "glob"} {
-		t.Run(fmt.Sprintf("%q", urlType), func(t *testing.T) {
-			resource.UnitTest(t, resource.TestCase{
-				ProtoV6ProviderFactories: providerFactories,
-				Steps: []resource.TestStep{
-					{
-						Config: proxyConfigWithRules(fmt.Sprintf(`
+		cases = append(cases, rejectCase{
+			name: fmt.Sprintf("url_type %q", urlType),
+			config: proxyConfigWithRules(fmt.Sprintf(`
     {
       url         = "https://billing.example.com/v1/invoices"
       url_type    = %q
       http_method = "get"
       resource    = "invoice"
     },`, urlType)),
-						ExpectError: regexp.MustCompile(
-							`url_type\s+value\s+must\s+be\s+one\s+of:\s+\["regex"\]`),
-					},
-				},
-			})
+			wantError: `url_type\s+value\s+must\s+be\s+one\s+of:\s+\["regex"\]`,
 		})
 	}
-
-	if requests := m.Requests(http.MethodPost, proxyConfigsPath); len(requests) != 0 {
-		t.Errorf("the provider sent %d creates, want none", len(requests))
-	}
-}
-
-// TestProxyConfigRejectsHTTPMethod checks that a plan fails on an http_method the
-// API does not take, before the provider sends anything: the API takes only the
-// lower-case methods.
-func TestProxyConfigRejectsHTTPMethod(t *testing.T) {
-	m := mockpermit.New(t, mockpermit.ProxyConfigs)
-
 	for _, method := range []string{"", "GET", "trace"} {
-		t.Run(fmt.Sprintf("%q", method), func(t *testing.T) {
-			resource.UnitTest(t, resource.TestCase{
-				ProtoV6ProviderFactories: providerFactories,
-				Steps: []resource.TestStep{
-					{
-						Config: proxyConfigWithRules(fmt.Sprintf(`
+		cases = append(cases, rejectCase{
+			name: fmt.Sprintf("http_method %q", method),
+			config: proxyConfigWithRules(fmt.Sprintf(`
     {
       url         = "https://billing.example.com/v1/invoices"
       http_method = %q
       resource    = "invoice"
     },`, method)),
-						ExpectError: regexp.MustCompile(`http_method\s+value\s+must\s+be\s+one\s+of:` +
-							`\s+\["get"\s+"post"\s+"put"\s+"patch"\s+"delete"\s+"head"\s+"options"\]`),
-					},
+			wantError: `http_method\s+value\s+must\s+be\s+one\s+of:` +
+				`\s+\["get"\s+"post"\s+"put"\s+"patch"\s+"delete"\s+"head"\s+"options"\]`,
+		})
+	}
+	for _, mechanism := range []string{"", "Digest", "headers", "BEARER"} {
+		cases = append(cases, rejectCase{
+			name:   fmt.Sprintf("auth_mechanism %q", mechanism),
+			config: proxyConfigWithSecret(mechanism, headers, invoicesGet.hcl()),
+			wantError: `auth_mechanism\s+must\s+be\s+Bearer,\s+Basic\s+or\s+Headers,` +
+				`\s+got\s+` + mechanism,
+		})
+	}
+	cases = append(cases, rejectCase{
+		name: "null header",
+		config: proxyConfigWithSecret("Headers",
+			`headers = { "x-api-key" = "example-api-key", "x-tenant" = null }`,
+			invoicesGet.hcl()),
+		wantError: `Null\s+header\s+value(.|\n)*auth_secret.headers\["x-tenant"\]\s+is\s+null`,
+	})
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			resource.UnitTest(t, resource.TestCase{
+				ProtoV6ProviderFactories: providerFactories,
+				Steps: []resource.TestStep{
+					{Config: c.config, ExpectError: regexp.MustCompile(c.wantError)},
 				},
 			})
 		})
@@ -526,56 +534,6 @@ func TestProxyConfigHeadersAuth(t *testing.T) {
 	})
 
 	m.AssertAllRoutesHit()
-}
-
-// TestProxyConfigRejectsAuthMechanism checks that a plan fails on an
-// auth_mechanism the API does not take, in another case included, before the
-// provider sends anything.
-func TestProxyConfigRejectsAuthMechanism(t *testing.T) {
-	m := mockpermit.New(t, mockpermit.ProxyConfigs)
-
-	for _, mechanism := range []string{"", "Digest", "headers", "BEARER"} {
-		t.Run(fmt.Sprintf("%q", mechanism), func(t *testing.T) {
-			resource.UnitTest(t, resource.TestCase{
-				ProtoV6ProviderFactories: providerFactories,
-				Steps: []resource.TestStep{
-					{
-						Config: proxyConfigWithSecret(mechanism,
-							`headers = { "x-api-key" = "example-api-key" }`, invoicesGet.hcl()),
-						ExpectError: regexp.MustCompile(`auth_mechanism\s+must\s+be\s+Bearer,` +
-							`\s+Basic\s+or\s+Headers,\s+got\s+` + mechanism),
-					},
-				},
-			})
-		})
-	}
-
-	if requests := m.Requests(http.MethodPost, proxyConfigsPath); len(requests) != 0 {
-		t.Errorf("the provider sent %d creates, want none", len(requests))
-	}
-}
-
-// TestProxyConfigRejectsANullHeader checks that a plan fails on a header of
-// auth_secret.headers whose value is null, before the provider sends anything.
-func TestProxyConfigRejectsANullHeader(t *testing.T) {
-	m := mockpermit.New(t, mockpermit.ProxyConfigs)
-
-	resource.UnitTest(t, resource.TestCase{
-		ProtoV6ProviderFactories: providerFactories,
-		Steps: []resource.TestStep{
-			{
-				Config: proxyConfigWithSecret("Headers",
-					`headers = { "x-api-key" = "example-api-key", "x-tenant" = null }`,
-					invoicesGet.hcl()),
-				ExpectError: regexp.MustCompile(`Null\s+header\s+value(.|\n)*` +
-					`auth_secret.headers\["x-tenant"\]\s+is\s+null`),
-			},
-		},
-	})
-
-	if requests := m.Requests(http.MethodPost, proxyConfigsPath); len(requests) != 0 {
-		t.Errorf("the provider sent %d creates, want none", len(requests))
-	}
 }
 
 // proxyConfigWithRules returns the configuration of a Bearer proxy config with the

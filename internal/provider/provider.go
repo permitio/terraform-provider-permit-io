@@ -59,7 +59,6 @@ import (
 
 const (
 	DefaultApiUrl  = "https://api.permit.io"
-	PDPApiUrl      = "https://localhost:3000"
 	DefaultTimeout = 10 * time.Second
 )
 

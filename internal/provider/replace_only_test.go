@@ -221,7 +221,7 @@ resource "permitio_resource_instance_role_assignment" "this" {
 			resourceType: "permitio_group_resource_instance_role_assignment",
 			routes: []mockpermit.Routes{
 				mockpermit.Resources, mockpermit.ResourceRoles, mockpermit.Tenants,
-				mockpermit.TenantList, mockpermit.ResourceInstances, mockpermit.GroupRoles,
+				mockpermit.ResourceInstances, mockpermit.GroupRoles,
 			},
 			setup: func(m *mockpermit.Server) {
 				m.AddGroup("developers", "acme")
