@@ -317,7 +317,8 @@ jobs:
         run: |
           .github/scripts/check-release-artifacts.sh -s -t "$TAG" dist
           .github/scripts/release-compare-checksums.sh \
-            "dist/terraform-provider-permit-io_${TAG#v}_SHA256SUMS" "$RUNNER_TEMP/checked_SHA256SUMS"
+            "dist/terraform-provider-permit-io_${TAG#v}_SHA256SUMS" \
+            "$RUNNER_TEMP/checked_SHA256SUMS"
       - name: Publish the draft
         env:
           GH_TOKEN: ${{ github.token }}
@@ -378,8 +379,10 @@ jobs:
           RESULTS: ${{ toJSON(needs) }}
           TAG: ${{ github.ref_name }}
           REPOSITORY: ${{ github.repository }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          RELEASE_URL: ${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ github.ref_name }}
+          RUN_URL: >-
+            ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RELEASE_URL: >-
+            ${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ github.ref_name }}
         run: .github/scripts/report-release-notice.sh "$RUNNER_TEMP/slack.txt"
       - name: Post the message to Slack
         env:

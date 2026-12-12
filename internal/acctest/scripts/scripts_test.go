@@ -400,7 +400,8 @@ func TestAPIDriftReportKeepsTheLiveSpecOutOfSlack(t *testing.T) {
 		"STATUS": "1", "REPOSITORY": "permitio/x", "RUN_URL": "https://example.invalid/run/1",
 		"SCAN_DIR": dir,
 	})
-	if slack := readOptional(t, filepath.Join(dir, "slack.txt")); strings.Contains(slack, "PERMIT-SPEC-MARKER") {
+	slack := readOptional(t, filepath.Join(dir, "slack.txt"))
+	if strings.Contains(slack, "PERMIT-SPEC-MARKER") {
 		t.Errorf("Slack message carries the live spec's report: %q", slack)
 	}
 }
@@ -426,7 +427,8 @@ func TestReleaseNoticeAnnouncesAPublishedRelease(t *testing.T) {
 	if got.code != 0 {
 		t.Fatalf("exit %d, want 0", got.code)
 	}
-	assertContains(t, message, ":rocket: permitio/terraform-provider-permit-io release: v1.0.0 published.")
+	assertContains(t, message,
+		":rocket: permitio/terraform-provider-permit-io release: v1.0.0 published.")
 	assertContains(t, message, "<https://example.invalid/releases/tag/v1.0.0|Release>")
 }
 

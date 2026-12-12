@@ -232,8 +232,12 @@ func TestSecretScanReportsAScanThatDidNotComplete(t *testing.T) {
 		trufflehogStatus int
 		want             string
 	}{
-		"gitleaks failed":   {gitleaksStatus: 1, trufflehogStatus: 0, want: "gitleaks: did not complete."},
-		"trufflehog failed": {gitleaksStatus: 0, trufflehogStatus: 2, want: "TruffleHog: did not complete."},
+		"gitleaks failed": {
+			gitleaksStatus: 1, trufflehogStatus: 0, want: "gitleaks: did not complete.",
+		},
+		"trufflehog failed": {
+			gitleaksStatus: 0, trufflehogStatus: 2, want: "TruffleHog: did not complete.",
+		},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {

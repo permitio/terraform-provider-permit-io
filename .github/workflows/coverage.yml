@@ -62,7 +62,8 @@ jobs:
         env:
           STATUS: ${{ steps.check.outputs.status }}
           REPOSITORY: ${{ github.repository }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RUN_URL: >-
+            ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           SCAN_DIR: ${{ runner.temp }}
         run: .github/scripts/report-api-drift.sh
       - name: Post the result to Slack
