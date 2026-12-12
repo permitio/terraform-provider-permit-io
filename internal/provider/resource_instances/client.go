@@ -21,11 +21,11 @@ func (c *resourceInstanceClient) Create(ctx context.Context, plan resourceInstan
 	)
 	instanceCreate.SetTenant(plan.Tenant.ValueString())
 
-	if !plan.Attributes.IsNull() {
-		attributes, err := common.DecodeJSONObject(plan.Attributes.ValueString())
-		if err != nil {
-			return resourceInstanceModel{}, fmt.Errorf("attributes: %w", err)
-		}
+	attributes, err := common.OptionalJSONObject(plan.Attributes)
+	if err != nil {
+		return resourceInstanceModel{}, fmt.Errorf("attributes: %w", err)
+	}
+	if attributes != nil {
 		instanceCreate.SetAttributes(attributes)
 	}
 
@@ -61,13 +61,12 @@ func (c *resourceInstanceClient) Read(ctx context.Context, key string, resource 
 // whole and keeps them when the request leaves them out, so attributes left out
 // of the configuration are sent as {} to clear them.
 func (c *resourceInstanceClient) Update(ctx context.Context, plan resourceInstanceModel) (resourceInstanceModel, error) {
-	attributes := map[string]any{}
-	if !plan.Attributes.IsNull() {
-		var err error
-		attributes, err = common.DecodeJSONObject(plan.Attributes.ValueString())
-		if err != nil {
-			return resourceInstanceModel{}, fmt.Errorf("attributes: %w", err)
-		}
+	attributes, err := common.OptionalJSONObject(plan.Attributes)
+	if err != nil {
+		return resourceInstanceModel{}, fmt.Errorf("attributes: %w", err)
+	}
+	if attributes == nil {
+		attributes = map[string]any{}
 	}
 
 	instanceUpdate := models.NewResourceInstanceUpdate()
