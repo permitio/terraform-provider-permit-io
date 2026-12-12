@@ -7,6 +7,10 @@
 # or AGGREGATE is unset or no job is read.
 set -euo pipefail
 
+if [[ -z ${WORKFLOW:-} ]]; then
+  echo "::error title=CI needs::WORKFLOW must name the workflow file to check."
+  exit 2
+fi
 if [[ -z ${AGGREGATE:-} ]]; then
   echo "::error title=CI needs::AGGREGATE must name the aggregate job in $WORKFLOW."
   exit 2

@@ -56,6 +56,12 @@ func TestCheckCINeedsEveryOtherJob(t *testing.T) {
 	}
 }
 
+func TestCheckCINeedsRequiresWorkflow(t *testing.T) {
+	dir := t.TempDir()
+	got := runScript(t, dir, ciNeedsScript, []string{"AGGREGATE=ci"})
+	wantResult(t, got, 2, "WORKFLOW must name the workflow file")
+}
+
 func TestCheckCINeedsRequiresAggregate(t *testing.T) {
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{"w.yml": "jobs:\n  build: {runs-on: ubuntu-24.04}\n"})
