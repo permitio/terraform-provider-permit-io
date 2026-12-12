@@ -68,7 +68,7 @@ func (c *conditionSetResource) Configure(ctx context.Context,
 	if data == nil {
 		return
 	}
-	c.client = ConditionSetClient{client: data.Client}
+	c.client = ConditionSetClient{client: data.Client, api: data.API}
 }
 
 func (c *ResourceSetResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
@@ -122,7 +122,7 @@ func (c *ResourceSetResource) replaceOnResourceChange(ctx context.Context,
 	if resp.Diagnostics.HasError() || planned.Equal(prior) {
 		return
 	}
-	if planned.IsUnknown() || c.client.client == nil {
+	if planned.IsUnknown() || c.client.api == nil {
 		resp.RequiresReplace = append(resp.RequiresReplace, path.Root("resource"))
 		return
 	}

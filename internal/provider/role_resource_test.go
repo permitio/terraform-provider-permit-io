@@ -56,6 +56,13 @@ func TestAccResources(t *testing.T) {
 								"description" = "creation time of the document"
 							  	"type"        = "time"
 							}
+							"author" = {
+								"description" = "who wrote the document"
+								"type"        = "object"
+							}
+							"history" = {
+								"type" = "object_array"
+							}
 						}
 					}
 					resource "permitio_role" "admin" {
@@ -91,6 +98,11 @@ func TestAccResources(t *testing.T) {
 					resource.TestCheckResourceAttr(doc, "attributes.created_at.type", "time"),
 					resource.TestCheckResourceAttr(doc, "attributes.created_at.description",
 						"creation time of the document"),
+					resource.TestCheckResourceAttr(doc, "attributes.author.type", "object"),
+					resource.TestCheckResourceAttr(doc, "attributes.author.description",
+						"who wrote the document"),
+					resource.TestCheckResourceAttr(doc, "attributes.history.type",
+						"object_array"),
 					// Admin Role tests
 					resource.TestCheckResourceAttr(admin, "key", testID+"-admin"),
 					resource.TestCheckResourceAttr(admin, "name", "admin"),
@@ -128,8 +140,15 @@ func TestAccResources(t *testing.T) {
 							  	"type"        = "number"
 							}
 							"content" = {
-								"description" = "the content of the document"	
+								"description" = "the content of the document"
 								"type"        = "string"
+							}
+							"author" = {
+								"description" = "who wrote the document"
+								"type"        = "object_array"
+							}
+							"history" = {
+								"type" = "object"
 							}
 						}
 					}
@@ -158,6 +177,9 @@ func TestAccResources(t *testing.T) {
 					resource.TestCheckResourceAttr(doc, "attributes.content.type", "string"),
 					resource.TestCheckResourceAttr(doc, "attributes.content.description",
 						"the content of the document"),
+					resource.TestCheckResourceAttr(doc, "attributes.author.type",
+						"object_array"),
+					resource.TestCheckResourceAttr(doc, "attributes.history.type", "object"),
 					// Admin Role tests
 					resource.TestCheckResourceAttr(admin, "key", testID+"-admin"),
 					resource.TestCheckResourceAttr(admin, "permissions.#", "3"),

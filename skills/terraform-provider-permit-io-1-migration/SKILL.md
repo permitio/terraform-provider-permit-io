@@ -149,8 +149,9 @@ The usual recommendations:
 - **S7** (Headers authentication): 1.0.x rejects it and 1.1.0 supports it. Recommend
   requiring 1.1.0 or later, such as `version = "~> 1.1"`. On 1.0.x, the user chooses Bearer
   or Basic authentication, or managing the proxy config outside Terraform.
-- **K1** (`object` or `object_array` types): 1.0 can't manage these. Offer managing the
-  object outside Terraform.
+- **K1** (`object` or `object_array` types): 1.0.x can't manage these and 1.1.0 can.
+  Recommend requiring 1.1.0 or later, such as `version = "~> 1.1"`. On 1.0.x, offer
+  managing the object outside Terraform.
 - **S8** (duplicate mapping rules): the user chooses which rule of each pair stays.
 - **S11** (timeout or api_url): a positive timeout, and an https URL of the API host, with
   no path, query or fragment.

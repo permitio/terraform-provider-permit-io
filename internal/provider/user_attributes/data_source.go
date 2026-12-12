@@ -23,12 +23,14 @@ type UserAttributeDataSource struct {
 	client userAttributesClient
 }
 
-func (d *UserAttributeDataSource) Configure(ctx context.Context, request datasource.ConfigureRequest, response *datasource.ConfigureResponse) {
+func (d *UserAttributeDataSource) Configure(ctx context.Context,
+	request datasource.ConfigureRequest, response *datasource.ConfigureResponse,
+) {
 	data := providerdata.ConfigureDataSource(ctx, request, response)
 	if data == nil {
 		return
 	}
-	d.client = userAttributesClient{client: data.Client}
+	d.client = userAttributesClient{client: data.Client, api: data.API}
 }
 
 func (d *UserAttributeDataSource) Metadata(_ context.Context, request datasource.MetadataRequest, response *datasource.MetadataResponse) {

@@ -2,7 +2,6 @@ package user_attributes
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -11,17 +10,18 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	permitConfig "github.com/permitio/permit-golang/pkg/config"
-	"github.com/permitio/permit-golang/pkg/openapi"
 	"github.com/permitio/permit-golang/pkg/permit"
 	"github.com/permitio/terraform-provider-permit-io/internal/acctest/mockpermit"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/apiclient"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/httpclient"
 )
 
 // TestErrorsRedactCredentials answers each call of the client, which the resource
 // and the data source make, with an error that echoes the API key and other
-// credentials. The SDK passes the generated client's error on without redacting
-// it, so the test checks that the diagnostic the resource and the data source make
-// of it shows the answer as the SDK redacts its own errors.
+// credentials. The SDK passes the generated client's error of the delete on without
+// redacting it, so the test checks that the diagnostic the resource and the data
+// source make of each error shows the answer as the SDK redacts its own errors.
 func TestErrorsRedactCredentials(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -31,12 +31,7 @@ func TestErrorsRedactCredentials(t *testing.T) {
 	defer server.Close()
 	// As the provider's Configure does with its API key, until the test ends.
 	t.Cleanup(common.ReplaceRedactedAPIKeys(mockpermit.APIKey))
-	client := userAttributesClient{client: permit.NewPermit(
-		permitConfig.NewConfigBuilder(mockpermit.APIKey).
-			WithApiUrl(server.URL).
-			WithContext(permitConfig.NewPermitContext(permitConfig.EnvironmentAPIKeyLevel,
-				mockpermit.ProjectID, mockpermit.EnvironmentID)).
-			Build())}
+	client := testClient(server.URL)
 	plan := userAttributeModel{
 		Key:         types.StringValue("tier"),
 		Type:        types.StringValue("string"),
@@ -65,11 +60,6 @@ func TestErrorsRedactCredentials(t *testing.T) {
 		t.Run(c.operation, func(t *testing.T) {
 			err := c.call(t.Context())
 
-			var openAPIErr *openapi.GenericOpenAPIError
-			if !errors.As(err, &openAPIErr) {
-				t.Fatalf("%s error = %v (%T), want the generated client's error", c.operation,
-					err, err)
-			}
 			detail := common.APIErrorDetail(c.operation, "user attribute", "tier", err)
 			want := "Unable to " + c.operation + ` user attribute "tier": 400 Bad Request: ` +
 				mockpermit.RedactedCredentialsBody
@@ -80,61 +70,93 @@ func TestErrorsRedactCredentials(t *testing.T) {
 	}
 }
 
-// TestReadUnreadableType answers the client's Read with a user attribute and checks
-// that only an attribute of a type the SDK cannot decode, object or object_array,
-// gets the error that names the known issue; any other failure to decode the
-// answer keeps the SDK's error.
-func TestReadUnreadableType(t *testing.T) {
-	const knownIssue = `its type in Permit is %q, which this version of the provider ` +
-		`cannot read yet (known issue K1 in the provider's version 1 upgrade guide). ` +
-		`Manage this attribute outside Terraform: remove it from the configuration, and ` +
-		`from the state with terraform state rm if the state holds it`
-	cases := map[string]struct {
-		attributeType string
-		createdAt     string
-		want          string
-	}{
-		"object": {
-			attributeType: "object", createdAt: "2026-01-01T00:00:00Z",
-			want: fmt.Sprintf(knownIssue, "object"),
-		},
-		"object_array": {
-			attributeType: "object_array", createdAt: "2026-01-01T00:00:00Z",
-			want: fmt.Sprintf(knownIssue, "object_array"),
-		},
-		"another decoding failure": {
-			attributeType: "string", createdAt: "yesterday",
-			want: `parsing time "yesterday" as "2006-01-02T15:04:05Z07:00": ` +
-				`cannot parse "yesterday" as "2006"`,
-		},
-	}
-	for name, c := range cases {
-		t.Run(name, func(t *testing.T) {
-			server := httptest.NewServer(http.HandlerFunc(
-				func(w http.ResponseWriter, _ *http.Request) {
-					w.Header().Set("Content-Type", "application/json")
-					_, _ = fmt.Fprintf(w, `{"key": "profile", "type": %q, "id": "1", `+
-						`"resource_id": "2", "resource_key": "__user", "organization_id": "3", `+
-						`"project_id": "4", "environment_id": "5", "created_at": %q, `+
-						`"updated_at": "2026-01-01T00:00:00Z"}`, c.attributeType, c.createdAt)
-				}))
-			defer server.Close()
-			client := userAttributesClient{client: permit.NewPermit(
-				permitConfig.NewConfigBuilder(mockpermit.APIKey).
-					WithApiUrl(server.URL).
-					WithContext(permitConfig.NewPermitContext(
-						permitConfig.EnvironmentAPIKeyLevel, mockpermit.ProjectID,
-						mockpermit.EnvironmentID)).
-					Build())}
+// TestReadAttributeTypes answers the client's Read with a user attribute of each
+// type Permit has, and checks that Read returns the type.
+func TestReadAttributeTypes(t *testing.T) {
+	for _, attributeType := range common.AttributeTypes {
+		t.Run(attributeType, func(t *testing.T) {
+			client := serveAttribute(t, attributeType, "2026-01-01T00:00:00Z")
 
-			_, err := client.Read(t.Context(), "profile")
+			got, err := client.Read(t.Context(), "profile")
 
-			if err == nil || err.Error() != c.want {
-				t.Errorf("Read error = %v, want %q", err, c.want)
+			if err != nil {
+				t.Fatalf("Read: %v", err)
 			}
-			if common.IsNotFoundErr(err) {
-				t.Errorf("IsNotFoundErr(%v) = true, want false", err)
+			if got.Type != types.StringValue(attributeType) {
+				t.Errorf("type = %v, want %q", got.Type, attributeType)
 			}
 		})
 	}
+}
+
+// TestReadDecodingFailure answers the client's Read with a user attribute that has
+// a timestamp the client cannot parse, and checks that Read fails with the decoding
+// error, which is not a not-found error.
+func TestReadDecodingFailure(t *testing.T) {
+	client := serveAttribute(t, "string", "yesterday")
+
+	_, err := client.Read(t.Context(), "profile")
+
+	const want = `decoding the answer to GET /v2/schema/` + mockpermit.ProjectID + `/` +
+		mockpermit.EnvironmentID + `/resources/__user/attributes/profile: parsing time ` +
+		`"yesterday" as "2006-01-02T15:04:05Z07:00": cannot parse "yesterday" as "2006"`
+	if err == nil || err.Error() != want {
+		t.Errorf("Read error = %v, want %q", err, want)
+	}
+	if common.IsNotFoundErr(err) {
+		t.Errorf("IsNotFoundErr(%v) = true, want false", err)
+	}
+}
+
+// serveAttribute starts a server that answers every request with the user
+// attribute "profile" of attributeType, created at createdAt, and returns a client
+// that sends its requests to it.
+func serveAttribute(t *testing.T, attributeType, createdAt string) userAttributesClient {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprintf(w, `{"key": "profile", "type": %q, "id": "1", `+
+			`"resource_id": "2", "resource_key": "__user", "organization_id": "3", `+
+			`"project_id": "4", "environment_id": "5", "created_at": %q, `+
+			`"updated_at": "2026-01-01T00:00:00Z"}`, attributeType, createdAt)
+	}))
+	t.Cleanup(server.Close)
+	return testClient(server.URL)
+}
+
+// testClient returns a client that sends its requests to the API at url.
+func testClient(url string) userAttributesClient {
+	return userAttributesClient{
+		client: permit.NewPermit(permitConfig.NewConfigBuilder(mockpermit.APIKey).
+			WithApiUrl(url).
+			WithContext(permitConfig.NewPermitContext(permitConfig.EnvironmentAPIKeyLevel,
+				mockpermit.ProjectID, mockpermit.EnvironmentID)).
+			Build()),
+		api: apiclient.New(apiclient.Config{
+			HTTPClient: httpclient.New("test"), URL: url, Key: mockpermit.APIKey,
+			ProjectID: mockpermit.ProjectID, EnvironmentID: mockpermit.EnvironmentID,
+		}),
+	}
+}
+
+// TestUserAttributeHTTPRoutes checks that each request the client builds itself is
+// the request that the mock's route for it serves.
+func TestUserAttributeHTTPRoutes(t *testing.T) {
+	plan := userAttributeModel{Key: types.StringValue("x"), Type: types.StringValue("string")}
+
+	mockpermit.CheckHTTPRoutes(t, mockpermit.ResourceAttributes,
+		map[string]func(ctx context.Context, url string){
+			"user_attributes.Create (HTTP)": func(ctx context.Context, url string) {
+				c := testClient(url)
+				_, _ = c.Create(ctx, plan)
+			},
+			"user_attributes.Read (HTTP)": func(ctx context.Context, url string) {
+				c := testClient(url)
+				_, _ = c.Read(ctx, "x")
+			},
+			"user_attributes.Update (HTTP)": func(ctx context.Context, url string) {
+				c := testClient(url)
+				_, _ = c.Update(ctx, "x", plan)
+			},
+		})
 }

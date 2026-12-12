@@ -638,3 +638,43 @@ func deleteResourceRequest(t *testing.T, m *Server, key string) {
 func deleteStoredResource(_ *testing.T, m *Server, key string) {
 	m.DeleteStored("resources/" + key)
 }
+
+// TestAttributeTypes checks that the fake takes each of the API's eight attribute
+// types, object and object_array included, in a resource's attributes, in a user
+// attribute and in an update of either, and returns the type it stored.
+func TestAttributeTypes(t *testing.T) {
+	for _, attributeType := range []string{
+		"bool", "number", "string", "time", "array", "json", "object", "object_array",
+	} {
+		t.Run(attributeType, func(t *testing.T) {
+			m := New(t, Resources, ResourceAttributes)
+			typed := `{"type": "` + attributeType + `"}`
+
+			created := send(t, m, http.MethodPost, resourcesPath, `{"key": "document", `+
+				`"name": "Document", "actions": {}, "attributes": {"profile": `+typed+`}}`,
+				http.StatusOK)
+			updated := send(t, m, http.MethodPatch, resourcesPath+"/document",
+				`{"attributes": {"profile": `+typed+`, "history": `+typed+`}}`, http.StatusOK)
+			user := send(t, m, http.MethodPost, userAttributesPath,
+				`{"key": "address", "type": "`+attributeType+`"}`, http.StatusOK)
+			userUpdated := send(t, m, http.MethodPatch, userAttributesPath+"/address", typed,
+				http.StatusOK)
+
+			for name, attributes := range map[string]any{
+				"created": created["attributes"], "updated": updated["attributes"],
+			} {
+				byKey, _ := attributes.(map[string]any)
+				profile, _ := byKey["profile"].(map[string]any)
+				if profile["type"] != attributeType {
+					t.Errorf("%s resource attribute type = %v, want %q", name, profile["type"],
+						attributeType)
+				}
+			}
+			wantFields(t, user, typed)
+			wantFields(t, userUpdated, typed)
+		})
+	}
+	m := New(t, ResourceAttributes)
+	send(t, m, http.MethodPost, userAttributesPath, `{"key": "address", "type": "map"}`,
+		http.StatusUnprocessableEntity)
+}

@@ -460,7 +460,7 @@ func sdkErrorForRequest(t *testing.T, status int, body, apiKey string) error {
 }
 
 // openAPIError returns the error the SDK's generated client returns for a response
-// with this status, which the SDK passes on unwrapped from ResourceAttributes.Get.
+// with this status, which the SDK passes on unwrapped from ResourceAttributes.Delete.
 func openAPIError(t *testing.T, status int) error {
 	t.Helper()
 	return openAPIErrorWithBody(t, status, notFoundBody)

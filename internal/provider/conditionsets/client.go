@@ -4,10 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
+
 	"github.com/hashicorp/terraform-plugin-framework-jsontypes/jsontypes"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/permitio/permit-golang/pkg/models"
 	"github.com/permitio/permit-golang/pkg/permit"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/apiclient"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
 )
 
@@ -33,6 +36,47 @@ type ConditionSetModel struct {
 
 type ConditionSetClient struct {
 	client *permit.Client
+	// api sends the create, read and update requests, whose answers the provider
+	// decodes into ConditionSetRead: the answer holds the resource of a resource
+	// set with its attributes, and the SDK cannot decode a resource with an
+	// attribute of type object or object_array.
+	api *apiclient.Client
+}
+
+// ConditionSetRead is a condition set as the API returns it. It is exported for
+// apicoverage, which decodes the spec's answers into it.
+type ConditionSetRead struct {
+	Key string `json:"key"`
+	// Type is nil when the API leaves it out, as it does for a user set.
+	Type           *string `json:"type"`
+	ID             string  `json:"id"`
+	OrganizationID string  `json:"organization_id"`
+	ProjectID      string  `json:"project_id"`
+	EnvironmentID  string  `json:"environment_id"`
+	// Resource is the resource of a resource set, and nil for a user set.
+	Resource    *conditionSetResourceRead `json:"resource"`
+	Name        string                    `json:"name"`
+	Description *string                   `json:"description"`
+	Conditions  map[string]any            `json:"conditions"`
+	ParentID    *string                   `json:"parent_id"`
+}
+
+// conditionSetResourceRead is the resource of a resource set, of which the
+// provider reads only the ID and the key.
+type conditionSetResourceRead struct {
+	ID  string `json:"id"`
+	Key string `json:"key"`
+}
+
+// get returns the condition set with the key or ID ident, as the API returns it.
+func (c *ConditionSetClient) get(ctx context.Context, ident string) (*ConditionSetRead, error) {
+	var conditionSet ConditionSetRead
+	err := c.api.Do(ctx, http.MethodGet, c.api.SchemaURL("condition_sets", ident), nil,
+		&conditionSet)
+	if err != nil {
+		return nil, err
+	}
+	return &conditionSet, nil
 }
 
 // conditionSetTypes gives the name of each type of condition set and the
@@ -75,7 +119,7 @@ func (c *ConditionSetClient) Read(ctx context.Context, conditionSetType models.C
 		keyOrId = data.Key.ValueString()
 	}
 
-	conditionSet, err := c.client.Api.ConditionSets.Get(ctx, keyOrId)
+	conditionSet, err := c.get(ctx, keyOrId)
 
 	if err != nil {
 		return ConditionSetModel{}, err
@@ -100,7 +144,7 @@ func (c *ConditionSetClient) Read(ctx context.Context, conditionSetType models.C
 	switch {
 	case conditionSet.Resource == nil:
 		resource = types.StringPointerValue(nil)
-	case data.Resource.ValueString() == conditionSet.Resource.Id:
+	case data.Resource.ValueString() == conditionSet.Resource.ID:
 		resource = data.Resource
 	default:
 		resource = types.StringValue(conditionSet.Resource.Key)
@@ -108,33 +152,16 @@ func (c *ConditionSetClient) Read(ctx context.Context, conditionSetType models.C
 
 	description := descriptionValue(conditionSet.Description, data.Description)
 
-	// Handle parent_id: if API returns null, keep it null to maintain consistency
-	var parentId types.String
-	if conditionSet.ParentId != nil {
-		parentIdBytes, err := json.Marshal(conditionSet.ParentId)
-		if err != nil {
-			return ConditionSetModel{}, err
-		}
-		var parentIdStr string
-		err = json.Unmarshal(parentIdBytes, &parentIdStr)
-		if err != nil {
-			return ConditionSetModel{}, err
-		}
-		parentId = types.StringValue(parentIdStr)
-	} else {
-		parentId = types.StringPointerValue(nil)
-	}
-
 	state := ConditionSetModel{
 		userSetModel: userSetModel{
-			Id:             types.StringValue(conditionSet.Id),
-			OrganizationId: types.StringValue(conditionSet.OrganizationId),
-			ProjectId:      types.StringValue(conditionSet.ProjectId),
-			EnvironmentId:  types.StringValue(conditionSet.EnvironmentId),
+			Id:             types.StringValue(conditionSet.ID),
+			OrganizationId: types.StringValue(conditionSet.OrganizationID),
+			ProjectId:      types.StringValue(conditionSet.ProjectID),
+			EnvironmentId:  types.StringValue(conditionSet.EnvironmentID),
 			Key:            types.StringValue(conditionSet.Key),
 			Name:           types.StringValue(conditionSet.Name),
 			Description:    description,
-			ParentId:       parentId,
+			ParentId:       types.StringPointerValue(conditionSet.ParentID),
 			Conditions:     conditions,
 		},
 		Resource: resource,
@@ -145,23 +172,23 @@ func (c *ConditionSetClient) Read(ctx context.Context, conditionSetType models.C
 
 // typeOf returns the type of a condition set the API answered with. The API
 // leaves out the type of a user set, its default.
-func typeOf(conditionSet *models.ConditionSetRead) models.ConditionSetType {
+func typeOf(conditionSet *ConditionSetRead) models.ConditionSetType {
 	if conditionSet.Type == nil {
 		return models.USERSET
 	}
-	return *conditionSet.Type
+	return models.ConditionSetType(*conditionSet.Type)
 }
 
 // NamesSetResource reports whether resource, the ID or the key of a resource,
 // names the resource of the resource set with this key.
 func (c *ConditionSetClient) NamesSetResource(ctx context.Context, setKey, resource string,
 ) (bool, error) {
-	conditionSet, err := c.client.Api.ConditionSets.Get(ctx, setKey)
+	conditionSet, err := c.get(ctx, setKey)
 	if err != nil {
 		return false, err
 	}
 	current := conditionSet.Resource
-	return current != nil && (resource == current.Id || resource == current.Key), nil
+	return current != nil && (resource == current.ID || resource == current.Key), nil
 }
 
 func (c *ConditionSetClient) Create(ctx context.Context, conditionSetType models.ConditionSetType, conditionSetPlan *ConditionSetModel) error {
@@ -203,33 +230,20 @@ func (c *ConditionSetClient) Create(ctx context.Context, conditionSetType models
 		conditionSetCreate.ParentId = &parentId
 	}
 
-	conditionSetRead, err := c.client.Api.ConditionSets.Create(ctx, conditionSetCreate)
-
+	var conditionSetRead ConditionSetRead
+	err = c.api.Do(ctx, http.MethodPost, c.api.SchemaURL("condition_sets"), conditionSetCreate,
+		&conditionSetRead)
 	if err != nil {
 		return err
 	}
 
 	conditionSetPlan.Description = descriptionValue(conditionSetRead.Description,
 		conditionSetPlan.Description)
-	// Handle parent_id from API response
-	if conditionSetRead.ParentId != nil {
-		parentIdBytes, err := json.Marshal(conditionSetRead.ParentId)
-		if err != nil {
-			return err
-		}
-		var parentIdStr string
-		err = json.Unmarshal(parentIdBytes, &parentIdStr)
-		if err != nil {
-			return err
-		}
-		conditionSetPlan.ParentId = types.StringValue(parentIdStr)
-	} else {
-		conditionSetPlan.ParentId = types.StringPointerValue(nil)
-	}
-	conditionSetPlan.Id = types.StringValue(conditionSetRead.Id)
-	conditionSetPlan.OrganizationId = types.StringValue(conditionSetRead.OrganizationId)
-	conditionSetPlan.ProjectId = types.StringValue(conditionSetRead.ProjectId)
-	conditionSetPlan.EnvironmentId = types.StringValue(conditionSetRead.EnvironmentId)
+	conditionSetPlan.ParentId = types.StringPointerValue(conditionSetRead.ParentID)
+	conditionSetPlan.Id = types.StringValue(conditionSetRead.ID)
+	conditionSetPlan.OrganizationId = types.StringValue(conditionSetRead.OrganizationID)
+	conditionSetPlan.ProjectId = types.StringValue(conditionSetRead.ProjectID)
+	conditionSetPlan.EnvironmentId = types.StringValue(conditionSetRead.EnvironmentID)
 
 	return nil
 }
@@ -263,8 +277,10 @@ func (c *ConditionSetClient) Update(ctx context.Context, conditionSetPlan *Condi
 		csUpdate.ParentId = &parentId
 	}
 
-	conditionSetRead, err := c.client.Api.ConditionSets.Update(ctx, conditionSetPlan.Key.ValueString(), csUpdate)
-
+	var conditionSetRead ConditionSetRead
+	err = c.api.Do(ctx, http.MethodPatch,
+		c.api.SchemaURL("condition_sets", conditionSetPlan.Key.ValueString()), csUpdate,
+		&conditionSetRead)
 	if err != nil {
 		return err
 	}
@@ -278,25 +294,11 @@ func (c *ConditionSetClient) Update(ctx context.Context, conditionSetPlan *Condi
 	conditionSetPlan.Name = types.StringValue(conditionSetRead.Name)
 	conditionSetPlan.Description = descriptionValue(conditionSetRead.Description,
 		conditionSetPlan.Description)
-	// Handle parent_id from API response
-	if conditionSetRead.ParentId != nil {
-		parentIdBytes, err := json.Marshal(conditionSetRead.ParentId)
-		if err != nil {
-			return err
-		}
-		var parentIdStr string
-		err = json.Unmarshal(parentIdBytes, &parentIdStr)
-		if err != nil {
-			return err
-		}
-		conditionSetPlan.ParentId = types.StringValue(parentIdStr)
-	} else {
-		conditionSetPlan.ParentId = types.StringPointerValue(nil)
-	}
-	conditionSetPlan.EnvironmentId = types.StringValue(conditionSetRead.EnvironmentId)
-	conditionSetPlan.ProjectId = types.StringValue(conditionSetRead.ProjectId)
-	conditionSetPlan.Id = types.StringValue(conditionSetRead.Id)
-	conditionSetPlan.OrganizationId = types.StringValue(conditionSetRead.OrganizationId)
+	conditionSetPlan.ParentId = types.StringPointerValue(conditionSetRead.ParentID)
+	conditionSetPlan.EnvironmentId = types.StringValue(conditionSetRead.EnvironmentID)
+	conditionSetPlan.ProjectId = types.StringValue(conditionSetRead.ProjectID)
+	conditionSetPlan.Id = types.StringValue(conditionSetRead.ID)
+	conditionSetPlan.OrganizationId = types.StringValue(conditionSetRead.OrganizationID)
 	conditionSetPlan.Conditions = updatedConditions
 
 	return nil

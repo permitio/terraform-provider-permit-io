@@ -813,9 +813,9 @@
         "attributes.type": {
           "type": "string",
           "required": true,
-          "description": "The type of the attribute: `bool`, `number`, `string`, `time`, `array` or `json`.",
+          "description": "The type of the attribute: `bool`, `number`, `string`, `time`, `array`, `json`, `object` or `object_array`.",
           "validators": [
-            "value must be one of: [\"bool\" \"number\" \"string\" \"time\" \"array\" \"json\"]"
+            "value must be one of: [\"bool\" \"number\" \"string\" \"time\" \"array\" \"json\" \"object\" \"object_array\"]"
           ]
         },
         "created_at": {
@@ -1759,9 +1759,9 @@
         "type": {
           "type": "string",
           "required": true,
-          "description": "The type of the attribute: `bool`, `number`, `string`, `time`, `array` or `json`.",
+          "description": "The type of the attribute: `bool`, `number`, `string`, `time`, `array`, `json`, `object` or `object_array`.",
           "validators": [
-            "value must be one of: [\"bool\" \"number\" \"string\" \"time\" \"array\" \"json\"]"
+            "value must be one of: [\"bool\" \"number\" \"string\" \"time\" \"array\" \"json\" \"object\" \"object_array\"]"
           ]
         },
         "updated_at": {
@@ -1954,9 +1954,9 @@
         "attributes.type": {
           "type": "string",
           "required": true,
-          "description": "The type of the attribute: `bool`, `number`, `string`, `time`, `array` or `json`.",
+          "description": "The type of the attribute: `bool`, `number`, `string`, `time`, `array`, `json`, `object` or `object_array`.",
           "validators": [
-            "value must be one of: [\"bool\" \"number\" \"string\" \"time\" \"array\" \"json\"]"
+            "value must be one of: [\"bool\" \"number\" \"string\" \"time\" \"array\" \"json\" \"object\" \"object_array\"]"
           ]
         },
         "created_at": {

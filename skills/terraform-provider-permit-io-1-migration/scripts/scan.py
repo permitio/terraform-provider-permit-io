@@ -1488,8 +1488,9 @@ class Scan:
                     value.line,
                     "K1",
                     REVIEW,
-                    f'attribute type "{value.text}" is not supported in 1.0, so the plan fails: '
-                    "manage this object outside Terraform until it is",
+                    f'attribute type "{value.text}" fails the plan in 1.0.x and works from '
+                    "1.1.0: require 1.1.0 or later, or on 1.0.x manage this object outside "
+                    "Terraform",
                 )
 
     def _check_key_only(self, path: str, kind: str, attribute: Attribute) -> None:

@@ -45,6 +45,10 @@ resource "permitio_resource" "document" {
     classified = {
       type = "bool"
     }
+    reviewer = {
+      type        = "object"
+      description = "The user who reviewed the document, with their team and role"
+    }
   }
 }
 ```
@@ -94,7 +98,7 @@ Read-Only:
 
 Required:
 
-- `type` (String) The type of the attribute: `bool`, `number`, `string`, `time`, `array` or `json`.
+- `type` (String) The type of the attribute: `bool`, `number`, `string`, `time`, `array`, `json`, `object` or `object_array`.
 
 Optional:
 

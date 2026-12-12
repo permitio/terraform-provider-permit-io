@@ -24,11 +24,22 @@ const (
 // on them. It also fails the test on a get, update or delete of a resource set
 // whose resource was deleted: the API deletes a resource with its related data,
 // and whether that includes the set is unconfirmed. So is what happens to a set
-// whose parent is deleted, so the fake fails the test on that delete too.
+// whose parent is deleted, so the fake fails the test on that delete too. The
+// patterns of the create, get and update are written out whole: the provider
+// package conditionsets sends these requests itself, through apiclient.
 var ConditionSets = Routes{
-	{"POST " + conditionSetsPattern, "ConditionSets.Create", (*Server).createConditionSet},
-	{"GET " + conditionSetPattern, "ConditionSets.Get", (*Server).getConditionSet},
-	{"PATCH " + conditionSetPattern, "ConditionSets.Update", (*Server).updateConditionSet},
+	{
+		"POST /v2/schema/{proj_id}/{env_id}/condition_sets",
+		"conditionsets.Create (HTTP)", (*Server).createConditionSet,
+	},
+	{
+		"GET /v2/schema/{proj_id}/{env_id}/condition_sets/{condition_set_id}",
+		"conditionsets.get (HTTP)", (*Server).getConditionSet,
+	},
+	{
+		"PATCH /v2/schema/{proj_id}/{env_id}/condition_sets/{condition_set_id}",
+		"conditionsets.Update (HTTP)", (*Server).updateConditionSet,
+	},
 	{"DELETE " + conditionSetPattern, "ConditionSets.Delete", (*Server).deleteConditionSet},
 }
 

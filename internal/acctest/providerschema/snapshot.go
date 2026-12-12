@@ -10,9 +10,11 @@
 // reject a configuration, change a plan or read existing state. A plan modifier
 // is recorded as its Go type and its description, because the framework's
 // RequiresReplaceIf takes any description: the type tells Diff that it can force
-// replacement. Attributes and blocks are keyed by their dotted path, so the
-// attribute "url" inside the nested attribute "mapping_rules" is
-// "mapping_rules.url".
+// replacement. A validator is recorded the same way, because validators that
+// accept different values can share a description, such as the framework's
+// stringvalidator.OneOf and OneOfCaseInsensitive. Attributes and blocks are keyed
+// by their dotted path, so the attribute "url" inside the nested attribute
+// "mapping_rules" is "mapping_rules.url".
 //
 // A snapshot records that a method such as ModifyPlan exists, not what it does: a
 // change inside one does not show in the snapshot. Configure is not recorded,
@@ -381,8 +383,8 @@ func (w *detailWalker) walk(prefix string, container reflect.Value) error {
 			return fmt.Errorf("framework attribute %q is not in the protocol schema", path)
 		}
 		attribute.CustomType = customType(value)
-		attribute.PlanModifiers = w.describeAll(value, "PlanModifiers", w.describePlanModifier)
-		attribute.Validators = w.describeAll(value, "Validators", w.describe)
+		attribute.PlanModifiers = w.describeAll(value, "PlanModifiers", w.describeWithType)
+		attribute.Validators = w.describeAll(value, "Validators", w.describeWithType)
 		attribute.Default = w.describe(fieldByName(value, "Default"))
 		if err := w.walkNested(path, value, &attribute.PlanModifiers,
 			&attribute.Validators); err != nil {
@@ -398,8 +400,8 @@ func (w *detailWalker) walk(prefix string, container reflect.Value) error {
 			return fmt.Errorf("framework block %q is not in the protocol schema", path)
 		}
 		block.CustomType = customType(value)
-		block.PlanModifiers = w.describeAll(value, "PlanModifiers", w.describePlanModifier)
-		block.Validators = w.describeAll(value, "Validators", w.describe)
+		block.PlanModifiers = w.describeAll(value, "PlanModifiers", w.describeWithType)
+		block.Validators = w.describeAll(value, "Validators", w.describeWithType)
 		if err := w.walkNested(path, value, &block.PlanModifiers,
 			&block.Validators); err != nil {
 			return err
@@ -418,10 +420,11 @@ func (w *detailWalker) walkNested(path string, value reflect.Value, planModifier
 	validators *[]string) error {
 	if object := fieldByName(value, "NestedObject"); object.IsValid() {
 		for _, description := range w.describeAll(object, "PlanModifiers",
-			w.describePlanModifier) {
+			w.describeWithType) {
 			*planModifiers = append(*planModifiers, "nested object: "+description)
 		}
-		for _, description := range w.describeAll(object, "Validators", w.describe) {
+		for _, description := range w.describeAll(object, "Validators",
+			w.describeWithType) {
 			*validators = append(*validators, "nested object: "+description)
 		}
 		slices.Sort(*planModifiers)
@@ -482,11 +485,11 @@ func (w *detailWalker) describeList(list reflect.Value,
 	return descriptions
 }
 
-// describePlanModifier returns a plan modifier's Go type and description, such as
-// "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute
-// changes, Terraform will destroy and recreate the resource.", or only its type
-// when it has no description ("<nil>" for a nil plan modifier).
-func (w *detailWalker) describePlanModifier(value reflect.Value) string {
+// describeWithType returns a plan modifier's or validator's Go type and
+// description, such as "stringplanmodifier.requiresReplaceIfModifier: If the value
+// of this attribute changes, Terraform will destroy and recreate the resource.", or
+// only its type when it has no description ("<nil>" for a nil one).
+func (w *detailWalker) describeWithType(value reflect.Value) string {
 	typeName := fmt.Sprintf("%T", value.Interface())
 	description := w.describe(value)
 	if description == "" || description == typeName {

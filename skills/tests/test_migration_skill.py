@@ -259,6 +259,13 @@ class FixtureScanTest(unittest.TestCase):
         self.assertIn("fails the plan in 1.0.x and works from 1.1.0", messages[0])
         self.assertIn("require 1.1.0 or later", messages[0])
 
+    def test_object_attribute_types_point_to_1_1_0(self) -> None:
+        messages = [f["message"] for f in self.results["v0"][2]["findings"] if f["id"] == "K1"]
+        self.assertEqual(len(messages), 2)
+        for message in messages:
+            self.assertIn("fails the plan in 1.0.x and works from 1.1.0", message)
+            self.assertIn("require 1.1.0 or later", message)
+
     def test_no_change_that_can_replace_or_fail_is_safe(self) -> None:
         impacts = guide_plan_impacts()
         self.assertTrue(

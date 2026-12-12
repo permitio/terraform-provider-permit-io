@@ -1,1 +1,1 @@
-main.tf:17: Invalid resource attribute type: Resource attribute "title" has type "text"
+main.tf:17: Invalid resource attribute type: Resource attribute "title" has type "text"; the type must be one of: ["bool" "number" "string" "time" "array" "json" "object" "object_array"].

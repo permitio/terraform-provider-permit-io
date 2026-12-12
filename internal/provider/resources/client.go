@@ -2,50 +2,43 @@ package resources
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
 	"fmt"
-	"maps"
-	"slices"
+	"net/http"
 
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-log/tflog"
-	permitErrors "github.com/permitio/permit-golang/pkg/errors"
 	"github.com/permitio/permit-golang/pkg/models"
 	"github.com/permitio/permit-golang/pkg/permit"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/apiclient"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
 )
 
-// unreadableTypes are the attribute types Permit has that the SDK cannot decode, so
-// the provider cannot read a resource with an attribute of one of them: known issue
-// K1 in the provider's version 1 upgrade guide.
-var unreadableTypes = []string{"object", "object_array"}
-
 type ResourceClient struct {
 	client *permit.Client
+	// api sends the create, read and update requests, whose answers the provider
+	// decodes into ResourceRead: the SDK cannot decode a resource with an attribute
+	// of type object or object_array.
+	api *apiclient.Client
 }
 
 func (d *ResourceClient) ResourceRead(ctx context.Context, data ResourceModel) (ResourceModel, error) {
-	resource, err := d.client.Api.Resources.Get(ctx, data.Key.ValueString())
+	var resource ResourceRead
+	err := d.api.Do(ctx, http.MethodGet, d.api.SchemaURL("resources", data.Key.ValueString()),
+		nil, &resource)
 	if err != nil {
-		return ResourceModel{}, explainUnreadableAttribute(err)
+		return ResourceModel{}, err
 	}
 
-	var (
-		actions    map[string]actionsModel
-		attributes attributesModel
-	)
-
+	var actions map[string]actionsModel
 	if resource.Actions != nil {
-		actions = actionsFromSDK(*resource.Actions)
+		actions = actionsFromAPI(resource.Actions)
 	}
-	attributes = newAttributesModelsFromSDKWithPlan(resource.Attributes, data.Attributes)
 
 	state := ResourceModel{
-		Id:             types.StringValue(resource.Id),
-		OrganizationId: types.StringValue(resource.OrganizationId),
-		ProjectId:      types.StringValue(resource.ProjectId),
-		EnvironmentId:  types.StringValue(resource.EnvironmentId),
+		Id:             types.StringValue(resource.ID),
+		OrganizationId: types.StringValue(resource.OrganizationID),
+		ProjectId:      types.StringValue(resource.ProjectID),
+		EnvironmentId:  types.StringValue(resource.EnvironmentID),
 		CreatedAt:      types.StringValue(resource.CreatedAt.String()),
 		UpdatedAt:      types.StringValue(resource.UpdatedAt.String()),
 		Key:            types.StringValue(resource.Key),
@@ -53,39 +46,9 @@ func (d *ResourceClient) ResourceRead(ctx context.Context, data ResourceModel) (
 		Urn:            types.StringPointerValue(resource.Urn),
 		Description:    types.StringPointerValue(resource.Description),
 		Actions:        actions,
-		Attributes:     attributes,
+		Attributes:     newAttributesModelsWithPlan(resource.Attributes, data.Attributes),
 	}
 	return state, nil
-}
-
-// explainUnreadableAttribute returns err, the error of reading a resource, or, when
-// the answer has an attribute whose type is in unreadableTypes, which the SDK
-// failed to decode, an error that names the attribute, the known issue and what to
-// do. It decides from the types in the answer's body, not from the SDK's message.
-func explainUnreadableAttribute(err error) error {
-	var permitErr permitErrors.PermitError
-	if !errors.As(err, &permitErr) {
-		return err
-	}
-	var resource struct {
-		Attributes map[string]struct {
-			Type string `json:"type"`
-		} `json:"attributes"`
-	}
-	if json.Unmarshal([]byte(permitErr.ResponseBody), &resource) != nil {
-		return err
-	}
-	for _, key := range slices.Sorted(maps.Keys(resource.Attributes)) {
-		attributeType := resource.Attributes[key].Type
-		if slices.Contains(unreadableTypes, attributeType) {
-			return fmt.Errorf("its attribute %q has type %q in Permit, which this version of "+
-				"the provider cannot read yet (known issue K1 in the provider's version 1 "+
-				"upgrade guide). Manage this resource outside Terraform: remove it from the "+
-				"configuration, and from the state with terraform state rm if the state "+
-				"holds it", key, attributeType)
-		}
-	}
-	return err
 }
 
 func (r *ResourceClient) ResourceCreate(ctx context.Context, resourcePlan *ResourceModel) error {
@@ -109,7 +72,9 @@ func (r *ResourceClient) ResourceCreate(ctx context.Context, resourcePlan *Resou
 		Actions:     actions,
 		Attributes:  &attributes,
 	}
-	resourceRead, err := r.client.Api.Resources.Create(ctx, resourceCreate)
+	var resourceRead ResourceRead
+	err := r.api.Do(ctx, http.MethodPost, r.api.SchemaURL("resources"), resourceCreate,
+		&resourceRead)
 	if err != nil {
 		return err
 	}
@@ -117,16 +82,16 @@ func (r *ResourceClient) ResourceCreate(ctx context.Context, resourcePlan *Resou
 		return fmt.Errorf("the API answered the create of resource %q with no actions",
 			resourcePlan.Key.ValueString())
 	}
-	resourcePlan.Actions = actionsFromSDK(*resourceRead.Actions)
-	resourcePlan.Attributes = newAttributesModelsFromSDKWithPlan(resourceRead.Attributes, resourcePlan.Attributes)
+	resourcePlan.Actions = actionsFromAPI(resourceRead.Actions)
+	resourcePlan.Attributes = newAttributesModelsWithPlan(resourceRead.Attributes, resourcePlan.Attributes)
 	resourcePlan.Urn = types.StringPointerValue(resourceRead.Urn)
 	resourcePlan.Description = types.StringPointerValue(resourceRead.Description)
 	resourcePlan.CreatedAt = types.StringValue(resourceRead.CreatedAt.String())
 	resourcePlan.UpdatedAt = types.StringValue(resourceRead.UpdatedAt.String())
-	resourcePlan.Id = types.StringValue(resourceRead.Id)
-	resourcePlan.OrganizationId = types.StringValue(resourceRead.OrganizationId)
-	resourcePlan.ProjectId = types.StringValue(resourceRead.ProjectId)
-	resourcePlan.EnvironmentId = types.StringValue(resourceRead.EnvironmentId)
+	resourcePlan.Id = types.StringValue(resourceRead.ID)
+	resourcePlan.OrganizationId = types.StringValue(resourceRead.OrganizationID)
+	resourcePlan.ProjectId = types.StringValue(resourceRead.ProjectID)
+	resourcePlan.EnvironmentId = types.StringValue(resourceRead.EnvironmentID)
 	return nil
 }
 
@@ -159,7 +124,9 @@ func (r *ResourceClient) ResourceUpdate(ctx context.Context, resourcePlan *Resou
 	for actionKey, action := range *resourceUpdate.Actions {
 		tflog.Info(ctx, fmt.Sprintf("Updating action: %s, %v", actionKey, action))
 	}
-	resourceRead, err := r.client.Api.Resources.Update(ctx, resourcePlan.Key.ValueString(), resourceUpdate)
+	var resourceRead ResourceRead
+	err := r.api.Do(ctx, http.MethodPatch, r.api.SchemaURL("resources",
+		resourcePlan.Key.ValueString()), resourceUpdate, &resourceRead)
 	if err != nil {
 		return err
 	}
@@ -168,24 +135,24 @@ func (r *ResourceClient) ResourceUpdate(ctx context.Context, resourcePlan *Resou
 			resourcePlan.Key.ValueString())
 	}
 
-	resourcePlan.Attributes = newAttributesModelsFromSDKWithPlan(resourceRead.Attributes, resourcePlan.Attributes)
+	resourcePlan.Attributes = newAttributesModelsWithPlan(resourceRead.Attributes, resourcePlan.Attributes)
 	resourcePlan.Name = types.StringValue(resourceRead.Name)
 	resourcePlan.Description = types.StringPointerValue(resourceRead.Description)
 	resourcePlan.Urn = types.StringPointerValue(resourceRead.Urn)
-	resourcePlan.Actions = actionsFromSDK(*resourceRead.Actions)
+	resourcePlan.Actions = actionsFromAPI(resourceRead.Actions)
 	resourcePlan.UpdatedAt = types.StringValue(resourceRead.UpdatedAt.String())
 	resourcePlan.CreatedAt = types.StringValue(resourceRead.CreatedAt.String())
-	resourcePlan.EnvironmentId = types.StringValue(resourceRead.EnvironmentId)
-	resourcePlan.ProjectId = types.StringValue(resourceRead.ProjectId)
-	resourcePlan.Id = types.StringValue(resourceRead.Id)
-	resourcePlan.OrganizationId = types.StringValue(resourceRead.OrganizationId)
+	resourcePlan.EnvironmentId = types.StringValue(resourceRead.EnvironmentID)
+	resourcePlan.ProjectId = types.StringValue(resourceRead.ProjectID)
+	resourcePlan.Id = types.StringValue(resourceRead.ID)
+	resourcePlan.OrganizationId = types.StringValue(resourceRead.OrganizationID)
 
 	return nil
 }
 
-// actionsFromSDK converts the actions the API returns for a resource. An action
+// actionsFromAPI converts the actions the API returns for a resource. An action
 // that the API returns without a name gets its key as the name.
-func actionsFromSDK(read map[string]models.ActionBlockRead) map[string]actionsModel {
+func actionsFromAPI(read map[string]ActionBlockRead) map[string]actionsModel {
 	actions := make(map[string]actionsModel, len(read))
 	for actionKey, action := range read {
 		name := types.StringValue(actionKey)
@@ -193,7 +160,7 @@ func actionsFromSDK(read map[string]models.ActionBlockRead) map[string]actionsMo
 			name = types.StringValue(*action.Name)
 		}
 		actions[actionKey] = actionsModel{
-			Id:          types.StringValue(action.Id),
+			Id:          types.StringValue(action.ID),
 			Name:        name,
 			Description: types.StringPointerValue(action.Description),
 		}

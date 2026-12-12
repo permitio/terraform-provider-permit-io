@@ -34,7 +34,7 @@ resource "permitio_user_attribute" "department" {
 ### Required
 
 - `key` (String) The key of the attribute. Changing it replaces the attribute.
-- `type` (String) The type of the attribute: `bool`, `number`, `string`, `time`, `array` or `json`.
+- `type` (String) The type of the attribute: `bool`, `number`, `string`, `time`, `array`, `json`, `object` or `object_array`.
 
 ### Optional
 

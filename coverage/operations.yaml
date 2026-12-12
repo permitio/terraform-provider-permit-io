@@ -86,10 +86,10 @@ operations:
   bulk_create_or_replace_roles: {status: equivalent, surface: [permitio_role], reason: bulk-variant}
   # Condition Sets
   list_condition_sets: {status: equivalent, surface: [permitio_user_set, permitio_resource_set, data.permitio_condition_set], reason: list-variant}
-  create_condition_set: {status: covered, surface: [permitio_user_set, permitio_resource_set], calls: [ConditionSets.Create]}
-  get_condition_set: {status: covered, surface: [permitio_user_set, permitio_resource_set, data.permitio_condition_set], calls: [ConditionSets.Get]}
+  create_condition_set: {status: covered, surface: [permitio_user_set, permitio_resource_set], calls: ["conditionsets.Create (HTTP)"]}
+  get_condition_set: {status: covered, surface: [permitio_user_set, permitio_resource_set, data.permitio_condition_set], calls: ["conditionsets.get (HTTP)"]}
   delete_condition_set: {status: covered, surface: [permitio_user_set, permitio_resource_set], calls: [ConditionSets.Delete]}
-  update_condition_set: {status: covered, surface: [permitio_user_set, permitio_resource_set], calls: [ConditionSets.Update]}
+  update_condition_set: {status: covered, surface: [permitio_user_set, permitio_resource_set], calls: ["conditionsets.Update (HTTP)"]}
   get_condition_set_ancestors: {status: excluded, reason: read-only}
   get_condition_set_descendants: {status: excluded, reason: read-only}
   # Implicit Grants
@@ -110,10 +110,10 @@ operations:
   update_resource_action: {status: inline, surface: [permitio_resource.actions]}
   # Resource Attributes
   list_resource_attributes: {status: equivalent, surface: [permitio_user_attribute, data.permitio_user_attribute], reason: list-variant}
-  create_resource_attribute: {status: covered, surface: [permitio_user_attribute], calls: [ResourceAttributes.Create]}
-  get_resource_attribute: {status: covered, surface: [permitio_user_attribute, data.permitio_user_attribute], calls: [ResourceAttributes.Get]}
+  create_resource_attribute: {status: covered, surface: [permitio_user_attribute], calls: ["user_attributes.Create (HTTP)"]}
+  get_resource_attribute: {status: covered, surface: [permitio_user_attribute, data.permitio_user_attribute], calls: ["user_attributes.Read (HTTP)"]}
   delete_resource_attribute: {status: covered, surface: [permitio_user_attribute], calls: [ResourceAttributes.Delete]}
-  update_resource_attribute: {status: covered, surface: [permitio_user_attribute], calls: [ResourceAttributes.Update]}
+  update_resource_attribute: {status: covered, surface: [permitio_user_attribute], calls: ["user_attributes.Update (HTTP)"]}
   # Resource Relations
   list_resource_relations: {status: equivalent, surface: [permitio_relation], reason: list-variant}
   create_resource_relation: {status: covered, surface: [permitio_relation], calls: [ResourceRelations.Create]}
@@ -131,11 +131,11 @@ operations:
   get_resource_role_descendants: {status: excluded, reason: read-only}
   # Resources
   list_resources: {status: equivalent, surface: [permitio_resource, data.permitio_resource], reason: list-variant}
-  create_resource: {status: covered, surface: [permitio_resource], calls: [Resources.Create]}
-  get_resource: {status: covered, surface: [permitio_resource, data.permitio_resource], calls: [Resources.Get]}
+  create_resource: {status: covered, surface: [permitio_resource], calls: ["resources.ResourceCreate (HTTP)"]}
+  get_resource: {status: covered, surface: [permitio_resource, data.permitio_resource], calls: ["resources.ResourceRead (HTTP)"]}
   replace_resource: {status: equivalent, surface: [permitio_resource], reason: alternate-form}
   delete_resource: {status: covered, surface: [permitio_resource], calls: [Resources.Delete]}
-  update_resource: {status: covered, surface: [permitio_resource], calls: [Resources.Update]}
+  update_resource: {status: covered, surface: [permitio_resource], calls: ["resources.ResourceUpdate (HTTP)"]}
   # Roles
   list_roles: {status: equivalent, surface: [permitio_role, data.permitio_role], reason: list-variant}
   create_role: {status: covered, surface: [permitio_role], calls: [Roles.Create]}
@@ -350,22 +350,6 @@ operations:
 # an entry that no longer matches a failure, so fix the entry when the SDK or the
 # spec changes. Every field is needed, and a variant of a model is listed once.
 known_decode_failures:
-  - variant: AttributeType=object
-    models:
-      - '*models.ConditionSetRead'
-      - '*models.ResourceAttributeRead'
-      - '*models.ResourceRead'
-    error: object is not a valid AttributeType
-    note: The SDK's AttributeType enum lacks object, so a resource with such an
-      attribute cannot be read.
-  - variant: AttributeType=object_array
-    models:
-      - '*models.ConditionSetRead'
-      - '*models.ResourceAttributeRead'
-      - '*models.ResourceRead'
-    error: object_array is not a valid AttributeType
-    note: The SDK's AttributeType enum lacks object_array, so a resource with such
-      an attribute cannot be read.
   - variant: ResponseListRoleAssignmentsV2FactsProjIdEnvIdRoleAssignmentsGet as PaginatedResult_RoleAssignmentRead_
     models: ['*models.ResponseListRoleAssignmentsV2FactsProjIdEnvIdRoleAssignmentsGet']
     error: data failed to match schemas in anyOf

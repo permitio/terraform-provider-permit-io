@@ -596,10 +596,11 @@ command.
 
 - Detect: `type = "object"` or `type = "object_array"` in a `permitio_resource`'s
   `attributes`, or on a `permitio_user_attribute`. An object in Permit with such an
-  attribute fails to refresh, whether a resource or a data source reads it; that shows
-  up only in the plan.
-- Edit: none in the configuration. Manage these objects outside Terraform until the
-  provider supports the types. Taking them out of Terraform uses a `removed` block with
+  attribute fails to refresh in 1.0.x, whether a resource or a data source reads it;
+  that shows up only in the plan.
+- Edit: 1.0.x can't manage these types and 1.1.0 can. Keep them by requiring 1.1.0 or
+  later, such as `version = "~> 1.1"`. On 1.0.x, manage these objects outside
+  Terraform. Taking them out of Terraform uses a `removed` block with
   `destroy = false`, or `terraform state rm`: only with the user's approval.
 - Safety: NEEDS-REVIEW.
 - Scanner: NEEDS-REVIEW.

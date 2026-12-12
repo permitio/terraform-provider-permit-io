@@ -36,7 +36,7 @@ func (c *UserAttributeResource) Configure(ctx context.Context, request resource.
 	if data == nil {
 		return
 	}
-	c.client = userAttributesClient{client: data.Client}
+	c.client = userAttributesClient{client: data.Client, api: data.API}
 }
 
 // Schema defines the schema for the user attribute resource.
@@ -62,9 +62,8 @@ func (c *UserAttributeResource) Schema(_ context.Context, _ resource.SchemaReque
 		},
 	}
 	attributes["type"] = schema.StringAttribute{
-		Required: true,
-		MarkdownDescription: "The type of the attribute: `bool`, `number`, `string`, " +
-			"`time`, `array` or `json`.",
+		Required:            true,
+		MarkdownDescription: common.AttributeTypeDescription,
 		Validators: []validator.String{
 			common.AttributeTypeValidator{},
 		},

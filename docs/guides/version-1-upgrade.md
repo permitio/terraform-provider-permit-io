@@ -1002,7 +1002,7 @@ resource "permitio_role" "reviewer" {
 
 ### K1. `object` and `object_array` attribute types
 
-The provider can't read a resource that has an attribute of type `object` or `object_array`, or a user attribute of either type: the Go SDK the provider uses doesn't know these types. Such an object fails to refresh, whether a resource or a data source reads it. The provider's `type` arguments accept `bool`, `number`, `string`, `time`, `array` and `json`. Manage objects that use these types outside Terraform until this is fixed.
+In 1.0.x, the provider can't read a resource that has an attribute of type `object` or `object_array`, or a user attribute of either type: the Go SDK the provider uses doesn't know these types. Such an object fails to refresh, whether a resource or a data source reads it, and so does a resource set on such a resource. The `type` arguments of 1.0.x accept only `bool`, `number`, `string`, `time`, `array` and `json`. 1.1.0 fixes this: the provider sends and reads resources, user attributes and condition sets itself, and the `type` arguments also accept `object` and `object_array`. Require 1.1.0 or later, such as with `version = "~> 1.1"`, to manage these types. On 1.0.x, manage objects that use them outside Terraform.
 
 ### K2. Headers proxy authentication
 

@@ -64,7 +64,7 @@ func (e *APIStatusError) Is(target error) bool {
 //   - the SDK's PermitError with the NotFound error code, which the SDK returns
 //     for a 404 on most calls;
 //   - the SDK's GenericOpenAPIError for a 404, which calls such as
-//     ResourceAttributes.Get return unwrapped, with the response's status line as
+//     ResourceAttributes.Delete return unwrapped, with the response's status line as
 //     the message and no status code field;
 //   - an error that wraps ErrNotFound, which an APIStatusError with status 404
 //     matches.

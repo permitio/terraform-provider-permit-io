@@ -2,22 +2,20 @@ package user_attributes
 
 import (
 	"testing"
-
-	"github.com/permitio/permit-golang/pkg/models"
 )
 
-func TestTfModelFromSDKDescription(t *testing.T) {
+func TestTfModelFromAPIDescription(t *testing.T) {
 	// Base model without a description, as returned by the API for
 	// attributes created outside Terraform (dashboard/raw API).
-	base := models.ResourceAttributeRead{
-		Type:       models.STRING,
+	base := AttributeRead{
+		Type:       "string",
 		Key:        "attr",
-		Id:         "6b9c1f0e0e0e4a0e8f0e0e0e0e0e0e0e",
-		ResourceId: "5a8b1f0e0e0e4a0e8f0e0e0e0e0e0e0e",
+		ID:         "6b9c1f0e0e0e4a0e8f0e0e0e0e0e0e0e",
+		ResourceID: "5a8b1f0e0e0e4a0e8f0e0e0e0e0e0e0e",
 	}
 
 	t.Run("nil description maps to null", func(t *testing.T) {
-		model := tfModelFromSDK(base)
+		model := tfModelFromAPI(base)
 
 		if !model.Description.IsNull() {
 			t.Errorf("expected null description, got %q", model.Description.ValueString())
@@ -32,7 +30,7 @@ func TestTfModelFromSDKDescription(t *testing.T) {
 		withDescription := base
 		withDescription.Description = &description
 
-		model := tfModelFromSDK(withDescription)
+		model := tfModelFromAPI(withDescription)
 
 		if model.Description.IsNull() {
 			t.Fatal("expected non-null description")

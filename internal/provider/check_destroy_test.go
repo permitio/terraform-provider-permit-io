@@ -52,7 +52,7 @@ func testAccObjectExists(
 	var err error
 	switch rs.Type {
 	case "permitio_resource":
-		_, err = client.Api.Resources.Get(ctx, attrs["key"])
+		return testAccSchemaObjectExists(ctx, "resources", attrs["key"])
 	case "permitio_role":
 		if attrs["resource"] != "" {
 			_, err = client.Api.ResourceRoles.Get(ctx, attrs["resource"], attrs["key"])
@@ -60,13 +60,14 @@ func testAccObjectExists(
 			_, err = client.Api.Roles.Get(ctx, attrs["key"])
 		}
 	case "permitio_user_set", "permitio_resource_set":
-		_, err = client.Api.ConditionSets.Get(ctx, attrs["key"])
+		return testAccSchemaObjectExists(ctx, "condition_sets", attrs["key"])
 	case "permitio_proxy_config":
 		return testAccProxyConfigExists(ctx, attrs["key"])
 	case "permitio_relation":
 		_, err = client.Api.ResourceRelations.Get(ctx, attrs["object_resource"], attrs["key"])
 	case "permitio_user_attribute":
-		_, err = client.Api.ResourceAttributes.Get(ctx, user_attributes.UserKey, attrs["key"])
+		return testAccSchemaObjectExists(ctx, "resources", user_attributes.UserKey, "attributes",
+			attrs["key"])
 	case "permitio_tenant":
 		_, err = client.Api.Tenants.Get(ctx, attrs["key"])
 	case "permitio_role_derivation":
@@ -195,6 +196,18 @@ func testAccAssignmentExists(
 		return testAccExistsFromErr(err)
 	}
 	return found, nil
+}
+
+// testAccSchemaObjectExists asks for the schema object at the path of segments through
+// the provider's own HTTP client, without decoding it: the SDK cannot decode the object
+// and object_array attribute types.
+func testAccSchemaObjectExists(ctx context.Context, segments ...string) (bool, error) {
+	api, err := testAccAPIClient(ctx)
+	if err != nil {
+		return false, err
+	}
+	err = api.Do(ctx, http.MethodGet, api.SchemaURL(segments...), nil, nil)
+	return testAccExistsFromErr(err)
 }
 
 // testAccProxyConfigExists asks for the proxy config with this key through the
@@ -541,6 +554,37 @@ func TestCheckDestroy(t *testing.T) {
 			name:    "an object that still exists fails",
 			replies: map[string]fakeReply{resourceGet: {http.StatusOK, `{"key":"tfacc-1-doc"}`}},
 			wantErr: "permitio_resource.doc still exists",
+		},
+		{
+			// The SDK cannot decode the object and object_array attribute types, so the
+			// check must not read resources, condition sets or user attributes through it.
+			name: "a resource with an object attribute that still exists fails",
+			replies: map[string]fakeReply{resourceGet: {http.StatusOK,
+				`{"key":"tfacc-1-doc","attributes":{"meta":{"type":"object"}}}`}},
+			wantErr: "permitio_resource.doc still exists",
+		},
+		{
+			name: "a resource set on a resource with an object attribute that still exists fails",
+			replies: map[string]fakeReply{resSetGet: {http.StatusOK, `{"key":"tfacc-1-docs",` +
+				`"type":"resourceset","resource":{"key":"tfacc-1-doc",` +
+				`"attributes":{"meta":{"type":"object"}}}}`}},
+			wantErr: "permitio_resource_set.docs still exists",
+		},
+		{
+			name: "a user attribute of type object_array that still exists fails",
+			replies: map[string]fakeReply{attributeGet: {http.StatusOK,
+				`{"key":"tfacc_1_attr","type":"object_array"}`}},
+			wantErr: "permitio_user_attribute.attr still exists",
+		},
+		{
+			name:    "an error reading a resource is not a 404",
+			replies: map[string]fakeReply{resourceGet: {http.StatusInternalServerError, `{}`}},
+			wantErr: "checking that permitio_resource.doc was destroyed",
+		},
+		{
+			name:    "an error reading a condition set is not a 404",
+			replies: map[string]fakeReply{userSetGet: {http.StatusInternalServerError, `{}`}},
+			wantErr: "checking that permitio_user_set.users was destroyed",
 		},
 		{
 			name:    "a server error is not a 404",

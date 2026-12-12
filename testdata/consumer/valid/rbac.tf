@@ -16,6 +16,11 @@ resource "permitio_resource" "document" {
       description = "The document's title"
     }
     published = { type = "bool" }
+    author = {
+      type        = "object"
+      description = "Who wrote the document"
+    }
+    revisions = { type = "object_array" }
   }
 }
 
@@ -67,6 +72,11 @@ resource "permitio_user_attribute" "department" {
   key         = "department"
   type        = "string"
   description = "The department the user works in"
+}
+
+resource "permitio_user_attribute" "address" {
+  key  = "address"
+  type = "object"
 }
 
 # An embedded user management component, with the level each role sees it at.

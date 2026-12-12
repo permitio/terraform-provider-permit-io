@@ -78,7 +78,7 @@ Read-Only:
 
 Required:
 
-- `type` (String) The type of the attribute: `bool`, `number`, `string`, `time`, `array` or `json`.
+- `type` (String) The type of the attribute: `bool`, `number`, `string`, `time`, `array`, `json`, `object` or `object_array`.
 
 Optional:
 

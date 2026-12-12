@@ -37,6 +37,7 @@ func (r *ResourceResource) Configure(ctx context.Context, request resource.Confi
 		return
 	}
 	r.client = data.Client
+	r.api = data.API
 }
 
 // Metadata returns the resource type name.
@@ -154,9 +155,8 @@ func (r *ResourceResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 				NestedObject: schema.NestedAttributeObject{
 					Attributes: map[string]schema.Attribute{
 						"type": schema.StringAttribute{
-							Required: true,
-							MarkdownDescription: "The type of the attribute: `bool`, " +
-								"`number`, `string`, `time`, `array` or `json`.",
+							Required:            true,
+							MarkdownDescription: common.AttributeTypeDescription,
 							Validators: []validator.String{
 								common.AttributeTypeValidator{},
 							},

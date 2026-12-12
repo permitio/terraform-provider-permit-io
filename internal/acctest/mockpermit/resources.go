@@ -56,21 +56,43 @@ var attributeTypes = []string{
 // the API does. A delete takes with it the resource's attributes, action groups and
 // roles, the relations and derivations that name it, and the permissions of
 // top-level roles on it, as the API does, so a resource created again with the same
-// key starts without them.
+// key starts without them. The patterns of the create, get and update are written
+// out whole: the provider package resources sends these requests itself, through
+// apiclient.
 var Resources = Routes{
-	{"POST " + resourcesPattern, "Resources.Create", (*Server).createResource},
-	{"GET " + resourcePattern, "Resources.Get", (*Server).getResource},
-	{"PATCH " + resourcePattern, "Resources.Update", (*Server).updateResource},
+	{
+		"POST /v2/schema/{proj_id}/{env_id}/resources",
+		"resources.ResourceCreate (HTTP)", (*Server).createResource,
+	},
+	{
+		"GET /v2/schema/{proj_id}/{env_id}/resources/{resource_id}",
+		"resources.ResourceRead (HTTP)", (*Server).getResource,
+	},
+	{
+		"PATCH /v2/schema/{proj_id}/{env_id}/resources/{resource_id}",
+		"resources.ResourceUpdate (HTTP)", (*Server).updateResource,
+	},
 	{"DELETE " + resourcePattern, "Resources.Delete", (*Server).deleteResource},
 }
 
 // ResourceAttributes serves the attribute operations permitio_user_attribute
 // calls: create, and get, update and delete by key or ID. It serves them for any
-// resource; permitio_user_attribute uses the built-in __user resource.
+// resource; permitio_user_attribute uses the built-in __user resource. The patterns
+// of the create, get and update are written out whole: the provider package
+// user_attributes sends these requests itself, through apiclient.
 var ResourceAttributes = Routes{
-	{"POST " + attributesPattern, "ResourceAttributes.Create", (*Server).createAttribute},
-	{"GET " + attributePattern, "ResourceAttributes.Get", (*Server).getAttribute},
-	{"PATCH " + attributePattern, "ResourceAttributes.Update", (*Server).updateAttribute},
+	{
+		"POST /v2/schema/{proj_id}/{env_id}/resources/{resource_id}/attributes",
+		"user_attributes.Create (HTTP)", (*Server).createAttribute,
+	},
+	{
+		"GET /v2/schema/{proj_id}/{env_id}/resources/{resource_id}/attributes/{attribute_id}",
+		"user_attributes.Read (HTTP)", (*Server).getAttribute,
+	},
+	{
+		"PATCH /v2/schema/{proj_id}/{env_id}/resources/{resource_id}/attributes/{attribute_id}",
+		"user_attributes.Update (HTTP)", (*Server).updateAttribute,
+	},
 	{"DELETE " + attributePattern, "ResourceAttributes.Delete", (*Server).deleteAttribute},
 }
 
