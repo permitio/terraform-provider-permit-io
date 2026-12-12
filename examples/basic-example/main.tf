@@ -163,6 +163,6 @@ resource "permitio_proxy_config" "documents_api" {
   ]
 }
 
-output "my_resource" {
-  value = permitio_role.admin
+output "admin_role_key" {
+  value = permitio_role.admin.key
 }
