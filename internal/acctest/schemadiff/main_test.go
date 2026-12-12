@@ -173,3 +173,95 @@ schemadiff: 1 changes, 1 breaking
 		t.Errorf("attribute removed: output:\n%s\nwant:\n%s", output.String(), want)
 	}
 }
+
+// TestRunOnNewFlagsOfConditionSetRules compares the provider's golden file with a
+// base without is_role and is_resource of permitio_condition_set_rule, as 1.0.x
+// had. Their plan modifier keeps the null of such a state, so they are not
+// breaking; without that claim in its description, the same modifier is.
+func TestRunOnNewFlagsOfConditionSetRules(t *testing.T) {
+	data, err := os.ReadFile(providerGolden)
+	if err != nil {
+		t.Fatal(err)
+	}
+	flags := []string{"is_resource", "is_role"}
+	write := func(name string, change func(providerschema.Schema)) string {
+		snapshot, err := providerschema.Decode(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		change(snapshot.Resources["permitio_condition_set_rule"])
+		encoded, err := providerschema.Encode(snapshot)
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(t.TempDir(), name)
+		if err := os.WriteFile(path, encoded, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	base := write("base.json", func(rule providerschema.Schema) {
+		for _, flag := range flags {
+			if len(rule.Attributes[flag].PlanModifiers) == 0 {
+				t.Fatalf("the golden file has no plan modifier on "+
+					"permitio_condition_set_rule attribute %s", flag)
+			}
+			delete(rule.Attributes, flag)
+		}
+	})
+	withoutClaim := write("head.json", func(rule providerschema.Schema) {
+		for _, flag := range flags {
+			attribute := rule.Attributes[flag]
+			for i, modifier := range attribute.PlanModifiers {
+				attribute.PlanModifiers[i] = strings.TrimSuffix(modifier,
+					" "+providerschema.KeepsNullForStateWithout)
+			}
+			rule.Attributes[flag] = attribute
+		}
+	})
+
+	tests := []struct {
+		name     string
+		head     string
+		wantExit int
+		want     string
+	}{
+		{
+			name:     "modifier keeps the null of a state without the flags",
+			head:     providerGolden,
+			wantExit: exitNoBreaking,
+			want: `non-breaking  resource permitio_condition_set_rule: attribute "is_resource" ` +
+				`added (optional+computed); a state without it plans no change while the ` +
+				`configuration leaves it out
+non-breaking  resource permitio_condition_set_rule: attribute "is_role" ` +
+				`added (optional+computed); a state without it plans no change while the ` +
+				`configuration leaves it out
+schemadiff: 2 changes, 0 breaking
+`,
+		},
+		{
+			name:     "modifier without that claim",
+			head:     withoutClaim,
+			wantExit: exitBreaking,
+			want: `BREAKING      resource permitio_condition_set_rule: attribute "is_resource" ` +
+				`added (optional+computed) with a replacement trigger: existing objects, ` +
+				`whose state lacks it, are replaced when it plans anything but null
+BREAKING      resource permitio_condition_set_rule: attribute "is_role" ` +
+				`added (optional+computed) with a replacement trigger: existing objects, ` +
+				`whose state lacks it, are replaced when it plans anything but null
+schemadiff: 2 changes, 2 breaking
+`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var output strings.Builder
+			if exit := run([]string{base, tt.head}, &output); exit != tt.wantExit {
+				t.Errorf("exit = %d, want %d", exit, tt.wantExit)
+			}
+			if output.String() != tt.want {
+				t.Errorf("output:\n%s\nwant:\n%s", output.String(), tt.want)
+			}
+		})
+	}
+}

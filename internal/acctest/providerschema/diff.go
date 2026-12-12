@@ -41,7 +41,14 @@ func (c Change) String() string {
 // ModifyPlan method, a plan modifier that forces replacement, or one other than the
 // framework's UseStateForUnknown and UseNonNullStateForUnknown, which may fail a
 // plan; changes the default of an attribute that forces replacement, or adds an
-// attribute with both, which replaces existing objects that leave it unset;
+// attribute with both, which replaces existing objects that leave it unset; adds a
+// computed attribute that forces replacement, which replaces existing objects,
+// whose state lacks it, when it plans anything but null; adds an attribute with a
+// plan modifier other than those two framework ones and the framework's
+// RequiresReplace family, which may fail a plan or replace existing objects,
+// unless the attribute has no default and every one of its plan modifiers says,
+// with KeepsNullForStateWithout, that it plans the null of a state without the
+// attribute while the configuration leaves it out;
 // removes an ImportState or MoveState method or a state upgrader, which imports,
 // moved blocks or existing state rely on; or lowers the schema version, or raises
 // it with no state upgrader from the base's version, so existing state cannot be
@@ -118,9 +125,21 @@ func (d *differ) schema(base, head Schema) {
 			switch {
 			case headAttribute.Required:
 				d.add(true, "new required %s", what)
+			case headAttribute.Default == "" &&
+				keepsNullForStateWithout(headAttribute.PlanModifiers):
+				d.add(false, "%s added (%s); a state without it plans no change while "+
+					"the configuration leaves it out", what, mode(headAttribute))
 			case headAttribute.Default != "" && replaces(headAttribute.PlanModifiers):
 				d.add(true, "%s added (%s) with a default and a replacement trigger: "+
 					"existing objects are replaced", what, mode(headAttribute))
+			case headAttribute.Computed && replaces(headAttribute.PlanModifiers):
+				d.add(true, "%s added (%s) with a replacement trigger: existing objects, "+
+					"whose state lacks it, are replaced when it plans anything but null", what,
+					mode(headAttribute))
+			case customPlanModifier(headAttribute.PlanModifiers) != "":
+				d.add(true, "%s added (%s) with a custom plan modifier, which may fail the "+
+					"plan or replace existing objects: %s", what, mode(headAttribute),
+					customPlanModifier(headAttribute.PlanModifiers))
 			default:
 				d.add(false, "%s added (%s)", what, mode(headAttribute))
 			}
@@ -462,16 +481,68 @@ func replaces(modifiers []string) bool {
 	return slices.ContainsFunc(modifiers, forcesReplacement)
 }
 
+// KeepsNullForStateWithout ends the description of a plan modifier that, on an
+// existing object whose state lacks the attribute, keeps the state's null as the
+// planned value while the configuration leaves the attribute out. Such a modifier
+// plans no change and no replacement for objects that an earlier release wrote,
+// whatever it plans for new objects. The provider's tests of that modifier must
+// pin the claim from a state without the attribute; Diff only reads it.
+const KeepsNullForStateWithout = "A state without the value plans no change while the " +
+	"configuration leaves it out."
+
+// keepsNullForStateWithout reports whether a new attribute has plan modifiers and
+// every one of them ends its description with KeepsNullForStateWithout. One
+// modifier without it, such as the framework's RequiresReplace on a computed
+// attribute, can still plan a change for an existing object.
+func keepsNullForStateWithout(modifiers []string) bool {
+	if len(modifiers) == 0 {
+		return false
+	}
+	for _, modifier := range modifiers {
+		if !strings.HasSuffix(modifier, KeepsNullForStateWithout) {
+			return false
+		}
+	}
+	return true
+}
+
 // keepsPriorValue recognises the framework's UseStateForUnknown and
 // UseNonNullStateForUnknown plan modifiers by their Go type, such as
 // "stringplanmodifier.useStateForUnknownModifier". They only copy the prior state
 // into an unknown planned value and cannot fail a plan. Any other plan modifier
 // can, so Diff labels it breaking.
 func keepsPriorValue(modifier string) bool {
-	typeName, _, _ := strings.Cut(strings.TrimPrefix(modifier, "nested object: "), ":")
+	name := frameworkPlanModifier(modifier)
+	return name == "useStateForUnknownModifier" || name == "useNonNullStateForUnknown"
+}
+
+// customPlanModifier returns the first of a new attribute's plan modifiers that is
+// neither one that keepsPriorValue recognises nor the framework's RequiresReplace,
+// RequiresReplaceIf or RequiresReplaceIfConfigured, or "" when there is none. The
+// framework's replace modifiers replace only when the planned value differs from
+// the prior state's, which is null in existing objects and stays null while the
+// configuration leaves the attribute out and it is not computed. A custom plan
+// modifier can plan any value, fail the plan or force replacement.
+func customPlanModifier(modifiers []string) string {
+	for _, modifier := range modifiers {
+		if !keepsPriorValue(modifier) &&
+			frameworkPlanModifier(modifier) != "requiresReplaceIfModifier" {
+			return modifier
+		}
+	}
+	return ""
+}
+
+// frameworkPlanModifier returns the Go type name, such as
+// "useStateForUnknownModifier", of a plan modifier from one of the framework's
+// planmodifier packages, recorded as its type and description, or "" for any other.
+func frameworkPlanModifier(modifier string) string {
+	typeName, _, _ := strings.Cut(strings.TrimPrefix(modifier, nestedObjectPrefix), ":")
 	pkg, name, _ := strings.Cut(typeName, ".")
-	return strings.HasSuffix(pkg, "planmodifier") &&
-		(name == "useStateForUnknownModifier" || name == "useNonNullStateForUnknown")
+	if !strings.HasSuffix(pkg, "planmodifier") {
+		return ""
+	}
+	return name
 }
 
 // mode says how a configuration can use an attribute.

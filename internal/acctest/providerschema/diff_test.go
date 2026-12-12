@@ -19,6 +19,11 @@ const (
 		"non-null value, the value of this attribute in state will not change."
 )
 
+// keepsNullFlag is the entry of a custom plan modifier that forces replacement and
+// says it keeps the null of a state without the attribute.
+const keepsNullFlag = "things.flagPlan: Defaults to false. Changing the value forces " +
+	"replacement. " + KeepsNullForStateWithout
+
 // baseFixture is the base snapshot every diff case starts from.
 func baseFixture() Snapshot {
 	return Snapshot{
@@ -253,6 +258,87 @@ func TestDiff(t *testing.T) {
 					PlanModifiers: []string{requiresReplace}}
 			},
 			want: []string{"non-breaking  " + subject + `attribute "color" added (optional)`},
+		},
+		{
+			name: "computed attribute added with a replacement trigger",
+			change: func(s *Snapshot) {
+				thing(s).Attributes["region"] = Attribute{Type: "string", Computed: true,
+					PlanModifiers: []string{requiresReplace}}
+			},
+			want: []string{"BREAKING      " + subject + `attribute "region" added ` +
+				"(computed) with a replacement trigger: existing objects, whose state " +
+				"lacks it, are replaced when it plans anything but null"},
+		},
+		{
+			name: "optional+computed attribute added with a custom modifier that replaces",
+			change: func(s *Snapshot) {
+				thing(s).Attributes["flag"] = Attribute{Type: "bool", Optional: true,
+					Computed: true, PlanModifiers: []string{"things.flagPlan: Defaults to " +
+						"false. Changing the value forces replacement."}}
+			},
+			want: []string{"BREAKING      " + subject + `attribute "flag" added ` +
+				"(optional+computed) with a replacement trigger: existing objects, whose " +
+				"state lacks it, are replaced when it plans anything but null"},
+		},
+		{
+			name: "optional+computed attribute added whose modifier keeps a state's null",
+			change: func(s *Snapshot) {
+				thing(s).Attributes["flag"] = Attribute{Type: "bool", Optional: true,
+					Computed: true, PlanModifiers: []string{keepsNullFlag}}
+			},
+			want: []string{"non-breaking  " + subject + `attribute "flag" added ` +
+				"(optional+computed); a state without it plans no change while the " +
+				"configuration leaves it out"},
+		},
+		{
+			name: "computed attribute added whose modifier keeps a state's null, with RequiresReplace",
+			change: func(s *Snapshot) {
+				thing(s).Attributes["flag"] = Attribute{Type: "bool", Optional: true,
+					Computed: true, PlanModifiers: []string{keepsNullFlag, requiresReplace}}
+			},
+			want: []string{"BREAKING      " + subject + `attribute "flag" added ` +
+				"(optional+computed) with a replacement trigger: existing objects, whose " +
+				"state lacks it, are replaced when it plans anything but null"},
+		},
+		{
+			name: "attribute added whose modifier keeps a state's null, with a default",
+			change: func(s *Snapshot) {
+				thing(s).Attributes["flag"] = Attribute{Type: "bool", Optional: true,
+					Computed: true, Default: "value defaults to false",
+					PlanModifiers: []string{keepsNullFlag}}
+			},
+			want: []string{"BREAKING      " + subject + `attribute "flag" added ` +
+				"(optional+computed) with a default and a replacement trigger: existing " +
+				"objects are replaced"},
+		},
+		{
+			name: "computed attribute added with UseStateForUnknown",
+			change: func(s *Snapshot) {
+				thing(s).Attributes["created_at"] = Attribute{Type: "string", Computed: true,
+					PlanModifiers: []string{useStateForUnknown}}
+			},
+			want: []string{"non-breaking  " + subject + `attribute "created_at" added (computed)`},
+		},
+		{
+			name: "optional attribute added with a custom plan modifier",
+			change: func(s *Snapshot) {
+				thing(s).Attributes["color"] = Attribute{Type: "string", Optional: true,
+					PlanModifiers: []string{requiresReplace,
+						"things.lowerCase: Plans the value in lower case."}}
+			},
+			want: []string{"BREAKING      " + subject + `attribute "color" added ` +
+				"(optional) with a custom plan modifier, which may fail the plan or replace " +
+				"existing objects: things.lowerCase: Plans the value in lower case."},
+		},
+		{
+			name: "optional attribute added with a custom modifier that says it replaces",
+			change: func(s *Snapshot) {
+				thing(s).Attributes["color"] = Attribute{Type: "string", Optional: true,
+					PlanModifiers: []string{"things.replaceOnChange: Replaces the object."}}
+			},
+			want: []string{"BREAKING      " + subject + `attribute "color" added ` +
+				"(optional) with a custom plan modifier, which may fail the plan or replace " +
+				"existing objects: things.replaceOnChange: Replaces the object."},
 		},
 		{
 			name: "computed attribute added",
