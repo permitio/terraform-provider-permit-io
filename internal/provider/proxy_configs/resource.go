@@ -113,18 +113,19 @@ func (c *proxyConfigResource) Schema(_ context.Context, _ resource.SchemaRequest
 			"auth_secret": schema.SingleNestedAttribute{
 				Required:  true,
 				Sensitive: true,
-				MarkdownDescription: "Proxy config secret is set to enable the Permit Proxy to make " +
-					"proxied requests to the backend service. Set the attribute that " +
+				MarkdownDescription: "Proxy config secret is set to enable the Permit Proxy to " +
+					"make proxied requests to the backend service. Set the attribute that " +
 					"`auth_mechanism` names: `bearer`, `basic` or `headers`; only one of them " +
 					"may be set. Its values are sensitive: Terraform " +
-					"hides them in plan output, and an output that references one must be marked " +
-					"`sensitive = true`. Terraform still stores them in plain text in the state. " +
-					"Take them from a variable marked `sensitive = true` rather than writing them " +
-					"in the configuration. The Permit API returns the secret only to an API key " +
-					"that may update the proxy config, and `********` to any other. With such a " +
-					"key, the provider keeps the secret the state has, so Terraform doesn't " +
-					"detect a secret changed outside Terraform, and an import leaves " +
-					"`auth_secret` out of the state until the next apply sets it.",
+					"hides them in plan output, and an output that references one must be " +
+					"marked `sensitive = true`. Terraform still stores them in plain text in " +
+					"the state. Take them from a variable marked `sensitive = true` rather " +
+					"than writing them in the configuration. The Permit API returns the " +
+					"secret only to an API key that may update the proxy config, and " +
+					"`********` to any other. With any other key, the provider keeps the " +
+					"secret the state has, so Terraform doesn't detect a secret changed " +
+					"outside Terraform, and an import leaves `auth_secret` out of the state " +
+					"until the next apply sets it.",
 				Attributes: map[string]schema.Attribute{
 					"bearer": schema.StringAttribute{
 						Optional: true,
