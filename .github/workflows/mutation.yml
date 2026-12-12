@@ -25,6 +25,13 @@ defaults:
   run:
     shell: bash --noprofile --norc -euo pipefail {0}
 
+# The same block as test.yml: a new push to a pull request cancels the older run, and a
+# scheduled or manual run gets a group of its own.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref ||
+    github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   mutation:
     name: >-
@@ -33,9 +40,6 @@ jobs:
     timeout-minutes: ${{ github.event_name == 'pull_request' && 60 || 120 }}
     permissions:
       contents: read
-    concurrency:
-      group: ${{ github.workflow }}-${{ github.ref }}
-      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     steps:
       # On a pull request, the merge commit and its first parent, the base branch,
       # which the gate diffs against as HEAD^1.
@@ -47,11 +51,11 @@ jobs:
         with:
           go-version-file: 'go.mod'
       - run: go mod download
-      # The offline tests run Terraform: the version test.yml pins, with its
-      # checksum, read from test.yml so that the two cannot differ.
+      # The offline tests run Terraform: the version checks.yml pins, with its
+      # checksum, read from checks.yml so that the two cannot differ.
       - name: Install Terraform
         env:
-          WORKFLOW: .github/workflows/test.yml
+          WORKFLOW: .github/workflows/checks.yml
         run: |
           version=$(yq '.env.TERRAFORM_VERSION' "$WORKFLOW")
           sha256=$(yq '.env.TERRAFORM_SHA256' "$WORKFLOW")
@@ -99,7 +103,7 @@ jobs:
       # half of -cap, so that a mutant cannot reach the cap, and count as killed,
       # only because its package's tests are slow. internal/provider's are the
       # slowest: 69 to 82 seconds in the gate's coverage run on this runner, over 90
-      # seconds in two runs of December 2026, and 64 to 105 seconds in test.yml's
+      # seconds in two runs of December 2026, and 64 to 105 seconds in checks.yml's
       # Linux offline legs. Half of 5 minutes, 150 seconds, leaves room for that
       # spread and for the suite to grow. A mutant reaches the cap only when it
       # stops a retry loop from ending, 0 to 2 per run so far, so the longer cap

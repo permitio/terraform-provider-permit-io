@@ -18,11 +18,12 @@ var triggers = map[string][]string{
 	"acc-sweeper.yml":        {"schedule", "workflow_dispatch"},
 	"coverage.yml":           {"schedule", "workflow_dispatch"},
 	"mutation.yml":           {"pull_request", "schedule", "workflow_dispatch"},
+	"checks.yml":             {"workflow_call"},
 	"release.yml":            {"push"},
 	"secret-scan-weekly.yml": {"schedule", "workflow_dispatch"},
 	"security-digest.yml":    {"schedule", "workflow_dispatch"},
 	"skill.yml":              {"workflow_call"},
-	"test.yml":               {"pull_request", "push", "workflow_dispatch", "workflow_call"},
+	"test.yml":               {"pull_request", "push", "workflow_dispatch"},
 	"vuln-weekly.yml":        {"schedule", "workflow_dispatch"},
 }
 
@@ -36,27 +37,27 @@ const maxShortRun = 5
 // with no script test yet (the tag, checksum and artifact steps of release.yml). Move a
 // block into a script under .github/scripts with a Go test, then remove its entry here.
 var acceptedLongRuns = map[string]bool{
-	"coverage.yml drift Check the live spec":                                     true,
-	"mutation.yml mutation Install Terraform":                                    true,
-	"mutation.yml mutation Install gremlins":                                     true,
-	"mutation.yml mutation Run the mutation tests":                               true,
-	"release.yml tag Check that the tagged commit is on main":                    true,
-	"release.yml scan Scan the binaries":                                         true,
-	"release.yml artifacts Pass on the checked checksums":                        true,
-	"release.yml attest Check the files against the checked checksums":           true,
-	"test.yml build Scan for vulnerabilities":                                    true,
-	"test.yml offline Install ${{ matrix.cli }} ${{ matrix.version }}":           true,
-	"test.yml test Run the acceptance tests":                                     true,
-	"test.yml test Run the project-key acceptance tests":                         true,
-	"test.yml test Run the organization-key acceptance tests":                    true,
-	"test.yml offline Run offline tests":                                         true,
-	"test.yml prek Install prek":                                                 true,
-	"test.yml prek Run hooks":                                                    true,
-	"test.yml coverage Check the API coverage":                                   true,
-	"test.yml goreleaser Check whether the release files or the Go code changed": true,
-	"vuln-weekly.yml scan Scan the source":                                       true,
-	"vuln-weekly.yml scan Download the latest release":                           true,
-	"vuln-weekly.yml scan Scan the latest release":                               true,
+	"coverage.yml drift Check the live spec":                                       true,
+	"mutation.yml mutation Install Terraform":                                      true,
+	"mutation.yml mutation Install gremlins":                                       true,
+	"mutation.yml mutation Run the mutation tests":                                 true,
+	"release.yml tag Check that the tagged commit is on main":                      true,
+	"release.yml scan Scan the binaries":                                           true,
+	"release.yml artifacts Pass on the checked checksums":                          true,
+	"release.yml attest Check the files against the checked checksums":             true,
+	"checks.yml build Scan for vulnerabilities":                                    true,
+	"checks.yml offline Install ${{ matrix.cli }} ${{ matrix.version }}":           true,
+	"checks.yml test Run the acceptance tests":                                     true,
+	"checks.yml test Run the project-key acceptance tests":                         true,
+	"checks.yml test Run the organization-key acceptance tests":                    true,
+	"checks.yml offline Run offline tests":                                         true,
+	"checks.yml prek Install prek":                                                 true,
+	"checks.yml prek Run hooks":                                                    true,
+	"checks.yml coverage Check the API coverage":                                   true,
+	"checks.yml goreleaser Check whether the release files or the Go code changed": true,
+	"vuln-weekly.yml scan Scan the source":                                         true,
+	"vuln-weekly.yml scan Download the latest release":                             true,
+	"vuln-weekly.yml scan Scan the latest release":                                 true,
 }
 
 // pinnedWorkflow is the part of a workflow file the pins read.
@@ -106,7 +107,7 @@ func stringValues(v any) []string {
 }
 
 // matrixRunners returns the os values of a job's matrix: the os key, and the os of each
-// include entry, which is how test.yml sets its runners.
+// include entry, which is how checks.yml sets its runners.
 func matrixRunners(matrix map[string]any) []string {
 	runners := stringValues(matrix["os"])
 	include, _ := matrix["include"].([]any)
@@ -170,73 +171,6 @@ func longRuns(t *testing.T, name, content string) []string {
 	return keys
 }
 
-// ciNeedProblems returns the problems with the ci job of content: it must need every other
-// job, since CI gates only the jobs it needs.
-func ciNeedProblems(t *testing.T, name, content string) []string {
-	t.Helper()
-	workflow := parsePinnedWorkflow(t, name, content)
-	ci, ok := workflow.Jobs["ci"]
-	if !ok {
-		return []string{name + " has no ci job"}
-	}
-	var others []string
-	for jobName := range workflow.Jobs {
-		if jobName != "ci" {
-			others = append(others, jobName)
-		}
-	}
-	slices.Sort(others)
-	if len(others) == 0 {
-		return []string{name + " has no job besides ci"}
-	}
-	needs := stringValues(ci.Needs)
-	slices.Sort(needs)
-	if !slices.Equal(needs, others) {
-		return []string{fmt.Sprintf("%s: ci needs %v, must need every other job %v", name, needs, others)}
-	}
-	return nil
-}
-
-// rank orders the permission levels a job can ask for, so the highest one is kept.
-var rank = map[string]int{"none": 0, "read": 1, "write": 2}
-
-// grantProblems returns the permissions that the tests job of release, which calls test.yml,
-// does not grant for the permissions test.yml asks for. GitHub refuses the whole release run
-// when a called job asks for a permission its caller does not grant.
-func grantProblems(t *testing.T, workflowContent, releaseContent string) []string {
-	t.Helper()
-	workflow := parsePinnedWorkflow(t, "test.yml", workflowContent)
-	release := parsePinnedWorkflow(t, "release.yml", releaseContent)
-	tests := release.Jobs["tests"]
-	if tests.Uses != "./.github/workflows/test.yml" {
-		return []string{"release.yml tests job does not call ./.github/workflows/test.yml"}
-	}
-	asked := map[string]string{}
-	add := func(perms map[string]string) {
-		for scope, level := range perms {
-			if rank[level] > rank[asked[scope]] {
-				asked[scope] = level
-			}
-		}
-	}
-	if workflow.Permissions != nil {
-		add(*workflow.Permissions)
-	}
-	for _, job := range workflow.Jobs {
-		add(job.Permissions)
-	}
-	var problems []string
-	for scope, level := range asked {
-		granted := tests.Permissions[scope]
-		if rank[level] > rank[granted] {
-			problems = append(problems, fmt.Sprintf(
-				"release.yml tests job must grant %s: %s, it grants %q", scope, level, granted))
-		}
-	}
-	slices.Sort(problems)
-	return problems
-}
-
 // workflowFiles returns the content of each workflow under .github/workflows, keyed by
 // file name.
 func workflowFiles(t *testing.T) map[string]string {
@@ -270,21 +204,6 @@ func TestEveryWorkflowIsPinned(t *testing.T) {
 func TestWorkflowsUseTheYMLExtension(t *testing.T) {
 	for path := range readFiles(t, filepath.Join(root, ".github", "workflows"), ".yaml") {
 		t.Errorf("%s uses .yaml; the pins read only .yml workflows, so rename it", path)
-	}
-}
-
-func TestCIJobNeedsEveryOtherJob(t *testing.T) {
-	workflow := readRepoFile(t, ".github/workflows/test.yml")
-	for _, problem := range ciNeedProblems(t, "test.yml", workflow) {
-		t.Error(problem)
-	}
-}
-
-func TestReleaseTestsGrantWhatTestYMLAsks(t *testing.T) {
-	workflow := readRepoFile(t, ".github/workflows/test.yml")
-	release := readRepoFile(t, ".github/workflows/release.yml")
-	for _, problem := range grantProblems(t, workflow, release) {
-		t.Error(problem)
 	}
 }
 
@@ -362,55 +281,13 @@ func TestPinProblemsPlanted(t *testing.T) {
 	}
 }
 
-func TestCINeedsAndGrantsPlanted(t *testing.T) {
-	const twoJobs = "jobs:\n  build:\n    runs-on: ubuntu-24.04\n  ci:\n    needs: [build]\n"
-	cases := map[string]struct {
-		workflow string
-		want     string
-	}{
-		"ci needs every other job": {workflow: twoJobs},
-		"ci leaves a job out": {
-			workflow: "jobs:\n  build:\n    runs-on: ubuntu-24.04\n  lint:\n" +
-				"    runs-on: ubuntu-24.04\n  ci:\n    needs: [build]\n",
-			want: "ci needs [build], must need every other job [build lint]",
-		},
-		"no ci job": {
-			workflow: "jobs:\n  build:\n    runs-on: ubuntu-24.04\n",
-			want:     "has no ci job",
-		},
-	}
-	for name, tc := range cases {
-		t.Run(name, func(t *testing.T) {
-			problems := ciNeedProblems(t, "fixture.yml", tc.workflow)
-			checkPlanted(t, problems, tc.want)
-		})
-	}
-}
-
-func TestGrantsPlanted(t *testing.T) {
-	const testYML = "permissions: {}\njobs:\n  build:\n    permissions: {contents: write}\n"
-	const calls = "jobs:\n  tests:\n    uses: ./.github/workflows/test.yml\n"
-	cases := map[string]struct {
-		release string
-		want    string
-	}{
-		"grants what is asked": {
-			release: calls + "    permissions: {contents: write}\n",
-		},
-		"grants less than is asked": {
-			release: calls + "    permissions: {contents: read}\n",
-			want:    "release.yml tests job must grant contents: write, it grants \"read\"",
-		},
-		"does not call test.yml": {
-			release: "jobs:\n  tests:\n    uses: ./other.yml\n",
-			want:    "does not call ./.github/workflows/test.yml",
-		},
-	}
-	for name, tc := range cases {
-		t.Run(name, func(t *testing.T) {
-			problems := grantProblems(t, testYML, tc.release)
-			checkPlanted(t, problems, tc.want)
-		})
+// The organization-key tests are skipped without their secret, and the run must say so.
+func TestOrganizationKeySkipIsAnnounced(t *testing.T) {
+	workflow := readRepoFile(t, ".github/workflows/checks.yml")
+	if !strings.Contains(workflow, "HAS_ORG_KEY != 'true'") ||
+		!strings.Contains(workflow, "::notice title=Organization-key tests skipped::") {
+		t.Error("checks.yml skips the TestAccOrgKey tests without a notice when " +
+			"PERMITIO_ORG_API_KEY is unset")
 	}
 }
 

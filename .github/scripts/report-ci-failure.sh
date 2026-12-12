@@ -4,8 +4,8 @@
 # since it runs on pull requests only.
 #
 # usage: report-ci-failure.sh FILE
-# Reads, from the environment: NEEDS, the CI job's needs context as JSON; REPOSITORY,
-# the owner/name; and RUN_URL, the run's link.
+# Reads, from the environment: NEEDS, the needs context of checks.yml's aggregate job as
+# JSON; REPOSITORY, the owner/name; and RUN_URL, the run's link.
 # Exit codes: 0 written, 1 a variable is not set or the results cannot be read, 2 the
 # usage is wrong.
 set -euo pipefail

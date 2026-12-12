@@ -7,13 +7,13 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-// acceptanceStep is one step of the acceptance job in test.yml: its name and condition.
+// acceptanceStep is one step of the acceptance job in checks.yml: its name and condition.
 type acceptanceStep struct {
 	Name string `yaml:"name"`
 	If   string `yaml:"if"`
 }
 
-// acceptanceSteps is the part of test.yml that TestScratchEnvironmentIsDeletedAfterAFailure
+// acceptanceSteps is the part of checks.yml that TestScratchEnvironmentIsDeletedAfterAFailure
 // reads: the steps of the test job.
 type acceptanceSteps struct {
 	Jobs map[string]struct {
@@ -37,7 +37,7 @@ func indexOfStep(steps []acceptanceStep, name string) int {
 // environment it created.
 func TestScratchEnvironmentIsDeletedAfterAFailure(t *testing.T) {
 	var workflow acceptanceSteps
-	content := readRepoFile(t, ".github/workflows/test.yml")
+	content := readRepoFile(t, ".github/workflows/checks.yml")
 	if err := yaml.Unmarshal([]byte(content), &workflow); err != nil {
 		t.Fatal(err)
 	}
@@ -45,10 +45,10 @@ func TestScratchEnvironmentIsDeletedAfterAFailure(t *testing.T) {
 	create := indexOfStep(steps, "Create the scratch environment")
 	deleteAt := indexOfStep(steps, "Delete the scratch environment")
 	if create < 0 {
-		t.Fatal("test.yml has no step named Create the scratch environment in the test job")
+		t.Fatal("checks.yml has no step named Create the scratch environment in the test job")
 	}
 	if deleteAt < 0 {
-		t.Fatal("test.yml has no step named Delete the scratch environment in the test job")
+		t.Fatal("checks.yml has no step named Delete the scratch environment in the test job")
 	}
 	if create > deleteAt {
 		t.Errorf("the delete step (index %d) runs before the create step (index %d)", deleteAt, create)
@@ -64,7 +64,7 @@ func TestScratchEnvironmentIsDeletedAfterAFailure(t *testing.T) {
 		}
 	}
 	if testSteps == 0 {
-		t.Fatal("test.yml has no acceptance test step in the test job")
+		t.Fatal("checks.yml has no acceptance test step in the test job")
 	}
 	deleteIf := steps[deleteAt].If
 	if !strings.Contains(deleteIf, "always()") {

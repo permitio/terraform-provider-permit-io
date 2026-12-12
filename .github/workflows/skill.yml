@@ -1,8 +1,8 @@
 # The tests of the 1.0 migration skill (skills/): the scanner against its fixtures,
 # references/changes.md against the upgrade guide's entries, and the scanner's
-# version floors against README.md. test.yml calls this workflow on every run, and
-# its CI job needs that call, so the skill gates pull requests and, through
-# release.yml's call of test.yml, every release.
+# version floors against README.md. checks.yml calls this workflow on every run, and
+# the aggregate job there needs that call, so the skill gates pull requests and, through
+# checks.yml's calls from test.yml and release.yml, every release.
 name: Migration skill
 
 on:
@@ -21,11 +21,6 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
-    # Per job, as in test.yml: a called workflow shares the caller's github.workflow,
-    # so a workflow-level group would be the release run's own and deadlock it.
-    concurrency:
-      group: ${{ github.workflow }}-${{ github.ref }}-skill-${{ matrix.python }}
-      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     strategy:
       fail-fast: false
       matrix:

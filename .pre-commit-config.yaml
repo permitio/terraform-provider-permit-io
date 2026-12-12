@@ -1,6 +1,6 @@
 # Every lint, format, vulnerability and unit-test check, run by prek (https://prek.j178.dev).
 # `prek install` once per clone runs them on every commit, and the prek job in
-# .github/workflows/test.yml runs them on every file for each pull request. A local run gets
+# .github/workflows/checks.yml runs them on every file for each pull request. A local run gets
 # CI's result only with CI's shellcheck version on PATH and GH_TOKEN set: see the actionlint
 # and zizmor hooks. Each rev is a release's commit SHA and its `# frozen:` comment names the
 # tag; Dependabot updates both. To move them by hand: `prek update`, which the `update:` block
@@ -44,7 +44,7 @@ repos:
       # Unit tests and the offline tests: the acceptance tests skip without TF_ACC, which
       # `env -u` drops, so a shell that exports it doesn't run them against the Permit API on
       # every commit. The offline tests run Terraform from TF_ACC_TERRAFORM_PATH, or from PATH
-      # without it; the prek job sets it to the Terraform that test.yml pins. Besides Go files,
+      # without it; the prek job sets it to the Terraform that checks.yml pins. Besides Go files,
       # the tests read testdata directories, examples/, mutationgate's CLAUDE.md, and the
       # workflows and scripts under .github: add any other file a test reads to `files`.
       - id: go-test

@@ -27,7 +27,7 @@ func TestCheckCINeedsEveryOtherJob(t *testing.T) {
   ci: {needs: [build, lint]}
 `,
 			wantCode:   0,
-			wantOutput: "CI needs every other job: build, lint.",
+			wantOutput: "ci needs every other job: build, lint.",
 		},
 		"a job is left out": {
 			workflow: `jobs:
@@ -50,10 +50,17 @@ func TestCheckCINeedsEveryOtherJob(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
 			writeFiles(t, dir, map[string]string{"w.yml": tc.workflow})
-			got := runScript(t, dir, ciNeedsScript, []string{"WORKFLOW=w.yml"})
+			got := runScript(t, dir, ciNeedsScript, []string{"WORKFLOW=w.yml", "AGGREGATE=ci"})
 			wantResult(t, got, tc.wantCode, tc.wantOutput)
 		})
 	}
+}
+
+func TestCheckCINeedsRequiresAggregate(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{"w.yml": "jobs:\n  build: {runs-on: ubuntu-24.04}\n"})
+	got := runScript(t, dir, ciNeedsScript, []string{"WORKFLOW=w.yml"})
+	wantResult(t, got, 2, "AGGREGATE must name the aggregate job")
 }
 
 const releaseGrantsScript = "ci-check-release-grants.sh"
@@ -101,7 +108,7 @@ jobs:
 			dir := t.TempDir()
 			writeFiles(t, dir, map[string]string{"w.yml": workflow, "release.yml": tc.release})
 			got := runScript(t, dir, releaseGrantsScript,
-				[]string{"WORKFLOW=w.yml", "RELEASE=release.yml"})
+				[]string{"WORKFLOW=w.yml", "CALLER=release.yml"})
 			wantResult(t, got, tc.wantCode, tc.wantOutput)
 		})
 	}
@@ -315,18 +322,24 @@ func TestCheckNeededJobsSucceeded(t *testing.T) {
 func TestWorkflowChecksPassOnRepository(t *testing.T) {
 	root := repoRoot(t)
 	testWorkflow := filepath.Join(".github", "workflows", "test.yml")
+	checksWorkflow := filepath.Join(".github", "workflows", "checks.yml")
 	releaseWorkflow := filepath.Join(".github", "workflows", "release.yml")
-	wantResult(t, runScript(t, root, ciNeedsScript, []string{"WORKFLOW=" + testWorkflow}),
-		0, "CI needs every other job")
+	wantResult(t, runScript(t, root, ciNeedsScript, []string{
+		"WORKFLOW=" + testWorkflow, "AGGREGATE=ci"}), 0, "ci needs every other job")
+	wantResult(t, runScript(t, root, ciNeedsScript, []string{
+		"WORKFLOW=" + checksWorkflow, "AGGREGATE=aggregate"}), 0, "aggregate needs every other job")
 	wantResult(t, runScript(t, root, releaseGrantsScript,
-		[]string{"WORKFLOW=" + testWorkflow, "RELEASE=" + releaseWorkflow}),
+		[]string{"WORKFLOW=" + checksWorkflow, "CALLER=" + testWorkflow}),
+		0, "grants every permission")
+	wantResult(t, runScript(t, root, releaseGrantsScript,
+		[]string{"WORKFLOW=" + checksWorkflow, "CALLER=" + releaseWorkflow}),
 		0, "grants every permission")
 	wantResult(t, runScript(t, root, terraformLegsScript, []string{
-		"WORKFLOW=" + testWorkflow, "TERRAFORM_VERSION=1.17.2",
+		"WORKFLOW=" + checksWorkflow, "TERRAFORM_VERSION=1.17.2",
 		"TERRAFORM_SHA256=e6f16b2f0b137ee5729caa8c4e79a3bae4ee261acd198a1fcfa8584a6296605b",
 	}), 0, "The Terraform legs run")
 	wantResult(t, runScript(t, root, declaredVersionsScript, []string{
-		"WORKFLOW=" + testWorkflow,
+		"WORKFLOW=" + checksWorkflow,
 		"DECLARING=README.md templates/index.md.tmpl templates/guides/version-1-upgrade.md.tmpl " +
 			"skills/terraform-provider-permit-io-1-migration/SKILL.md " +
 			"skills/terraform-provider-permit-io-1-migration/references/changes.md",

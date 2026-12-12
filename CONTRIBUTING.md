@@ -106,8 +106,8 @@ maintainer can run them with **Run workflow** on a branch of this repository.
 
 ## Pull requests
 
-- On a pull request, the `CI` check in `.github/workflows/test.yml` passes only when every other
-  job in that workflow passes.
+- On a pull request, the `CI` check in `.github/workflows/test.yml` passes only when the checks in
+  `.github/workflows/checks.yml` all pass.
 - After an intended change to the provider schema, update its snapshot with
   `GOTOOLCHAIN=auto go test ./internal/provider/ -run TestProviderSchemaGolden -update`, review
   the diff, and run `go generate`. The Build job lists each schema change in its summary, and fails
@@ -135,7 +135,7 @@ A maintainer releases from `main`:
    Only a tag that starts with `v` and a digit (`v[0-9]*`) starts the release workflow.
 
 4. `.github/workflows/release.yml` checks that the tag is a version on a commit of `main`, runs
-   every test in `test.yml`, the acceptance tests included, builds the release, scans its
+   every test in `checks.yml`, the acceptance tests included, builds the release, scans its
    binaries for vulnerabilities and checks its files.
 5. The Publish job runs in the `release` environment, which waits for a member of the R&D team to
    approve it (**Review deployments** on the run). It then builds the release again, signs its

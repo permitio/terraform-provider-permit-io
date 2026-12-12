@@ -70,14 +70,15 @@ jobs:
 
   # A called workflow's jobs get at most what this job grants, and GitHub refuses
   # the whole run when one asks for more, even a job that will be skipped. So this
-  # job grants every permission a test.yml job asks for; the prek job checks it.
+  # job grants every permission a checks.yml job asks for; the prek job checks it.
   tests:
     name: Tests
     needs: tag
     permissions:
       contents: read
-      pull-requests: write  # for test.yml's dependency review, which a release run skips
-    uses: ./.github/workflows/test.yml # zizmor: ignore[self-repository] actionlint v1.7.12 rejects the $/ form
+      pull-requests: write  # for checks.yml's dependency review, which a release run skips
+    # zizmor's self-repository finding is ignored: actionlint v1.7.12 rejects the $/ form.
+    uses: ./.github/workflows/checks.yml  # zizmor: ignore[self-repository]
     secrets:
       PERMITIO_PROJECT_API_KEY: ${{ secrets.PERMITIO_PROJECT_API_KEY }}
       PERMITIO_ORG_API_KEY: ${{ secrets.PERMITIO_ORG_API_KEY }}

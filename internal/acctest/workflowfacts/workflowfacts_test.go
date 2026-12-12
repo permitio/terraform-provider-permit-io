@@ -161,16 +161,16 @@ func loadReportedWorkflow(t *testing.T, path string) reportedWorkflow {
 // A failed CI run on a push to main is reported to Slack, and on no other run, since a
 // pull request's failure is already on the pull request and a release's on its tag.
 func TestCIReportsAFailedPushToMainOnly(t *testing.T) {
-	workflow := loadReportedWorkflow(t, filepath.Join(root, ".github", "workflows", "test.yml"))
+	workflow := loadReportedWorkflow(t, filepath.Join(root, ".github", "workflows", "checks.yml"))
 	if _, ok := workflow.On.WorkflowCall.Secrets["SLACK_WEBHOOK_URL"]; !ok {
-		t.Error("test.yml does not declare the SLACK_WEBHOOK_URL secret for its call")
+		t.Error("checks.yml does not declare the SLACK_WEBHOOK_URL secret for its call")
 	}
 	if workflow.On.WorkflowCall.Secrets["SLACK_WEBHOOK_URL"].Required {
-		t.Error("SLACK_WEBHOOK_URL is required by test.yml's call, which a release " +
+		t.Error("SLACK_WEBHOOK_URL is required by checks.yml's call, which a release " +
 			"makes without it")
 	}
 	reportSteps := 0
-	for _, step := range workflow.Jobs["ci"].Steps {
+	for _, step := range workflow.Jobs["aggregate"].Steps {
 		if !strings.Contains(step.Run, "report-ci-failure.sh") &&
 			!strings.Contains(step.Run, "report-post-slack.sh") {
 			continue
@@ -185,7 +185,7 @@ func TestCIReportsAFailedPushToMainOnly(t *testing.T) {
 		}
 	}
 	if reportSteps != 2 {
-		t.Errorf("the ci job has %d Slack report steps, want 2", reportSteps)
+		t.Errorf("the aggregate job has %d Slack report steps, want 2", reportSteps)
 	}
 }
 
