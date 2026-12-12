@@ -226,7 +226,8 @@ func TestCheckDeclaredVersionsMatchTheLegs(t *testing.T) {
 			wantOutput: `lacks "1.5.7 through 1.17"`,
 		},
 		"the README declares an open range": {
-			readme:     "Terraform 1.5.7 through 1.17 and OpenTofu 1.11 through 1.13, and OpenTofu 1.14 or later.\n",
+			readme: "Terraform 1.5.7 through 1.17 and OpenTofu 1.11 through 1.13, " +
+				"and OpenTofu 1.14 or later.\n",
 			wantCode:   1,
 			wantOutput: `declares "OpenTofu 1.14 or later"`,
 		},

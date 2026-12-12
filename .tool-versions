@@ -1,4 +1,4 @@
-# The GoReleaser that the release workflow and the test workflow's goreleaser job
+# The GoReleaser that the release workflow and the checks workflow's goreleaser job
 # install, through .github/scripts/install-goreleaser.sh. An exact release, not a
 # range, so a new GoReleaser never builds a release unreviewed. The script pins the
 # checksum of this release's linux x86_64 archive and fails on any other: change the
