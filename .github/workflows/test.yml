@@ -80,6 +80,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+      pull-requests: write  # for the vulnerability comment on a failed scan
     concurrency:
       group: ${{ github.workflow }}-${{ github.ref }}-build
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -146,8 +147,11 @@ jobs:
           esac
       # golangci-lint runs in the prek job. vulnscan runs govulncheck, whose version
       # comes from go.mod, and exits 1 on a vulnerability that is not accepted in
-      # the accept file and 2 when the scan did not complete.
+      # the accept file and 2 when the scan did not complete. Its report and annotations
+      # also go to the job summary. The comment step after it runs on a pull request from
+      # this repository, not from Dependabot, whose tokens cannot write comments.
       - name: Scan for vulnerabilities
+        id: vulnscan
         run: |
           go build -o "$RUNNER_TEMP/vulnscan" ./internal/acctest/vulnscan
           # The report quotes the Go vulnerability database, so it prints inside
@@ -155,12 +159,53 @@ jobs:
           # stderr, so they print after the report and show on the pull request.
           report="$RUNNER_TEMP/vulnscan-report.txt"
           annotations="$RUNNER_TEMP/vulnscan-annotations.txt"
+          comment="$RUNNER_TEMP/vulnscan-comment.md"
           status=0
-          "$RUNNER_TEMP/vulnscan" -mode source -accept .github/vulnscan-accept.txt ./... \
-            >"$report" 2>"$annotations" || status=$?
+          "$RUNNER_TEMP/vulnscan" -mode source -accept .github/vulnscan-accept.txt \
+            -comment "$comment" ./... >"$report" 2>"$annotations" || status=$?
           .github/scripts/report-print-guarded.sh "$report"
           cat "$annotations"
+          # The fence is one backtick longer than the longest run in the report, so quoted
+          # text cannot close it.
+          fence_length=$(awk 'BEGIN { longest = 2 }
+            {
+              line = $0
+              while (match(line, /`+/)) {
+                if (RLENGTH > longest) longest = RLENGTH
+                line = substr(line, RSTART + RLENGTH)
+              }
+            }
+            END { print longest + 1 }' "$report" "$annotations")
+          ticks=$(printf '%*s' "$fence_length" '' | tr ' ' '`')
+          {
+            echo "### Vulnerability scan"
+            echo "$ticks"
+            cat "$report"
+            echo "$ticks"
+            if [[ -s $annotations ]]; then
+              echo "#### Annotations"
+              echo "$ticks"
+              cat "$annotations"
+              echo "$ticks"
+            fi
+          } >>"$GITHUB_STEP_SUMMARY"
           exit "$status"
+      # Posts the scan's comment on a failed scan, and updates an existing one after a
+      # passed scan so a fixed finding does not stay reported. A passed scan never posts.
+      - name: Comment the vulnerability scan on the pull request
+        if: >-
+          always() &&
+          (steps.vulnscan.outcome == 'success' || steps.vulnscan.outcome == 'failure') &&
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          github.actor != 'dependabot[bot]'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BODY_FILE: ${{ runner.temp }}/vulnscan-comment.md
+          UPDATE_ONLY: ${{ steps.vulnscan.outcome == 'success' && '1' || '' }}
+        run: .github/scripts/report-vulnerability-comment.sh
 
   # Unit tests and offline provider tests, against the mock Permit API, on the
   # Terraform floor and latest line, OpenTofu 1.11, 1.12 and 1.13, and on Linux, macOS

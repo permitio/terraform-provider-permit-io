@@ -10,6 +10,7 @@ In order to make it easier and safer to manage your objects and policies in Perm
 - Use our public docs site for more info - https://docs.permit.io
 - This Terraform provider has an auto-generated documentation site - https://registry.terraform.io/providers/permitio/permit-io/latest/docs
 - Report security vulnerabilities privately, as [SECURITY.md](SECURITY.md) describes.
+- To verify a release you downloaded, follow [Verifying a release](SECURITY.md#verifying-a-release): it covers the GPG signature of `SHA256SUMS` and the `gh attestation verify` command for the release's zips.
 
 ## Upgrading from 0.0.x to 1.0
 

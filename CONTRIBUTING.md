@@ -110,6 +110,8 @@ A maintainer releases from `main`:
    git push origin v1.2.3
    ```
 
+   Only a tag that starts with `v` and a digit (`v[0-9]*`) starts the release workflow.
+
 3. `.github/workflows/release.yml` checks that the tag is a version on a commit of `main`, runs
    every test in `test.yml`, the acceptance tests included, builds the release, scans its
    binaries for vulnerabilities and checks its files.

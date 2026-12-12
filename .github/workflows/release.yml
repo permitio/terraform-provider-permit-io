@@ -14,7 +14,7 @@ name: Release
 on:
   push:
     tags:
-      - 'v*'
+      - 'v[0-9]*'
 
 permissions: {}
 
@@ -274,8 +274,9 @@ jobs:
   # Builds the release again, signs it and uploads it as a draft. The draft is
   # published only when its files pass the same check, with the signature, and
   # its checksums equal those of the build that was scanned and checked. The
-  # release environment holds this job until a required reviewer approves it, and
-  # deploys only from v* tags. No other job reads the signing secrets. Any step
+  # release environment holds this job until a required reviewer approves it. Its tag
+  # policy is a repository setting that this workflow does not check. No other job reads
+  # the signing secrets. Any step
   # here can read the key, so the only actions are checkout, setup-go and the GPG
   # import; GoReleaser, checked against its pinned checksum, is installed before the
   # key is imported; and nothing builds or runs code from a module cache that another
