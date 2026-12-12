@@ -317,11 +317,7 @@ func resolveSettings(config PermitProviderModel) (providerSettings, diag.Diagnos
 		environment: resolveSetting(config.Environment, "environment", environmentEnvVar),
 	}
 
-	if !config.ApiKey.IsNull() {
-		settings.apiKey = config.ApiKey.ValueString()
-	} else {
-		settings.apiKey = os.Getenv(apiKeyEnvVar)
-	}
+	settings.apiKey = resolveSetting(config.ApiKey, "api_key", apiKeyEnvVar).value
 	if settings.apiKey == "" {
 		diags.AddAttributeError(path.Root("api_key"), "Missing Permit.io API key",
 			"The provider needs a Permit.io API key. Set api_key in the "+
@@ -329,11 +325,10 @@ func resolveSettings(config PermitProviderModel) (providerSettings, diag.Diagnos
 				" environment variable. Neither may be empty.")
 	}
 
-	rawURL, urlSetting := DefaultApiUrl, "api_url"
-	if !config.ApiUrl.IsNull() {
-		rawURL = config.ApiUrl.ValueString()
-	} else if value := os.Getenv(apiURLEnvVar); value != "" {
-		rawURL, urlSetting = value, apiURLEnvVar
+	apiURLArg := resolveSetting(config.ApiUrl, "api_url", apiURLEnvVar)
+	rawURL, urlSetting := apiURLArg.value, apiURLArg.source
+	if urlSetting == "" {
+		rawURL, urlSetting = DefaultApiUrl, "api_url"
 	}
 	apiURL, problem := parseAPIURL(rawURL)
 	switch {
