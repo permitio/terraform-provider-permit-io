@@ -26,9 +26,13 @@ import (
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/apiclient"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/conditionsets"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/elements_configs"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/group_resource_instance_role_assignments"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/policy_repos"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/proxy_configs"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/relationship_tuples"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/resource_action_groups"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/resources"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/role_derivations"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/roles"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/user_attributes"
 	"golang.org/x/tools/go/packages"
@@ -284,23 +288,47 @@ func clientModels(clientRoutes map[string]route) map[string]reflect.Type {
 // that is not listed decodes its answer into the SDK's model of its route; a nil
 // type is a call whose answer the provider does not decode.
 var providerModels = map[string]reflect.Type{
-	"api_keys.create (HTTP)":                     reflect.TypeFor[*api_keys.APIKeyRead](),
-	"api_keys.read (HTTP)":                       reflect.TypeFor[*api_keys.APIKeyRead](),
-	"api_keys.readEnvironmentKey (HTTP)":         reflect.TypeFor[*api_keys.APIKeyRead](),
-	"conditionsets.Create (HTTP)":                reflect.TypeFor[*conditionsets.ConditionSetRead](),
-	"conditionsets.Update (HTTP)":                reflect.TypeFor[*conditionsets.ConditionSetRead](),
-	"conditionsets.get (HTTP)":                   reflect.TypeFor[*conditionsets.ConditionSetRead](),
-	"elements_configs.create (HTTP)":             nil,
-	"elements_configs.read (HTTP)":               reflect.TypeFor[*elements_configs.ConfigRead](),
-	"elements_configs.update (HTTP)":             nil,
-	"proxy_configs.create (HTTP)":                reflect.TypeFor[*proxy_configs.ProxyConfigRead](),
-	"proxy_configs.get (HTTP)":                   reflect.TypeFor[*proxy_configs.ProxyConfigRead](),
-	"proxy_configs.update (HTTP)":                reflect.TypeFor[*proxy_configs.ProxyConfigRead](),
-	"relationship_tuples.create (HTTP)":          reflect.TypeFor[*relationship_tuples.TupleRead](),
-	"relationship_tuples.find (HTTP)":            reflect.TypeFor[*tuplePage](),
-	"resources.ResourceCreate (HTTP)":            reflect.TypeFor[*resources.ResourceRead](),
-	"resources.ResourceRead (HTTP)":              reflect.TypeFor[*resources.ResourceRead](),
-	"resources.ResourceUpdate (HTTP)":            reflect.TypeFor[*resources.ResourceRead](),
+	"api_keys.create (HTTP)":             reflect.TypeFor[*api_keys.APIKeyRead](),
+	"api_keys.read (HTTP)":               reflect.TypeFor[*api_keys.APIKeyRead](),
+	"api_keys.readEnvironment (HTTP)":    reflect.TypeFor[*api_keys.ScopeObject](),
+	"api_keys.readEnvironmentKey (HTTP)": reflect.TypeFor[*api_keys.APIKeyRead](),
+	"api_keys.readProject (HTTP)":        reflect.TypeFor[*api_keys.ScopeObject](),
+
+	"conditionsets.Create (HTTP)": reflect.TypeFor[*conditionsets.ConditionSetRead](),
+	"conditionsets.Update (HTTP)": reflect.TypeFor[*conditionsets.ConditionSetRead](),
+	"conditionsets.get (HTTP)":    reflect.TypeFor[*conditionsets.ConditionSetRead](),
+
+	"elements_configs.create (HTTP)": nil,
+	"elements_configs.read (HTTP)":   reflect.TypeFor[*elements_configs.ConfigRead](),
+	"elements_configs.update (HTTP)": nil,
+
+	"group_resource_instance_role_assignments.findRole (HTTP)":    reflect.TypeFor[*groupRolePage](),
+	"group_resource_instance_role_assignments.groupTenant (HTTP)": reflect.TypeFor[*groupTenantRead](),
+
+	"policy_repos.create (HTTP)":      reflect.TypeFor[*policy_repos.PolicyRepoRead](),
+	"policy_repos.read (HTTP)":        reflect.TypeFor[*policy_repos.PolicyRepoRead](),
+	"policy_repos.readActive (HTTP)":  reflect.TypeFor[*policy_repos.PolicyRepoRead](),
+	"policy_repos.readProject (HTTP)": nil,
+
+	"proxy_configs.create (HTTP)": reflect.TypeFor[*proxy_configs.ProxyConfigRead](),
+	"proxy_configs.get (HTTP)":    reflect.TypeFor[*proxy_configs.ProxyConfigRead](),
+	"proxy_configs.update (HTTP)": reflect.TypeFor[*proxy_configs.ProxyConfigRead](),
+
+	"relationship_tuples.create (HTTP)": reflect.TypeFor[*relationship_tuples.TupleRead](),
+	"relationship_tuples.find (HTTP)":   reflect.TypeFor[*tuplePage](),
+
+	"resource_action_groups.create (HTTP)": reflect.TypeFor[*resource_action_groups.ActionGroupRead](),
+	"resource_action_groups.delete (HTTP)": nil,
+	"resource_action_groups.read (HTTP)":   reflect.TypeFor[*resource_action_groups.ActionGroupRead](),
+	"resource_action_groups.update (HTTP)": reflect.TypeFor[*resource_action_groups.ActionGroupRead](),
+
+	"resources.ResourceCreate (HTTP)": reflect.TypeFor[*resources.ResourceRead](),
+	"resources.ResourceRead (HTTP)":   reflect.TypeFor[*resources.ResourceRead](),
+	"resources.ResourceUpdate (HTTP)": reflect.TypeFor[*resources.ResourceRead](),
+
+	"role_derivations.putConditions (HTTP)":  reflect.TypeFor[*role_derivations.DerivationSettings](),
+	"role_derivations.readConditions (HTTP)": reflect.TypeFor[*role_derivations.DerivedRoleRead](),
+
 	"roles.assignResourceRolePermissions (HTTP)": nil,
 	"roles.assignRolePermissions (HTTP)":         nil,
 	"roles.createResourceRole (HTTP)":            reflect.TypeFor[*roles.RoleRead](),
@@ -311,13 +339,20 @@ var providerModels = map[string]reflect.Type{
 	"roles.removeRolePermissions (HTTP)":         nil,
 	"roles.updateResourceRole (HTTP)":            nil,
 	"roles.updateRole (HTTP)":                    nil,
-	"user_attributes.Create (HTTP)":              reflect.TypeFor[*user_attributes.AttributeRead](),
-	"user_attributes.Read (HTTP)":                reflect.TypeFor[*user_attributes.AttributeRead](),
-	"user_attributes.Update (HTTP)":              reflect.TypeFor[*user_attributes.AttributeRead](),
+
+	"user_attributes.Create (HTTP)": reflect.TypeFor[*user_attributes.AttributeRead](),
+	"user_attributes.Read (HTTP)":   reflect.TypeFor[*user_attributes.AttributeRead](),
+	"user_attributes.Update (HTTP)": reflect.TypeFor[*user_attributes.AttributeRead](),
 }
 
 // tuplePage is a page of the relationship tuple list as the provider reads it.
 type tuplePage = apiclient.Page[relationship_tuples.TupleRead]
+
+// groupRolePage is a page of a group's role list as the provider reads it.
+type groupRolePage = apiclient.Page[group_resource_instance_role_assignments.GroupRoleRead]
+
+// groupTenantRead is the answer to the provider's direct read of a group.
+type groupTenantRead = group_resource_instance_role_assignments.GroupTenantRead
 
 // responseModels returns the types that the calls sending each route decode its
 // answer into, by route key, in the order of sites. A call through the SDK decodes
