@@ -81,9 +81,10 @@ type facts struct {
 	// clientOperations is the number of operations indexed from the SDK's
 	// generated client.
 	clientOperations int
-	// models maps a route key to the Go type the SDK's generated client decodes
-	// the route's response into, for responses decoded into a model.
-	models map[string]reflect.Type
+	// models maps a route key to the Go types the provider decodes the route's
+	// response into: the SDK's model for each call through the SDK, and for each
+	// request the provider builds itself, the type providerModels gives its call.
+	models map[string][]reflect.Type
 	// surfaces maps a provider package's directory to the Terraform resources and
 	// data sources it registers ("data." before a data source), and "." to the
 	// provider block.
@@ -142,7 +143,7 @@ func gatherFacts(root string) (facts, error) {
 	if err != nil {
 		return facts{}, err
 	}
-	f := facts{clientOperations: len(clientRoutes), models: clientModels(clientRoutes)}
+	f := facts{clientOperations: len(clientRoutes)}
 	resolver := newSDKResolver(sdkPkgs)
 	if err := resolver.knowsLazyContextLoad(); err != nil {
 		return facts{}, err
@@ -157,10 +158,12 @@ func gatherFacts(root string) (facts, error) {
 		f.problems = append(f.problems, problems...)
 	}
 	f.problems = append(f.problems, attachMockRoutes(f.sites, mockRoutes, scope)...)
-	f.problems = append(f.problems, useProviderModels(&f, providerModels)...)
 	slices.SortFunc(f.sites, func(a, b callSite) int {
 		return strings.Compare(a.position, b.position)
 	})
+	models, problems := responseModels(f.sites, clientModels(clientRoutes), providerModels)
+	f.models = models
+	f.problems = append(f.problems, problems...)
 
 	if err := providerSurfaces(provider.New("apicoverage")(), &f); err != nil {
 		return facts{}, err
@@ -316,15 +319,33 @@ var providerModels = map[string]reflect.Type{
 // tuplePage is a page of the relationship tuple list as the provider reads it.
 type tuplePage = apiclient.Page[relationship_tuples.TupleRead]
 
-// useProviderModels sets the model of each route that a call in registered sends to
-// the call's type, in place of the SDK's model, so the decode check decodes the
-// answer as the provider does. It returns a finding for a call in registered that
-// no call site of the provider makes, or that goes through the SDK.
-func useProviderModels(f *facts, registered map[string]reflect.Type) []string {
+// responseModels returns the types that the calls sending each route decode its
+// answer into, by route key, in the order of sites. A call through the SDK decodes
+// into the SDK's model of the route. A request the provider builds itself decodes
+// into the type registered for its call, and a nil type is a call whose answer the
+// provider does not decode, which adds nothing to the route. A call that is not
+// registered is taken to decode into the SDK's model of its route. It also returns
+// a finding for a registered call that no call site of the provider makes, or that
+// goes through the SDK.
+func responseModels(sites []callSite, sdkModels map[string]reflect.Type,
+	registered map[string]reflect.Type,
+) (map[string][]reflect.Type, []string) {
+	models := map[string][]reflect.Type{}
+	for _, site := range sites {
+		for _, r := range site.routes {
+			model := sdkModels[r.key()]
+			if provided, listed := registered[site.call]; listed && !site.sdk {
+				model = provided
+			}
+			if model != nil && !slices.Contains(models[r.key()], model) {
+				models[r.key()] = append(models[r.key()], model)
+			}
+		}
+	}
 	var problems []string
 	for _, call := range slices.Sorted(maps.Keys(registered)) {
 		found := false
-		for _, site := range f.sites {
+		for _, site := range sites {
 			if site.call != call {
 				continue
 			}
@@ -332,10 +353,6 @@ func useProviderModels(f *facts, registered map[string]reflect.Type) []string {
 			if site.sdk {
 				problems = append(problems, fmt.Sprintf("%s: providerModels lists %s, which "+
 					"goes through the SDK and decodes into the SDK's model", site.position, call))
-				continue
-			}
-			for _, r := range site.routes {
-				f.models[r.key()] = registered[call]
 			}
 		}
 		if !found {
@@ -343,7 +360,7 @@ func useProviderModels(f *facts, registered map[string]reflect.Type) []string {
 				"site of the provider sends; remove it", call))
 		}
 	}
-	return problems
+	return models, problems
 }
 
 // lazyContextLoad is the SDK function that sends the API key scope request when a

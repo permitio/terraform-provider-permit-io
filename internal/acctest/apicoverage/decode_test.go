@@ -191,4 +191,17 @@ func TestCheckDecodingUnits(t *testing.T) {
 	if len(check.findings) > 0 || check.fixtures != 4 {
 		t.Errorf("findings %q and %d fixtures, want none and 4", check.findings, check.fixtures)
 	}
+
+	models := testFacts().models
+	create := route{"POST", "/v2/things"}.key()
+	models[create] = append(models[create], reflect.TypeFor[*testOpenThing]())
+	check = checkDecoding(s, []string{"create_thing", "get_thing"}, models, nil)
+	units = nil
+	for _, unit := range check.units {
+		units = append(units, unit.model+" "+strings.Join(unit.operations, ","))
+	}
+	want = []string{"*main.testThing create_thing,get_thing", "*main.testOpenThing create_thing"}
+	if !slices.Equal(units, want) {
+		t.Errorf("units of a route with two types = %q, want %q", units, want)
+	}
 }

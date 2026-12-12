@@ -73,15 +73,15 @@ type decodeCheck struct {
 // error text. A failure that is not known, and a known failure that no longer
 // fails so, are findings. parseTriage has checked that every known failure has a
 // variant, models and an error.
-func checkDecoding(s *spec, covered []string, models map[string]reflect.Type,
+func checkDecoding(s *spec, covered []string, models map[string][]reflect.Type,
 	known []knownFailure,
 ) decodeCheck {
 	var check decodeCheck
 	byKey := map[string]*decodeUnit{}
 	for _, id := range covered {
 		op := s.byID[id]
-		goType := models[op.route().key()]
-		if goType == nil || op.response == nil {
+		goTypes := models[op.route().key()]
+		if len(goTypes) == 0 || op.response == nil {
 			check.untyped = append(check.untyped, id)
 			continue
 		}
@@ -91,14 +91,16 @@ func checkDecoding(s *spec, covered []string, models map[string]reflect.Type,
 				"be encoded: %v", id, err))
 			continue
 		}
-		key := goType.String() + " " + string(schemaJSON)
-		unit := byKey[key]
-		if unit == nil {
-			unit = &decodeUnit{model: goType.String(), goType: goType, schema: op.response}
-			byKey[key] = unit
-			check.units = append(check.units, unit)
+		for _, goType := range goTypes {
+			key := goType.String() + " " + string(schemaJSON)
+			unit := byKey[key]
+			if unit == nil {
+				unit = &decodeUnit{model: goType.String(), goType: goType, schema: op.response}
+				byKey[key] = unit
+				check.units = append(check.units, unit)
+			}
+			unit.operations = append(unit.operations, id)
 		}
-		unit.operations = append(unit.operations, id)
 	}
 
 	allowed := map[knownKey]knownFailure{}

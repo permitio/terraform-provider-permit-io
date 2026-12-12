@@ -99,16 +99,18 @@ func TestGatherFacts(t *testing.T) {
 	}
 
 	tenant := route{"GET", "/v2/facts/{proj_id}/{env_id}/tenants/{tenant_id}"}.key()
-	if got, want := f.models[tenant], reflect.TypeFor[*models.TenantRead](); got != want {
-		t.Errorf("the tenant read decodes into %v, want %v", got, want)
+	wantTenant := []reflect.Type{reflect.TypeFor[*models.TenantRead]()}
+	if got := f.models[tenant]; !slices.Equal(got, wantTenant) {
+		t.Errorf("the tenant read decodes into %v, want %v", got, wantTenant)
 	}
 	proxyConfig := route{"GET", "/v2/facts/{proj_id}/{env_id}/proxy_configs/{proxy_config_id}"}
-	if got, want := f.models[proxyConfig.key()],
-		reflect.TypeFor[*proxy_configs.ProxyConfigRead](); got != want {
-		t.Errorf("the proxy config read decodes into %v, want the provider's %v", got, want)
+	wantProxyConfig := []reflect.Type{reflect.TypeFor[*proxy_configs.ProxyConfigRead]()}
+	if got := f.models[proxyConfig.key()]; !slices.Equal(got, wantProxyConfig) {
+		t.Errorf("the proxy config read decodes into %v, want the provider's %v", got,
+			wantProxyConfig)
 	}
 	elementsCreate := route{"POST", "/v2/elements/{proj_id}/{env_id}/config"}
-	if got, ok := f.models[elementsCreate.key()]; !ok || got != nil {
+	if got := f.models[elementsCreate.key()]; len(got) > 0 {
 		t.Errorf("the Elements config create decodes into %v, want no model", got)
 	}
 	if want := []string{"permitio_tenant"}; !slices.Equal(f.surfaces["tenants"], want) {
@@ -130,39 +132,62 @@ func TestGatherFacts(t *testing.T) {
 	}
 }
 
-// TestUseProviderModels checks that a request the provider builds itself has its
-// answer decoded into the type providerModels gives its call, and that a listed
-// call that goes through the SDK, or that no call site makes, is a finding.
-func TestUseProviderModels(t *testing.T) {
+// TestResponseModels checks that a request the provider builds itself has its
+// answer decoded into the type providerModels gives its call, that calls that
+// send one route each keep their own type, and that a listed call that goes
+// through the SDK, or that no call site makes, is a finding.
+func TestResponseModels(t *testing.T) {
 	type sdkThing struct{}
 	type providerThing struct{}
+	type otherThing struct{}
 	get := route{"GET", "/v2/things/{id}"}
 	create := route{"POST", "/v2/things"}
-	f := facts{
-		sites: []callSite{
-			{position: "things/client.go:10:2", call: "Things.Create", sdk: true,
-				routes: []route{create}},
-			{position: "things/client.go:20:2", call: "things.get (HTTP)",
-				routes: []route{get}},
-		},
-		models: map[string]reflect.Type{
-			get.key():    reflect.TypeFor[*sdkThing](),
-			create.key(): reflect.TypeFor[*sdkThing](),
-		},
-	}
+	update := route{"PATCH", "/v2/things/{id}"}
+	list := route{"GET", "/v2/things"}
+	sdkType := reflect.TypeFor[*sdkThing]()
 	providerType := reflect.TypeFor[*providerThing]()
+	otherType := reflect.TypeFor[*otherThing]()
+	sdkModels := map[string]reflect.Type{
+		get.key(): sdkType, create.key(): sdkType, update.key(): sdkType, list.key(): sdkType,
+	}
+	sites := []callSite{
+		{position: "things/client.go:10:2", call: "Things.Create", sdk: true,
+			routes: []route{create}},
+		{position: "things/client.go:20:2", call: "things.get (HTTP)", routes: []route{get}},
+		{position: "things/client.go:30:2", call: "things.check (HTTP)", routes: []route{get}},
+		{position: "things/client.go:40:2", call: "things.update (HTTP)",
+			routes: []route{update}},
+		{position: "things/client.go:50:2", call: "things.list (HTTP)", routes: []route{list}},
+		{position: "things/client.go:60:2", call: "Things.List", sdk: true,
+			routes: []route{list}},
+		{position: "things/client.go:70:2", call: "things.other (HTTP)", routes: []route{list}},
+	}
 
-	problems := useProviderModels(&f, map[string]reflect.Type{
+	models, problems := responseModels(sites, sdkModels, map[string]reflect.Type{
 		"things.get (HTTP)":     providerType,
+		"things.check (HTTP)":   nil,
+		"things.update (HTTP)":  nil,
+		"things.list (HTTP)":    providerType,
+		"things.other (HTTP)":   otherType,
 		"Things.Create":         providerType,
 		"things.removed (HTTP)": providerType,
 	})
 
-	if got := f.models[get.key()]; got != providerType {
-		t.Errorf("the model of %s = %v, want %v", get, got, providerType)
-	}
-	if got, want := f.models[create.key()], reflect.TypeFor[*sdkThing](); got != want {
-		t.Errorf("the model of %s = %v, want the SDK's %v", create, got, want)
+	for _, tt := range []struct {
+		route route
+		want  []reflect.Type
+		why   string
+	}{
+		{get, []reflect.Type{providerType}, "a call that decodes nothing keeps the type of " +
+			"another call of its route"},
+		{create, []reflect.Type{sdkType}, "an SDK call decodes into the SDK's model"},
+		{update, nil, "a call that decodes nothing replaces the SDK's model"},
+		{list, []reflect.Type{providerType, sdkType, otherType}, "each call keeps its own " +
+			"type, once"},
+	} {
+		if got := models[tt.route.key()]; !slices.Equal(got, tt.want) {
+			t.Errorf("the models of %s = %v, want %v: %s", tt.route, got, tt.want, tt.why)
+		}
 	}
 	want := []string{
 		"things/client.go:10:2: providerModels lists Things.Create, which goes through the " +
@@ -173,6 +198,16 @@ func TestUseProviderModels(t *testing.T) {
 	if !slices.Equal(problems, want) {
 		t.Errorf("problems = %q, want %q", problems, want)
 	}
+
+	t.Run("a call that is not listed decodes into the SDK's model", func(t *testing.T) {
+		models, problems := responseModels(sites[1:2], sdkModels, nil)
+		if got := models[get.key()]; !slices.Equal(got, []reflect.Type{sdkType}) {
+			t.Errorf("the models of %s = %v, want the SDK's %v", get, got, sdkType)
+		}
+		if len(problems) > 0 {
+			t.Errorf("problems = %q, want none", problems)
+		}
+	})
 }
 
 // loadWalkTestdata loads testdata/walk, and the SDK's packages when withSDK is

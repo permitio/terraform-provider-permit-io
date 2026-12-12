@@ -90,10 +90,10 @@ func testFacts() facts {
 				routes: []route{{"DELETE", "/v2/things/{thing_id}"}}},
 		},
 		clientOperations: 3,
-		models: map[string]reflect.Type{
-			route{"POST", "/v2/things"}.key():    reflect.TypeFor[*testThing](),
-			route{"GET", "/v2/things/{x}"}.key(): reflect.TypeFor[*testThing](),
-			route{"GET", "/v2/things"}.key():     reflect.TypeFor[[]testThing](),
+		models: map[string][]reflect.Type{
+			route{"POST", "/v2/things"}.key():    {reflect.TypeFor[*testThing]()},
+			route{"GET", "/v2/things/{x}"}.key(): {reflect.TypeFor[*testThing]()},
+			route{"GET", "/v2/things"}.key():     {reflect.TypeFor[[]testThing]()},
 		},
 		surfaces: map[string][]string{
 			".":      {"provider"},
@@ -401,10 +401,25 @@ func TestCheck(t *testing.T) {
 			spec: blueSpec,
 			facts: func(f *facts) {
 				for _, r := range []route{{"POST", "/v2/things"}, {"GET", "/v2/things/{x}"}} {
-					f.models[r.key()] = reflect.TypeFor[*testOpenThing]()
+					f.models[r.key()] = []reflect.Type{reflect.TypeFor[*testOpenThing]()}
 				}
 			},
 			code: exitClean,
+		},
+		{
+			// A call that decodes into a type that takes every color must not hide that
+			// another call of the same route decodes into one that does not.
+			name: "a route that two calls decode into different types is checked for each",
+			spec: blueSpec,
+			facts: func(f *facts) {
+				for _, r := range []route{{"POST", "/v2/things"}, {"GET", "/v2/things/{x}"}} {
+					f.models[r.key()] = append(f.models[r.key()], reflect.TypeFor[*testOpenThing]())
+				}
+			},
+			code: exitFindings,
+			want: []string{
+				"decode: *main.testThing Color=blue (at color): blue is not a valid Color",
+			},
 		},
 		{
 			name:   "a known decode failure that no longer fails",

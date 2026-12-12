@@ -46,7 +46,8 @@
 // have, and a fixture for every enum value and every anyOf or oneOf alternative,
 // and decodes each as the SDK's generated client does. The response of a request
 // the provider builds itself and decodes into a type of its own, which
-// providerModels lists, is decoded into that type instead of the SDK's model.
+// providerModels lists, is decoded into that type instead of the SDK's model. A
+// route that several calls decode into different types is decoded into each.
 //
 // Exit codes:
 //
