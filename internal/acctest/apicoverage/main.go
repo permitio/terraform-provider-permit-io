@@ -13,7 +13,8 @@
 // A call site is a call in the provider's non-test source that sends requests: a
 // method of the SDK's Api, an operation of the SDK's generated client, any other
 // function or method of the SDK that calls them, such as permit.Client.SyncUser,
-// or a net/http request the provider builds itself. apicoverage loads the
+// or a request the provider builds itself and sends through apiclient (or with
+// net/http). apicoverage loads the
 // provider and the SDK's packages with go/packages, follows each SDK call through
 // the SDK's source to the generated client operations it calls, and reads each
 // operation's method and path from its Execute method. It leaves out the API key

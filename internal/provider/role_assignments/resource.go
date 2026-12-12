@@ -10,6 +10,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/providerdata"
 )
 
 var (
@@ -26,8 +27,10 @@ type RoleAssignmentResource struct {
 	client roleAssignmentClient
 }
 
-func (r *RoleAssignmentResource) Configure(ctx context.Context, request resource.ConfigureRequest, response *resource.ConfigureResponse) {
-	data := common.Configure(ctx, request, response)
+func (r *RoleAssignmentResource) Configure(
+	ctx context.Context, request resource.ConfigureRequest, response *resource.ConfigureResponse,
+) {
+	data := providerdata.Configure(ctx, request, response)
 	if data == nil {
 		return
 	}

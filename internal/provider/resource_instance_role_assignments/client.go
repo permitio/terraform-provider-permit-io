@@ -2,17 +2,13 @@ package resource_instance_role_assignments
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"io"
-	"net/http"
 	"net/url"
-	"strconv"
 
 	"github.com/permitio/permit-golang/pkg/models"
 	"github.com/permitio/permit-golang/pkg/permit"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/apiclient"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
-	"github.com/permitio/terraform-provider-permit-io/internal/provider/config"
 )
 
 // assignmentsPerPage is the page size Read asks the role assignment list for.
@@ -25,9 +21,9 @@ const maxAssignmentPages = 1000
 type resourceInstanceRoleAssignmentClient struct {
 	// client assigns and unassigns the role.
 	client *permit.Client
-	// api is the provider's connection to the Permit API, which Read lists the
-	// assignment through.
-	api config.API
+	// api sends the list request of Read, since the SDK's RoleAssignments.List
+	// cannot filter by resource instance.
+	api *apiclient.Client
 }
 
 func (c *resourceInstanceRoleAssignmentClient) Create(ctx context.Context, plan *ResourceInstanceRoleAssignmentModel) error {
@@ -53,75 +49,34 @@ func (c *resourceInstanceRoleAssignmentClient) Create(ctx context.Context, plan 
 // assignments alone, which only an API that ignored the filter would send.
 func (c *resourceInstanceRoleAssignmentClient) Read(ctx context.Context, data ResourceInstanceRoleAssignmentModel) (ResourceInstanceRoleAssignmentModel, error) {
 	resourceInstance := fmt.Sprintf("%s:%s", data.Resource.ValueString(), data.ResourceInstance.ValueString())
-
-	for page := 1; page <= maxAssignmentPages; page++ {
-		assignments, err := c.listAssignmentsPage(ctx, data, resourceInstance, page)
-		if err != nil {
-			return ResourceInstanceRoleAssignmentModel{},
-				fmt.Errorf("list role assignments (page %d): %w", page, err)
-		}
-		if len(assignments) == 0 {
-			return ResourceInstanceRoleAssignmentModel{},
-				fmt.Errorf("resource instance role assignment %w", common.ErrNotFound)
-		}
-		for _, a := range assignments {
-			if a.ResourceInstance != nil && *a.ResourceInstance == resourceInstance {
-				return tfModelFromRoleAssignmentRead(a), nil
-			}
-		}
+	list := apiclient.List{
+		URL: c.api.FactsURL("role_assignments"),
+		Query: url.Values{
+			"user":              {data.User.ValueString()},
+			"role":              {data.Role.ValueString()},
+			"tenant":            {data.Tenant.ValueString()},
+			"resource_instance": {resourceInstance},
+		},
+		PerPage:  assignmentsPerPage,
+		MaxPages: maxAssignmentPages,
 	}
 
-	return ResourceInstanceRoleAssignmentModel{}, fmt.Errorf(
-		"list role assignments: stopped after %d pages of up to %d assignments of role %q "+
-			"to user %q in tenant %q on %q without reaching the last page",
-		maxAssignmentPages, assignmentsPerPage, data.Role.ValueString(),
-		data.User.ValueString(), data.Tenant.ValueString(), resourceInstance)
-}
-
-// listAssignmentsPage lists one page of the user's assignments of the role in the
-// tenant on resourceInstance, written resource:instance. It sends the request
-// itself, through the provider's connection, because the SDK's
-// RoleAssignments.List cannot filter by resource instance.
-func (c *resourceInstanceRoleAssignmentClient) listAssignmentsPage(ctx context.Context,
-	data ResourceInstanceRoleAssignmentModel, resourceInstance string, page int,
-) ([]models.RoleAssignmentRead, error) {
-	query := url.Values{
-		"user":              {data.User.ValueString()},
-		"role":              {data.Role.ValueString()},
-		"tenant":            {data.Tenant.ValueString()},
-		"resource_instance": {resourceInstance},
-		"page":              {strconv.Itoa(page)},
-		"per_page":          {strconv.Itoa(assignmentsPerPage)},
-	}
-	listURL := fmt.Sprintf("%s/v2/facts/%s/%s/role_assignments?%s",
-		c.api.URL, url.PathEscape(c.api.ProjectID),
-		url.PathEscape(c.api.EnvironmentID), query.Encode())
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, listURL, nil)
+	var assignment models.RoleAssignmentRead
+	found, err := apiclient.WalkPages(ctx, c.api, list, func(item models.RoleAssignmentRead) bool {
+		assignment = item
+		return item.ResourceInstance != nil && *item.ResourceInstance == resourceInstance
+	})
 	if err != nil {
-		return nil, fmt.Errorf("failed to create request: %w", err)
+		return ResourceInstanceRoleAssignmentModel{}, fmt.Errorf(
+			"list role assignments of role %q to user %q in tenant %q on %q: %w",
+			data.Role.ValueString(), data.User.ValueString(), data.Tenant.ValueString(),
+			resourceInstance, err)
 	}
-	req.Header.Set("Authorization", "Bearer "+c.api.Key)
-
-	resp, err := c.api.HTTPClient.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("failed to execute request: %w", err)
+	if !found {
+		return ResourceInstanceRoleAssignmentModel{},
+			fmt.Errorf("resource instance role assignment %w", common.ErrNotFound)
 	}
-	defer resp.Body.Close()
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, fmt.Errorf("failed to read response body: %w", err)
-	}
-	if resp.StatusCode != http.StatusOK {
-		return nil, common.NewAPIStatusError(resp.StatusCode, body, c.api.Key)
-	}
-
-	var assignments []models.RoleAssignmentRead
-	if err := json.Unmarshal(body, &assignments); err != nil {
-		return nil, fmt.Errorf("failed to parse response: %w", err)
-	}
-	return assignments, nil
+	return tfModelFromRoleAssignmentRead(assignment), nil
 }
 
 func (c *resourceInstanceRoleAssignmentClient) Delete(ctx context.Context, plan *ResourceInstanceRoleAssignmentModel) error {

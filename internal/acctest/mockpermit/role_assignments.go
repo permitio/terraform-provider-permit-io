@@ -20,7 +20,7 @@ const (
 // tenant or on a resource instance, and unassign it; and list the assignments of a
 // user, role and tenant a page at a time, through the SDK, or on one resource
 // instance, with the request permitio_resource_instance_role_assignment builds
-// itself with net/http. The SDK sends the same request to assign
+// itself and sends through apiclient. The SDK sends the same request to assign
 // a role in a tenant and on an instance, and to unassign one, so those operations
 // share their routes. The user must have been added with AddUser. A body names the
 // role, the tenant and the resource instance by key, and the fake returns the keys
@@ -40,7 +40,7 @@ var RoleAssignments = Routes{
 	{"GET " + roleAssignmentsPattern, "RoleAssignments.List", (*Server).listRoleAssignments},
 	{
 		"GET " + roleAssignmentsPattern,
-		"resource_instance_role_assignments.listAssignmentsPage (HTTP)",
+		"resource_instance_role_assignments.Read (HTTP)",
 		(*Server).listRoleAssignments,
 	},
 }

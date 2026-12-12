@@ -1,25 +1,18 @@
 package proxy_configs
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
-	"fmt"
-	"io"
 	"net/http"
-	"net/url"
 
 	"github.com/permitio/permit-golang/pkg/models"
 	"github.com/permitio/permit-golang/pkg/permit"
-	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
-	"github.com/permitio/terraform-provider-permit-io/internal/provider/config"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/apiclient"
 )
 
 type proxyConfigClient struct {
 	client *permit.Client
-	// api is the provider's connection to the Permit API, which update sends its
-	// request through, since the SDK cannot send should_delete.
-	api config.API
+	// api sends the request of update, since the SDK cannot send should_delete.
+	api *apiclient.Client
 }
 
 // create creates the planned proxy config and returns it as the API returned it,
@@ -90,39 +83,12 @@ func (c *proxyConfigClient) update(
 	if err != nil {
 		return proxyConfigModel{}, err
 	}
-	// The API rejects an update without the secret, so the body must carry it.
-	body, err := json.Marshal(patch) //nolint:gosec // G117: the secret is sent on purpose.
-	if err != nil {
-		return proxyConfigModel{}, fmt.Errorf("encoding the proxy config update: %w", err)
-	}
-	configURL := fmt.Sprintf("%s/v2/facts/%s/%s/proxy_configs/%s",
-		c.api.URL, url.PathEscape(c.api.ProjectID),
-		url.PathEscape(c.api.EnvironmentID), url.PathEscape(ident(plan)))
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodPatch, configURL, bytes.NewReader(body))
-	if err != nil {
-		return proxyConfigModel{}, fmt.Errorf("creating the proxy config update request: %w", err)
-	}
-	req.Header.Set("Authorization", "Bearer "+c.api.Key)
-	req.Header.Set("Content-Type", "application/json")
-
-	resp, err := c.api.HTTPClient.Do(req)
-	if err != nil {
-		return proxyConfigModel{}, fmt.Errorf("sending the proxy config update: %w", err)
-	}
-	defer resp.Body.Close()
-	respBody, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return proxyConfigModel{}, fmt.Errorf("reading the proxy config update response: %w", err)
-	}
-	if resp.StatusCode != http.StatusOK {
-		return proxyConfigModel{}, common.NewAPIStatusError(resp.StatusCode, respBody, c.api.Key)
-	}
-
-	// The body holds the secret, so the error does not quote it.
+	// The body always carries the secret; see proxyConfigPatch.
 	var proxyConfig models.ProxyConfigRead
-	if err := json.Unmarshal(respBody, &proxyConfig); err != nil {
-		return proxyConfigModel{}, fmt.Errorf("decoding the updated proxy config: %w", err)
+	err = c.api.Do(ctx, http.MethodPatch, c.api.FactsURL("proxy_configs", ident(plan)), patch,
+		&proxyConfig)
+	if err != nil {
+		return proxyConfigModel{}, err
 	}
 	resultModel := proxyConfigModel{}
 	resultModel.fromProxyConfigRead(&proxyConfig, plan.AuthSecret)

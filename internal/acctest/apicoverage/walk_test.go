@@ -151,26 +151,31 @@ func TestWalkPackage(t *testing.T) {
 
 	noSource := ", so the requests it sends cannot be told"
 	want := []string{
-		"testdata/walk/walk.go:21:12: found no request that Tenants.Get sends in the SDK's source",
-		"testdata/walk/walk.go:35:12: apicoverage did not load the source of " +
+		"testdata/walk/walk.go:23:12: found no request that Tenants.Get sends in the SDK's source",
+		"testdata/walk/walk.go:37:12: apicoverage did not load the source of " +
 			"permit.Client.SyncUser" + noSource,
-		"testdata/walk/walk.go:40:12: permit.PermitInterface.SyncUser is called through an " +
+		"testdata/walk/walk.go:42:12: permit.PermitInterface.SyncUser is called through an " +
 			"interface" + noSource,
-		"testdata/walk/walk.go:45:9: apicoverage did not load the source of " +
+		"testdata/walk/walk.go:47:9: apicoverage did not load the source of " +
 			"permit.Client.Check" + noSource,
-		"testdata/walk/walk.go:54:12: apicoverage did not load the source of " +
+		"testdata/walk/walk.go:56:12: apicoverage did not load the source of " +
 			"config.PermitContextFactory" + noSource,
-		"testdata/walk/walk.go:26:20: Delete is used but not called directly, so its requests " +
+		"testdata/walk/walk.go:28:20: Delete is used but not called directly, so its requests " +
+			"cannot be told",
+		"testdata/walk/walk.go:71:9: Do is used but not called directly, so its requests " +
 			"cannot be told",
 	}
 	if !slices.Equal(problems, want) {
 		t.Errorf("problems = %q, want %q", problems, want)
 	}
-	if len(sites) != 2 || !strings.HasSuffix(sites[0].call, "/walk.send (HTTP)") ||
+	if len(sites) != 4 || !strings.HasSuffix(sites[0].call, "/walk.send (HTTP)") ||
 		sites[0].sdk || sites[1].call != "APIKeysApiService.GetApiKeyScope" ||
-		!slices.Equal(sites[1].routes, []route{scope}) {
-		t.Errorf("sites = %+v, want the net/http request in send and the scope operation, "+
-			"once for the operation and its request's Execute", sites)
+		!slices.Equal(sites[1].routes, []route{scope}) ||
+		!strings.HasSuffix(sites[2].call, "/walk.listThings (HTTP)") ||
+		sites[3].call != sites[2].call || sites[2].sdk || sites[3].sdk {
+		t.Errorf("sites = %+v, want the net/http request in send, the scope operation, "+
+			"once for the operation and its request's Execute, and the two requests "+
+			"listThings sends through apiclient", sites)
 	}
 }
 
@@ -197,12 +202,14 @@ func TestWalkPackageWithSDK(t *testing.T) {
 	sites, problems := walkPackage(pkg, ".", resolver, clientRoutes)
 
 	want := []string{
-		"testdata/walk/walk.go:40:12: permit.PermitInterface.SyncUser is called through an " +
+		"testdata/walk/walk.go:42:12: permit.PermitInterface.SyncUser is called through an " +
 			"interface, so the requests it sends cannot be told",
-		"testdata/walk/walk.go:45:9: permit.Client.Check sends requests of its own with " +
+		"testdata/walk/walk.go:47:9: permit.Client.Check sends requests of its own with " +
 			"net/http, which are no operations of the SDK's generated client, so they cannot " +
 			"be told",
-		"testdata/walk/walk.go:26:20: Delete is used but not called directly, so its requests " +
+		"testdata/walk/walk.go:28:20: Delete is used but not called directly, so its requests " +
+			"cannot be told",
+		"testdata/walk/walk.go:71:9: Do is used but not called directly, so its requests " +
 			"cannot be told",
 	}
 	if !slices.Equal(problems, want) {
@@ -224,9 +231,9 @@ func TestWalkPackageWithSDK(t *testing.T) {
 			got[site.call] = site.routes
 		}
 	}
-	if !reflect.DeepEqual(got, wantRoutes) || len(sites) != len(wantRoutes)+1 {
-		t.Errorf("SDK call sites %v of %d sites, want %v and the net/http request", got,
-			len(sites), wantRoutes)
+	if !reflect.DeepEqual(got, wantRoutes) || len(sites) != len(wantRoutes)+3 {
+		t.Errorf("SDK call sites %v of %d sites, want %v, the net/http request and the "+
+			"two apiclient requests", got, len(sites), wantRoutes)
 	}
 }
 

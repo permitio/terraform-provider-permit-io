@@ -99,8 +99,8 @@ func compactJSON(value any) string {
 // pattern with a method, written with the path parameter names the SDK uses. The
 // operation is the permit-golang call that sends the request, written as
 // Group.Method on the client's Api, such as "Resources.Create", or, for a request
-// the provider builds itself with net/http, "<pkg>.<function> (HTTP)" after the
-// provider package and function that build it. The coverage tests check each
+// the provider builds itself and sends through apiclient, "<pkg>.<function> (HTTP)"
+// after the provider package and function that build it. The coverage tests check each
 // operation against the SDK, or the provider function, and against the provider's
 // call sites. Two operations that send the same request, such as the SDK's
 // Users.AssignRole and Users.AssignResourceRole, are two routes with the same

@@ -11,8 +11,8 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/permitio/terraform-provider-permit-io/internal/acctest/mockpermit"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/apiclient"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
-	"github.com/permitio/terraform-provider-permit-io/internal/provider/config"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/httpclient"
 )
 
@@ -30,10 +30,10 @@ func TestHTTPRoutesMatchTheClient(t *testing.T) {
 	mockpermit.CheckHTTPRoutes(t, mockpermit.ProxyConfigs,
 		map[string]func(ctx context.Context, url string){
 			"proxy_configs.update (HTTP)": func(ctx context.Context, url string) {
-				client := proxyConfigClient{api: config.API{
+				client := proxyConfigClient{api: apiclient.New(apiclient.Config{
 					HTTPClient: httpclient.New("test"), URL: url, Key: mockpermit.APIKey,
 					ProjectID: mockpermit.ProjectID, EnvironmentID: mockpermit.EnvironmentID,
-				}}
+				})}
 				_, _ = client.update(ctx, model, nil)
 			},
 		})
@@ -60,10 +60,10 @@ func TestUpdateErrorRedactsCredentials(t *testing.T) {
 		_, _ = io.WriteString(w, mockpermit.CredentialsBody)
 	}))
 	defer server.Close()
-	client := proxyConfigClient{api: config.API{
+	client := proxyConfigClient{api: apiclient.New(apiclient.Config{
 		HTTPClient: httpclient.New("test"), URL: server.URL, Key: mockpermit.APIKey,
 		ProjectID: mockpermit.ProjectID, EnvironmentID: mockpermit.EnvironmentID,
-	}}
+	})}
 
 	_, err := client.update(t.Context(), model, nil)
 
@@ -83,47 +83,49 @@ func TestUpdateErrorRedactsCredentials(t *testing.T) {
 	}
 }
 
-// TestUpdateUnexpectedSuccessHidesTheBody answers the update with a success status
-// other than 200 and a body that holds the proxy config's secret and other data,
-// and checks that the update fails with an error that gives only the status, as
-// does the diagnostic the resource makes of it: the body of a successful response
-// is the proxy config itself, which is never shown.
-func TestUpdateUnexpectedSuccessHidesTheBody(t *testing.T) {
+// TestUpdateUndecodableAnswerHidesTheBody answers the update with a success status
+// and a body that is cut short, so not a proxy config, but holds secrets and other
+// data, and
+// checks that the update fails with an error that, like the diagnostic the
+// resource makes of it, shows nothing from the body: the body of a successful
+// response is the proxy config itself, which is never shown.
+func TestUpdateUndecodableAnswerHidesTheBody(t *testing.T) {
 	model := proxyConfigModel{
 		Key:           types.StringValue("billing"),
 		Name:          types.StringValue("Billing"),
 		AuthMechanism: types.StringValue("Bearer"),
 		AuthSecret:    &authSecretModel{Bearer: types.StringValue("bearer-s3cr3t-value")},
 	}
-	tests := map[int]string{
-		http.StatusCreated:   "API request answered with unexpected status 201 Created",
-		http.StatusAccepted:  "API request answered with unexpected status 202 Accepted",
-		http.StatusNoContent: "API request answered with unexpected status 204 No Content",
-	}
-	for status, want := range tests {
+	want := "decoding the answer to PATCH /v2/facts/" + mockpermit.ProjectID + "/" +
+		mockpermit.EnvironmentID + "/proxy_configs/billing: "
+	for _, status := range []int{http.StatusOK, http.StatusCreated, http.StatusNoContent} {
 		t.Run(strconv.Itoa(status), func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(
 				func(w http.ResponseWriter, _ *http.Request) {
 					w.Header().Set("Content-Type", "application/json")
 					w.WriteHeader(status)
 					// A 204 has no body: the server drops it.
-					_, _ = io.WriteString(w, mockpermit.CredentialsBody)
+					_, _ = io.WriteString(w, strings.TrimSuffix(mockpermit.CredentialsBody, "}"))
 				}))
 			defer server.Close()
-			client := proxyConfigClient{api: config.API{
+			client := proxyConfigClient{api: apiclient.New(apiclient.Config{
 				HTTPClient: httpclient.New("test"), URL: server.URL, Key: mockpermit.APIKey,
 				ProjectID: mockpermit.ProjectID, EnvironmentID: mockpermit.EnvironmentID,
-			}}
+			})}
 
 			_, err := client.update(t.Context(), model, nil)
 
-			if err == nil || err.Error() != want {
-				t.Fatalf("update error = %v, want %q", err, want)
+			if err == nil || !strings.HasPrefix(err.Error(), want) {
+				t.Fatalf("update error = %v, want one starting with %q", err, want)
 			}
 			detail := common.APIErrorDetail("update", "proxy config", "billing", err)
-			wantDetail := `Unable to update proxy config "billing": ` + want
-			if detail != wantDetail {
-				t.Errorf("APIErrorDetail = %q, want %q", detail, wantDetail)
+			for _, shown := range []string{err.Error(), detail} {
+				for _, hidden := range append([]string{"INVALID_PROXY_CONFIG", "[REDACTED]"},
+					mockpermit.Credentials...) {
+					if strings.Contains(shown, hidden) {
+						t.Errorf("%q shows %q from the body", shown, hidden)
+					}
+				}
 			}
 		})
 	}

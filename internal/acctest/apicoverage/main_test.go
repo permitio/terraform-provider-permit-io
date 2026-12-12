@@ -139,7 +139,7 @@ func TestRunReport(t *testing.T) {
 	for _, want := range []string{
 		"**PASS**",
 		"| Sent by the provider, GA and not deprecated | 3 of 4 (75.0%) |",
-		"| Provider call sites | 3: 2 through the SDK, 1 built with net/http; 3 distinct calls |",
+		"| Provider call sites | 3: 2 through the SDK, 1 built by the provider; 3 distinct calls |",
 		"Triage: covered 3, equivalent 1, inline 0, planned 0, excluded 2.",
 		"| get_thing | `GET /v2/things/{thing_id}` | permitio_thing, data.permitio_thing | " +
 			"Things.Get | no |",

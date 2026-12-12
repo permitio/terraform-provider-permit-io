@@ -1,88 +1,46 @@
 package group_resource_instance_role_assignments
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
-	"net/url"
-	"strconv"
 
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/permitio/permit-golang/pkg/permit"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/apiclient"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
-	"github.com/permitio/terraform-provider-permit-io/internal/provider/config"
 )
 
 type groupResourceInstanceRoleAssignmentClient struct {
-	// api is the provider's connection to the Permit API, which every request of
-	// this client goes through, except the tenant read of groupTenantKey.
-	api config.API
+	// api sends every request of this client, except the tenant read of
+	// groupTenantKey: the SDK has no calls for a group's roles.
+	api *apiclient.Client
 	// client reads the tenant that an import ID names, in groupTenantKey.
 	client *permit.Client
 }
 
-// groupsURL returns the URL of the groups in the project and environment of the
-// provider's API key.
-func (c *groupResourceInstanceRoleAssignmentClient) groupsURL() string {
-	return fmt.Sprintf("%s/v2/schema/%s/%s/groups", c.api.URL,
-		url.PathEscape(c.api.ProjectID), url.PathEscape(c.api.EnvironmentID))
-}
-
 // rolesURL returns the URL of the roles of group.
 func (c *groupResourceInstanceRoleAssignmentClient) rolesURL(group string) string {
-	return c.groupsURL() + "/" + url.PathEscape(group) + "/roles"
+	return c.api.SchemaURL("groups", group, "roles")
 }
 
-// authorize sets the provider's API key and the JSON content type on req.
-func (c *groupResourceInstanceRoleAssignmentClient) authorize(req *http.Request) {
-	req.Header.Set("Authorization", "Bearer "+c.api.Key)
-	req.Header.Set("Content-Type", "application/json")
-}
-
-func (c *groupResourceInstanceRoleAssignmentClient) Create(ctx context.Context, plan *GroupResourceInstanceRoleAssignmentModel) error {
-	// Prepare request body
-	body := GroupAddRole{
+// roleBody returns the body that assigns or removes the role of plan.
+func roleBody(plan *GroupResourceInstanceRoleAssignmentModel) GroupAddRole {
+	return GroupAddRole{
 		Role:             plan.Role.ValueString(),
 		Resource:         plan.Resource.ValueString(),
 		ResourceInstance: plan.ResourceInstance.ValueString(),
 		Tenant:           plan.Tenant.ValueString(),
 	}
+}
 
-	bodyJSON, err := json.Marshal(body)
+func (c *groupResourceInstanceRoleAssignmentClient) Create(ctx context.Context, plan *GroupResourceInstanceRoleAssignmentModel) error {
+	err := c.api.Do(ctx, http.MethodPost, c.rolesURL(plan.Group.ValueString()),
+		roleBody(plan), nil)
 	if err != nil {
-		return fmt.Errorf("failed to marshal request body: %w", err)
+		return err
 	}
-
-	// Create HTTP request
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
-		c.rolesURL(plan.Group.ValueString()), bytes.NewBuffer(bodyJSON))
-	if err != nil {
-		return fmt.Errorf("failed to create request: %w", err)
-	}
-	c.authorize(req)
-
-	// Execute request
-	resp, err := c.api.HTTPClient.Do(req)
-	if err != nil {
-		return fmt.Errorf("failed to execute request: %w", err)
-	}
-	defer resp.Body.Close()
-
-	// Read response body
-	respBody, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return fmt.Errorf("failed to read response body: %w", err)
-	}
-
-	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
-		return common.NewAPIStatusError(resp.StatusCode, respBody, c.api.Key)
-	}
-
-	// Generate ID for Terraform state
 	plan.Id = plan.Group
 	return nil
 }
@@ -118,92 +76,35 @@ func (c *groupResourceInstanceRoleAssignmentClient) Read(ctx context.Context, da
 // allows 100,000 roles of one group.
 const maxGroupRolePages = 1000
 
-// findRole walks the group's roles page by page and reports whether the assignment
-// is there. The walk ends on an empty page, or once it has seen as many roles as
-// the total_count of a page that has one. A page can hold fewer roles than it was
-// asked for and still not be the last, since total_count counts roles that the
-// API leaves out of the pages, so a short page does not end the walk.
-func (c *groupResourceInstanceRoleAssignmentClient) findRole(ctx context.Context, rolesURL string,
-	data GroupResourceInstanceRoleAssignmentModel) (bool, error) {
-	seen := 0
-	for page := 1; page <= maxGroupRolePages; page++ {
-		result, err := c.listRolesPage(ctx, rolesURL, page)
-		if err != nil {
-			return false, fmt.Errorf(
-				"list roles of group %q (page %d): %w", data.Group.ValueString(), page, err)
-		}
-
-		for _, item := range result.Data {
-			if item.Key == data.Role.ValueString() &&
-				item.Resource.Key == data.Resource.ValueString() &&
-				item.ResourceInstance.Key == data.ResourceInstance.ValueString() {
-				return true, nil
-			}
-		}
-
-		seen += len(result.Data)
-		if len(result.Data) == 0 || result.TotalCount != nil && seen >= *result.TotalCount {
-			return false, nil
-		}
-	}
-	return false, fmt.Errorf("list roles of group %q: stopped after %d pages of up to %d "+
-		"roles without reaching the last page",
-		data.Group.ValueString(), maxGroupRolePages, groupRolesPerPage)
-}
-
 // groupRolesPerPage is the largest page size the group roles endpoint accepts.
 const groupRolesPerPage = 100
 
-type groupRolesPage struct {
-	Data []struct {
-		Key              string `json:"key"`
-		ResourceInstance struct {
-			Key string `json:"key"`
-		} `json:"resource_instance"`
-		Resource struct {
-			Key string `json:"key"`
-		} `json:"resource"`
-	} `json:"data"`
-	// TotalCount is nil when the response leaves total_count out.
-	TotalCount *int `json:"total_count"`
+// GroupRoleRead is a role of a group, as the group's role list gives it. It is
+// exported for apicoverage, which decodes the spec's answer to that list into it.
+type GroupRoleRead struct {
+	Key              string `json:"key"`
+	ResourceInstance struct {
+		Key string `json:"key"`
+	} `json:"resource_instance"`
+	Resource struct {
+		Key string `json:"key"`
+	} `json:"resource"`
 }
 
-// listRolesPage fetches one page of up to groupRolesPerPage roles from rolesURL.
-func (c *groupResourceInstanceRoleAssignmentClient) listRolesPage(
-	ctx context.Context, rolesURL string, page int,
-) (groupRolesPage, error) {
-	query := url.Values{
-		"page":     {strconv.Itoa(page)},
-		"per_page": {strconv.Itoa(groupRolesPerPage)},
-	}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rolesURL+"?"+query.Encode(), nil)
+// findRole walks the group's roles at rolesURL, as apiclient.WalkPages does, and
+// reports whether the assignment in data is there.
+func (c *groupResourceInstanceRoleAssignmentClient) findRole(ctx context.Context, rolesURL string,
+	data GroupResourceInstanceRoleAssignmentModel) (bool, error) {
+	list := apiclient.List{URL: rolesURL, PerPage: groupRolesPerPage, MaxPages: maxGroupRolePages}
+	found, err := apiclient.WalkPages(ctx, c.api, list, func(item GroupRoleRead) bool {
+		return item.Key == data.Role.ValueString() &&
+			item.Resource.Key == data.Resource.ValueString() &&
+			item.ResourceInstance.Key == data.ResourceInstance.ValueString()
+	})
 	if err != nil {
-		return groupRolesPage{}, fmt.Errorf("failed to create request: %w", err)
+		return false, fmt.Errorf("list roles of group %q: %w", data.Group.ValueString(), err)
 	}
-	c.authorize(req)
-
-	resp, err := c.api.HTTPClient.Do(req)
-	if err != nil {
-		return groupRolesPage{}, fmt.Errorf("failed to execute request: %w", err)
-	}
-	defer resp.Body.Close()
-
-	respBody, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return groupRolesPage{}, fmt.Errorf("failed to read response body: %w", err)
-	}
-
-	if resp.StatusCode != http.StatusOK {
-		return groupRolesPage{}, common.NewAPIStatusError(resp.StatusCode, respBody, c.api.Key)
-	}
-
-	var result groupRolesPage
-	if err := json.Unmarshal(respBody, &result); err != nil {
-		return groupRolesPage{}, fmt.Errorf("failed to parse response: %w", err)
-	}
-
-	return result, nil
+	return found, nil
 }
 
 // confirmRemoved checks, after the API answered the removal of the assignment in
@@ -245,45 +146,8 @@ func (c *groupResourceInstanceRoleAssignmentClient) confirmRemoved(ctx context.C
 }
 
 func (c *groupResourceInstanceRoleAssignmentClient) Delete(ctx context.Context, plan *GroupResourceInstanceRoleAssignmentModel) error {
-	// Prepare request body
-	body := GroupAddRole{
-		Role:             plan.Role.ValueString(),
-		Resource:         plan.Resource.ValueString(),
-		ResourceInstance: plan.ResourceInstance.ValueString(),
-		Tenant:           plan.Tenant.ValueString(),
-	}
-
-	bodyJSON, err := json.Marshal(body)
-	if err != nil {
-		return fmt.Errorf("failed to marshal request body: %w", err)
-	}
-
-	// Create HTTP request
-	req, err := http.NewRequestWithContext(ctx, http.MethodDelete,
-		c.rolesURL(plan.Group.ValueString()), bytes.NewBuffer(bodyJSON))
-	if err != nil {
-		return fmt.Errorf("failed to create request: %w", err)
-	}
-	c.authorize(req)
-
-	// Execute request
-	resp, err := c.api.HTTPClient.Do(req)
-	if err != nil {
-		return fmt.Errorf("failed to execute request: %w", err)
-	}
-	defer resp.Body.Close()
-
-	// Read response body for error details
-	respBody, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return fmt.Errorf("failed to read response body: %w", err)
-	}
-
-	if resp.StatusCode != http.StatusNoContent && resp.StatusCode != http.StatusOK {
-		return common.NewAPIStatusError(resp.StatusCode, respBody, c.api.Key)
-	}
-
-	return nil
+	return c.api.Do(ctx, http.MethodDelete, c.rolesURL(plan.Group.ValueString()),
+		roleBody(plan), nil)
 }
 
 // groupTenant returns the tenant of group as the API gives it, by its key or its
@@ -292,37 +156,23 @@ func (c *groupResourceInstanceRoleAssignmentClient) Delete(ctx context.Context, 
 func (c *groupResourceInstanceRoleAssignmentClient) groupTenant(
 	ctx context.Context, group string,
 ) (string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
-		c.groupsURL()+"/direct/"+url.PathEscape(group), nil)
+	var result GroupTenantRead
+	err := c.api.Do(ctx, http.MethodGet, c.api.SchemaURL("groups", "direct", group), nil,
+		&result)
 	if err != nil {
-		return "", fmt.Errorf("failed to create request: %w", err)
-	}
-	c.authorize(req)
-
-	resp, err := c.api.HTTPClient.Do(req)
-	if err != nil {
-		return "", fmt.Errorf("failed to execute request: %w", err)
-	}
-	defer resp.Body.Close()
-
-	respBody, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return "", fmt.Errorf("failed to read response body: %w", err)
-	}
-	if resp.StatusCode != http.StatusOK {
-		return "", common.NewAPIStatusError(resp.StatusCode, respBody, c.api.Key)
-	}
-
-	var result struct {
-		GroupTenant string `json:"group_tenant"`
-	}
-	if err := json.Unmarshal(respBody, &result); err != nil {
-		return "", fmt.Errorf("failed to parse response: %w", err)
+		return "", err
 	}
 	if result.GroupTenant == "" {
 		return "", errors.New("the API answered without the group's tenant")
 	}
 	return result.GroupTenant, nil
+}
+
+// GroupTenantRead is the tenant of a group, as the API's direct read of the group
+// gives it. It is exported for apicoverage, which decodes the spec's answer to that
+// read into it.
+type GroupTenantRead struct {
+	GroupTenant string `json:"group_tenant"`
 }
 
 // groupTenantKey returns the key of tenant, which an import ID names by key or ID,

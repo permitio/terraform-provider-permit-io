@@ -11,6 +11,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/providerdata"
 )
 
 // Ensure the implementation satisfies the expected interfaces.
@@ -28,8 +29,10 @@ type ConditionSetRuleResource struct {
 	client ConditionSetRuleClient
 }
 
-func (c *ConditionSetRuleResource) Configure(ctx context.Context, request resource.ConfigureRequest, response *resource.ConfigureResponse) {
-	data := common.Configure(ctx, request, response)
+func (c *ConditionSetRuleResource) Configure(ctx context.Context,
+	request resource.ConfigureRequest, response *resource.ConfigureResponse,
+) {
+	data := providerdata.Configure(ctx, request, response)
 	if data == nil {
 		return
 	}

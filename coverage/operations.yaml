@@ -158,7 +158,7 @@ operations:
   list_group_children: {status: excluded, reason: not-planned}
   list_group_parents: {status: excluded, reason: not-planned}
   list_group_users: {status: excluded, reason: not-planned}
-  list_group_roles: {status: covered, surface: [permitio_group_resource_instance_role_assignment], calls: ["group_resource_instance_role_assignments.listRolesPage (HTTP)"]}
+  list_group_roles: {status: covered, surface: [permitio_group_resource_instance_role_assignment], calls: ["group_resource_instance_role_assignments.findRole (HTTP)"]}
   assign_role_to_group: {status: covered, surface: [permitio_group_resource_instance_role_assignment], calls: ["group_resource_instance_role_assignments.Create (HTTP)"]}
   remove_role_from_group: {status: covered, surface: [permitio_group_resource_instance_role_assignment], calls: ["group_resource_instance_role_assignments.Delete (HTTP)"]}
   get_group: {status: excluded, reason: deprecated}
@@ -189,7 +189,7 @@ operations:
   delete_tenant_user: {status: excluded, reason: runtime-data}
   # Role Assignments
   list_role_assignments_detailed: {status: equivalent, surface: [permitio_role_assignment, permitio_resource_instance_role_assignment], reason: list-variant}
-  list_role_assignments: {status: covered, surface: [permitio_role_assignment, permitio_resource_instance_role_assignment], calls: [RoleAssignments.List, "resource_instance_role_assignments.listAssignmentsPage (HTTP)"]}
+  list_role_assignments: {status: covered, surface: [permitio_role_assignment, permitio_resource_instance_role_assignment], calls: [RoleAssignments.List, "resource_instance_role_assignments.Read (HTTP)"]}
   assign_role: {status: equivalent, surface: [permitio_role_assignment, permitio_resource_instance_role_assignment], reason: alternate-form}
   unassign_role: {status: equivalent, surface: [permitio_role_assignment, permitio_resource_instance_role_assignment], reason: alternate-form}
   bulk_assign_role: {status: equivalent, surface: [permitio_role_assignment, permitio_resource_instance_role_assignment], reason: bulk-variant}

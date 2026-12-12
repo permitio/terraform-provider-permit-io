@@ -13,12 +13,12 @@ const (
 	groupRolesPattern   = "/v2/schema/{proj_id}/{env_id}/groups/{group_instance_key}/roles"
 	directGroupPattern  = "/v2/schema/{proj_id}/{env_id}/groups/direct/{group_instance_key}"
 	// groupRolesPackage is the provider package that sends the group role requests
-	// with net/http.
+	// itself, through apiclient.
 	groupRolesPackage = "group_resource_instance_role_assignments"
 )
 
 // GroupRoles serves the group role requests that
-// permitio_group_resource_instance_role_assignment builds itself with net/http:
+// permitio_group_resource_instance_role_assignment sends itself through apiclient:
 // assign a role on a resource instance to a group, remove it, list the group's
 // roles a page at a time, and read the group, which an import does to check its
 // tenant. The group must have been added with AddGroup. A body
@@ -31,7 +31,7 @@ const (
 var GroupRoles = Routes{
 	{"POST " + groupRolesPattern, groupRolesPackage + ".Create (HTTP)", (*Server).assignGroupRole},
 	{
-		"GET " + groupRolesPattern, groupRolesPackage + ".listRolesPage (HTTP)",
+		"GET " + groupRolesPattern, groupRolesPackage + ".findRole (HTTP)",
 		(*Server).listGroupRoles,
 	},
 	{

@@ -6,6 +6,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/datasource/schema"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/providerdata"
 )
 
 // Ensure the implementation satisfies the expected interfaces.
@@ -23,7 +24,7 @@ type UserAttributeDataSource struct {
 }
 
 func (d *UserAttributeDataSource) Configure(ctx context.Context, request datasource.ConfigureRequest, response *datasource.ConfigureResponse) {
-	data := common.ConfigureDataSource(ctx, request, response)
+	data := providerdata.ConfigureDataSource(ctx, request, response)
 	if data == nil {
 		return
 	}

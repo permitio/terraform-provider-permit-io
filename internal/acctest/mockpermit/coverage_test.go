@@ -301,7 +301,9 @@ func walkProvider(t *testing.T) ([]callSite, providerTests) {
 		if err != nil {
 			return err
 		}
-		if entry.IsDir() && entry.Name() == "testdata" {
+		// apiclient's requests are counted where the provider calls it.
+		if entry.IsDir() && (entry.Name() == "testdata" ||
+			path == filepath.Join(providerDir, apiClientDir)) {
 			return filepath.SkipDir
 		}
 		if entry.IsDir() || !strings.HasSuffix(path, ".go") {
@@ -339,9 +341,10 @@ func walkProvider(t *testing.T) ([]callSite, providerTests) {
 }
 
 // callSites returns the call sites in file: calls written x.Api.Group.Method(...),
-// and calls of the net/http functions that build or send a request, named after
-// the function they are in ("init" outside a function). It also returns the
-// positions of the Api fields file uses in any other way.
+// and calls of the net/http functions that build or send a request and of the
+// apiclient functions that send one, named after the function they are in ("init"
+// outside a function). It also returns the positions of the Api fields file uses
+// in any other way.
 func callSites(fset *token.FileSet, file *ast.File, pkg string) ([]callSite, []string) {
 	var sites []callSite
 	attributed := map[*ast.SelectorExpr]bool{}
@@ -360,7 +363,7 @@ func callSites(fset *token.FileSet, file *ast.File, pkg string) ([]callSite, []s
 				attributed[api] = true
 				site.operation = operation
 				sites = append(sites, site)
-			} else if isHTTPRequest(call) {
+			} else if isHTTPRequest(call) || isAPIClientRequest(call) {
 				site.operation = pkg + "." + function + " (HTTP)"
 				sites = append(sites, site)
 			}
@@ -409,6 +412,32 @@ func isHTTPRequest(call *ast.CallExpr) bool {
 		function.Sel.Name)
 }
 
+// apiClientDir is the directory, under the provider's source, of the package that
+// sends the requests the provider builds itself.
+const apiClientDir = "apiclient"
+
+// isAPIClientRequest reports whether call sends a request through apiclient: a call
+// of apiclient.WalkPages, with or without type arguments, or of a method Do with
+// the five arguments of apiclient.Client.Do (net/http's Client.Do takes one). The
+// walk reads no types, so it tells Client.Do by its arguments.
+func isAPIClientRequest(call *ast.CallExpr) bool {
+	fun := call.Fun
+	switch indexed := fun.(type) {
+	case *ast.IndexExpr:
+		fun = indexed.X
+	case *ast.IndexListExpr:
+		fun = indexed.X
+	}
+	function, ok := fun.(*ast.SelectorExpr)
+	if !ok {
+		return false
+	}
+	if pkg, ok := function.X.(*ast.Ident); ok && pkg.Name == apiClientDir {
+		return function.Sel.Name == "WalkPages"
+	}
+	return function.Sel.Name == "Do" && len(call.Args) == 5
+}
+
 // callsMock reports whether file calls the mockpermit function with this name.
 func callsMock(file *ast.File, name string) bool {
 	found := false
@@ -448,6 +477,14 @@ func send(ctx context.Context) {
 	other.NewRequest("GET", "u", nil)
 }
 
+func list(ctx context.Context) {
+	c.api.Do(ctx, "GET", "u", nil, &out)
+	apiclient.WalkPages(ctx, c.api, list, visit)
+	apiclient.WalkPages[item](ctx, c.api, list, visit)
+	c.httpClient.Do(req)
+	apiclient.New(config)
+}
+
 var request, _ = http.NewRequest("GET", "u", nil)
 `
 	fset := token.NewFileSet()
@@ -466,7 +503,10 @@ var request, _ = http.NewRequest("GET", "u", nil)
 		"sample.go:4:2 sample Resources.Get",
 		"sample.go:11:2 sample sample.send (HTTP)",
 		"sample.go:12:2 sample sample.send (HTTP)",
-		"sample.go:16:18 sample sample.init (HTTP)",
+		"sample.go:17:2 sample sample.list (HTTP)",
+		"sample.go:18:2 sample sample.list (HTTP)",
+		"sample.go:19:2 sample sample.list (HTTP)",
+		"sample.go:24:18 sample sample.init (HTTP)",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("call sites = %q, want %q", got, want)

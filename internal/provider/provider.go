@@ -22,12 +22,13 @@ import (
 	permitConfig "github.com/permitio/permit-golang/pkg/config"
 	"github.com/permitio/permit-golang/pkg/openapi"
 	"github.com/permitio/permit-golang/pkg/permit"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/apiclient"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
 	conditionsetrules "github.com/permitio/terraform-provider-permit-io/internal/provider/conditionset_rules"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/conditionsets"
-	apiconfig "github.com/permitio/terraform-provider-permit-io/internal/provider/config"
 	group_resource_instance_role_assignments "github.com/permitio/terraform-provider-permit-io/internal/provider/group_resource_instance_role_assignments"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/httpclient"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/providerdata"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/proxy_configs"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/relations"
 	resource_instance_role_assignments "github.com/permitio/terraform-provider-permit-io/internal/provider/resource_instance_role_assignments"
@@ -202,23 +203,21 @@ func (p *PermitProvider) Configure(ctx context.Context, req provider.ConfigureRe
 	}
 	permitClient := permit.NewPermit(clientConfig.WithContext(permitContext).Build())
 
-	// The requests the provider sends with net/http instead of the SDK go through
+	// The requests the provider sends itself instead of through the SDK go through
 	// the SDK client's HTTP client, to the same URL with the same key, in the same
-	// project and environment: all of the group role assignment's, including the
-	// role list after a 404 on delete and the group read on import, a proxy
-	// config's update, and a resource instance role assignment's read.
-	data := &common.ProviderData{
+	// project and environment.
+	data := &providerdata.Data{
 		Client: permitClient,
-		API: apiconfig.API{
+		API: apiclient.New(apiclient.Config{
 			HTTPClient:    clientConfig.GetHTTPClient(),
 			URL:           clientConfig.GetApiUrl(),
 			Key:           clientConfig.GetToken(),
 			ProjectID:     permitContext.GetProject(),
 			EnvironmentID: permitContext.GetEnvironment(),
-		},
+		}),
 	}
 	// Error descriptions redact this key.
-	common.AddRedactedAPIKey(data.API.Key)
+	common.AddRedactedAPIKey(clientConfig.GetToken())
 
 	resp.DataSourceData = data
 	resp.ResourceData = data

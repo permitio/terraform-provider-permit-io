@@ -14,13 +14,13 @@ const (
 	proxyConfigsPattern   = "/v2/facts/{proj_id}/{env_id}/proxy_configs"
 	proxyConfigPattern    = proxyConfigsPattern + "/{proxy_config_id}"
 	// proxyConfigsPackage is the provider package that sends the proxy config
-	// update with net/http.
+	// update itself, through apiclient.
 	proxyConfigsPackage = "proxy_configs"
 )
 
 // ProxyConfigs serves the proxy config operations permitio_proxy_config calls:
 // create, get and delete by key or ID through the SDK, and the update by key or ID
-// that the provider sends itself with net/http. It checks the secret against the
+// that the provider sends itself through apiclient. It checks the secret against the
 // auth mechanism as the API does: a non-empty token for Bearer, user:password for
 // Basic and an object of header values for Headers. It returns the secret as
 // stored, unmasked, as the API does to an API key that may update the proxy

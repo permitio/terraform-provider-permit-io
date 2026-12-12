@@ -18,6 +18,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/permitio/permit-golang/pkg/models"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/providerdata"
 )
 
 var (
@@ -41,7 +42,7 @@ func (c *proxyConfigResource) Metadata(_ context.Context, req resource.MetadataR
 func (c *proxyConfigResource) Configure(
 	ctx context.Context, request resource.ConfigureRequest, response *resource.ConfigureResponse,
 ) {
-	data := common.Configure(ctx, request, response)
+	data := providerdata.Configure(ctx, request, response)
 	if data == nil {
 		return
 	}

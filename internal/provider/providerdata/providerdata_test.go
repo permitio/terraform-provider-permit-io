@@ -1,4 +1,4 @@
-package common
+package providerdata
 
 import (
 	"strings"
@@ -7,25 +7,25 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
-	"github.com/permitio/terraform-provider-permit-io/internal/provider/config"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/apiclient"
 )
 
 // TestConfigure checks the provider data that Configure and ConfigureDataSource
 // return: none before the provider is configured, the provider's data after, and
 // none with an error that names the type for anything else.
 func TestConfigure(t *testing.T) {
-	data := &ProviderData{API: config.API{Key: "key"}}
+	data := &Data{API: apiclient.New(apiclient.Config{Key: "key"})}
 	tests := []struct {
 		name         string
 		providerData any
-		want         *ProviderData
+		want         *Data
 		wantError    string
 	}{
 		{name: "before the provider is configured"},
 		{name: "provider data", providerData: data, want: data},
 		{
 			name: "another type", providerData: "client",
-			wantError: "Expected *common.ProviderData, got: string. Please report this issue " +
+			wantError: "Expected *providerdata.Data, got: string. Please report this issue " +
 				"to the provider developers.",
 		},
 	}
@@ -49,8 +49,8 @@ func TestConfigure(t *testing.T) {
 // checkConfigure fails the test unless the call named function returned want and
 // diags hold only an error with this summary and detail, or nothing when detail is
 // empty.
-func checkConfigure(t *testing.T, function string, got *ProviderData, diags diag.Diagnostics,
-	want *ProviderData, summary, detail string,
+func checkConfigure(t *testing.T, function string, got *Data, diags diag.Diagnostics,
+	want *Data, summary, detail string,
 ) {
 	t.Helper()
 	if got != want {

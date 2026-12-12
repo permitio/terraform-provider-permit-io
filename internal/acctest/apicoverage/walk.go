@@ -29,6 +29,7 @@ import (
 const (
 	modulePath    = "github.com/permitio/terraform-provider-permit-io"
 	providerPath  = modulePath + "/internal/provider"
+	apiClientPath = providerPath + "/apiclient"
 	mockPath      = modulePath + "/internal/acctest/mockpermit"
 	sdkModule     = "github.com/permitio/permit-golang"
 	sdkAPIPath    = sdkModule + "/pkg/api"
@@ -39,7 +40,7 @@ const (
 )
 
 // httpSuffix ends the name of a call that sends a request the provider builds
-// itself with net/http, as mockpermit names it.
+// itself, through apiclient or with net/http, as mockpermit names it.
 const httpSuffix = " (HTTP)"
 
 // providerSurface is the surface name of the provider block, whose configuration
@@ -138,6 +139,10 @@ func gatherFacts(root string) (facts, error) {
 		return facts{}, err
 	}
 	for _, pkg := range providerPkgs {
+		// apiclient's requests are counted where the provider calls it.
+		if pkg.PkgPath == apiClientPath {
+			continue
+		}
 		sites, problems := walkPackage(pkg, root, resolver, clientRoutes)
 		f.sites = append(f.sites, sites...)
 		f.problems = append(f.problems, problems...)
@@ -489,6 +494,22 @@ func methodReceiver(fn *types.Func) string {
 var httpRequestFuncs = []string{"NewRequest", "NewRequestWithContext", "Get", "Head", "Post",
 	"PostForm"}
 
+// isAPIClientRequest reports whether fn is a function of apiclient that sends a
+// request: Client.Do, and WalkPages, which sends its requests through Client.Do.
+func isAPIClientRequest(fn *types.Func) bool {
+	if fn.Pkg().Path() != apiClientPath {
+		return false
+	}
+	switch receiver := methodReceiver(fn); receiver {
+	case "Client":
+		return fn.Name() == "Do"
+	case "":
+		return fn.Origin().Name() == "WalkPages"
+	default:
+		return false
+	}
+}
+
 // isAPIMethod reports whether fn is a method of the SDK's Api, such as
 // Tenants.Create.
 func isAPIMethod(fn *types.Func) bool {
@@ -550,7 +571,7 @@ func walkPackage(pkg *packages.Package, root string, resolver *sdkResolver,
 					site.call = sdk.name
 					site.sdk = true
 					operations = sdk.operations
-				case isHTTPRequest(callee):
+				case isHTTPRequest(callee) || isAPIClientRequest(callee):
 					site.call = dir + "." + function + httpSuffix
 				default:
 					return true
@@ -583,7 +604,7 @@ func walkPackage(pkg *packages.Package, root string, resolver *sdkResolver,
 			if !ok || method.Pkg() == nil {
 				return true
 			}
-			if _, sends := resolver.call(method); sends {
+			if _, sends := resolver.call(method); sends || isAPIClientRequest(method) {
 				position := relativePosition(pkg.Fset, selector.Pos(), root)
 				problems = append(problems, fmt.Sprintf("%s: %s is used but not called directly, "+
 					"so its requests cannot be told", position, selector.Sel.Name))

@@ -106,8 +106,8 @@ func writeSummary(p func(string, ...any), r *runResult) {
 	p("| Sent by the provider | %d |", len(sent))
 	p("| Sent by the provider, GA and not deprecated | %d of %d (%.1f%%) |", sentActive, active,
 		percent)
-	p("| Provider call sites | %d: %d through the SDK, %d built with net/http; %d distinct calls |",
-		len(c.facts.sites), sdkSites, httpSites, len(calls))
+	p("| Provider call sites | %d: %d through the SDK, %d built by the provider; %d "+
+		"distinct calls |", len(c.facts.sites), sdkSites, httpSites, len(calls))
 	p("| Resources and data sources walked | %d and %d |", c.facts.resources, c.facts.dataSources)
 	p("")
 

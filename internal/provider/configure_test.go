@@ -23,7 +23,7 @@ import (
 	"github.com/permitio/permit-golang/pkg/models"
 	"github.com/permitio/permit-golang/pkg/permit"
 	"github.com/permitio/terraform-provider-permit-io/internal/acctest/mockpermit"
-	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/providerdata"
 )
 
 // configure runs the provider's Configure with an empty provider block, so the
@@ -71,9 +71,9 @@ func configuredClient(t *testing.T) *permit.Client {
 	if resp.Diagnostics.HasError() {
 		t.Fatalf("Configure() diagnostics = %v, want none", resp.Diagnostics)
 	}
-	data, ok := resp.ResourceData.(*common.ProviderData)
+	data, ok := resp.ResourceData.(*providerdata.Data)
 	if !ok {
-		t.Fatalf("Configure() ResourceData is %T, want *common.ProviderData", resp.ResourceData)
+		t.Fatalf("Configure() ResourceData is %T, want *providerdata.Data", resp.ResourceData)
 	}
 	if resp.DataSourceData != data {
 		t.Errorf("Configure() DataSourceData = %v, want the ResourceData, %v",
@@ -565,13 +565,15 @@ func TestConfigureNormalizesAPIURL(t *testing.T) {
 				if got := count.Load(); got != 1 {
 					t.Errorf("scope requests = %d, want 1", got)
 				}
-				data, ok := resp.ResourceData.(*common.ProviderData)
+				data, ok := resp.ResourceData.(*providerdata.Data)
 				if !ok {
-					t.Fatalf("Configure() ResourceData is %T, want *common.ProviderData",
+					t.Fatalf("Configure() ResourceData is %T, want *providerdata.Data",
 						resp.ResourceData)
 				}
-				if got := data.API.URL; got != serverURL {
-					t.Errorf("API URL of the provider's own requests = %q, want %q", got, serverURL)
+				// The project and environment IDs of fakeScopeJSON.
+				want := serverURL + "/v2/schema/proj/env"
+				if got := data.API.SchemaURL(); got != want {
+					t.Errorf("schema URL of the provider's own requests = %q, want %q", got, want)
 				}
 			})
 		}
