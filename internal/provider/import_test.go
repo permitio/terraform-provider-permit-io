@@ -50,6 +50,7 @@ func importCases() map[string]importCase {
 		"resource instance role assignment":       {id: "alice:reader:document:handbook:acme"},
 		"group resource instance role assignment": {id: "readers:reader:document:handbook:acme"},
 		"resource action group":                   {id: "document:editors"},
+		"user":                                    {id: "ci-bot"},
 	}
 }
 
@@ -109,6 +110,7 @@ func TestImportRejectsMalformedIDs(t *testing.T) {
 		"permitio_proxy_config":   {ids: []string{""}, format: keyFormat},
 		"permitio_tenant":         {ids: []string{""}, format: keyFormat},
 		"permitio_user_attribute": {ids: []string{""}, format: keyFormat},
+		"permitio_user":           {ids: []string{""}, format: keyFormat},
 		"permitio_relation": {
 			ids:    []string{"", "file", "file:parent:x", ":parent", "file:"},
 			format: `"object_resource:key"`,
@@ -198,6 +200,7 @@ func TestImportByKeyTakesTheWholeID(t *testing.T) {
 	for _, resourceType := range []string{
 		"permitio_resource", "permitio_user_set", "permitio_resource_set",
 		"permitio_proxy_config", "permitio_tenant", "permitio_user_attribute",
+		"permitio_user",
 	} {
 		t.Run(resourceType, func(t *testing.T) {
 			state, diags := importState(t, resourceType, "billing:eu")

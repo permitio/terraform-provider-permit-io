@@ -315,5 +315,13 @@ func apiErrorCases() map[string]apiErrorCase {
 				from: `name     = "Editors"`, to: `name     = "Document editors"`,
 			},
 		},
+		"user": {
+			object:     `user "ci-bot"`,
+			createPath: mockFactsPath + "/users",
+			update: &configUpdate{
+				path: mockFactsPath + "/users/ci-bot",
+				from: `email = "ci@example.com"`, to: `email = "bot@example.com"`,
+			},
+		},
 	}
 }

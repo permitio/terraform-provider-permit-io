@@ -37,6 +37,8 @@ var keyOnlyArguments = map[string][]string{
 	"permitio_resource_instance_role_assignment":       {"role", "resource"},
 	"permitio_group_resource_instance_role_assignment": {"role", "resource"},
 	"permitio_resource_action_group":                   {"resource"},
+	// A user's own key can be a UUID, such as the ID an identity provider gives.
+	"permitio_user": {},
 }
 
 // TestKeyOnlyArgumentsRejectIDs validates, through the provider's protocol server
@@ -99,9 +101,10 @@ func testKeyOnlyArgumentsRejectID(t *testing.T, id string) {
 	if rejected != wantRejected {
 		t.Errorf("%d key-only arguments rejected an ID, want %d", rejected, wantRejected)
 	}
-	// user, tenant, group, resource_instance, and the relation's, the instance's and
-	// the action group's own key, name, description and attributes.
-	const minAccepted = 18
+	// user, tenant, group, resource_instance, the relation's, the instance's and the
+	// action group's own key, name, description and attributes, and the user's key,
+	// email, names and attributes.
+	const minAccepted = 23
 	if accepted < minAccepted {
 		t.Errorf("DID NOT RUN: %d other arguments accepted an ID, want at least %d",
 			accepted, minAccepted)

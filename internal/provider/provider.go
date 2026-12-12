@@ -544,6 +544,7 @@ func (p *PermitProvider) Resources(_ context.Context) []func() resource.Resource
 		resource_instance_role_assignments.NewResourceInstanceRoleAssignmentResource,
 		group_resource_instance_role_assignments.NewGroupResourceInstanceRoleAssignmentResource,
 		resource_action_groups.NewActionGroupResource,
+		users.NewUserResource,
 	}
 }
 

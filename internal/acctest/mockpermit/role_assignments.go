@@ -1,6 +1,7 @@
 package mockpermit
 
 import (
+	"encoding/json"
 	"fmt"
 	"maps"
 	"net/http"
@@ -79,10 +80,11 @@ func (s *Server) AddInstanceRoleAssignments(user, role, resource, tenant string,
 
 // serveSeed runs a route's handler on a request made in the test process instead of
 // one sent to the fake, so that the fake stores exactly what the API would, and
-// fails the test unless the handler answers 200. The request is not recorded.
+// returns the object the handler answers with. It fails the test unless the handler
+// answers 200 with a JSON object. The request is not recorded.
 func (s *Server) serveSeed(handle func(*Server, http.ResponseWriter, *http.Request),
 	pathValues map[string]string, body string,
-) {
+) map[string]any {
 	s.t.Helper()
 	r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body))
 	for name, value := range pathValues {
@@ -93,6 +95,12 @@ func (s *Server) serveSeed(handle func(*Server, http.ResponseWriter, *http.Reque
 	if w.Code != http.StatusOK {
 		s.t.Fatalf("mockpermit: seeding %s: status %d, body %s", body, w.Code, w.Body)
 	}
+	var answer map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &answer); err != nil || answer == nil {
+		s.t.Fatalf("mockpermit: seeding %s: the answer %s is not a JSON object: %v",
+			body, w.Body, err)
+	}
+	return answer
 }
 
 func (s *Server) assignUserRole(w http.ResponseWriter, r *http.Request) {

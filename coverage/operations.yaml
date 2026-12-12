@@ -170,12 +170,12 @@ operations:
   assign_group_to_group: {status: excluded, reason: not-planned}
   remove_group_from_group: {status: excluded, reason: not-planned}
   # Users
-  list_users: {status: equivalent, surface: [data.permitio_user], reason: list-variant}
-  create_user: {status: excluded, reason: runtime-data}
-  get_user: {status: covered, surface: [data.permitio_user], calls: [Users.Get]}
-  replace_user: {status: excluded, reason: runtime-data}
-  delete_user: {status: excluded, reason: runtime-data}
-  update_user: {status: excluded, reason: runtime-data}
+  list_users: {status: equivalent, surface: [permitio_user, data.permitio_user], reason: list-variant}
+  create_user: {status: covered, surface: [permitio_user], calls: ["users.create (HTTP)"]}
+  get_user: {status: covered, surface: [permitio_user, data.permitio_user], calls: [Users.Get, "users.read (HTTP)"]}
+  replace_user: {status: equivalent, surface: [permitio_user], reason: alternate-form}
+  delete_user: {status: covered, surface: [permitio_user], calls: ["users.delete (HTTP)"]}
+  update_user: {status: covered, surface: [permitio_user], calls: ["users.update (HTTP)"]}
   assign_role_to_user: {status: covered, surface: [permitio_role_assignment, permitio_resource_instance_role_assignment], calls: [Users.AssignResourceRole, Users.AssignRole]}
   unassign_role_from_user: {status: covered, surface: [permitio_role_assignment, permitio_resource_instance_role_assignment], calls: [Users.UnassignResourceRole, Users.UnassignRole]}
   # Tenants
@@ -212,9 +212,9 @@ operations:
   delete_proxy_config: {status: covered, surface: [permitio_proxy_config], calls: [ProxyConfigs.Delete]}
   update_proxy_config: {status: covered, surface: [permitio_proxy_config], calls: ["proxy_configs.update (HTTP)"]}
   # Bulk Operations
-  bulk_replace_users: {status: excluded, reason: runtime-data}
-  bulk_create_users: {status: excluded, reason: runtime-data}
-  bulk_delete_users: {status: excluded, reason: runtime-data}
+  bulk_replace_users: {status: equivalent, surface: [permitio_user], reason: bulk-variant}
+  bulk_create_users: {status: equivalent, surface: [permitio_user], reason: bulk-variant}
+  bulk_delete_users: {status: equivalent, surface: [permitio_user], reason: bulk-variant}
   bulk_create_tenants: {status: equivalent, surface: [permitio_tenant], reason: bulk-variant}
   bulk_delete_tenants: {status: equivalent, surface: [permitio_tenant], reason: bulk-variant}
   bulk_replace_resource_instances: {status: equivalent, surface: [permitio_resource_instance], reason: bulk-variant}

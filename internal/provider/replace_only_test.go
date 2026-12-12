@@ -19,7 +19,8 @@ import (
 type replaceOnlyCase struct {
 	resourceType string
 	routes       []mockpermit.Routes
-	// setup adds the objects the provider cannot create, such as users.
+	// setup adds the objects the configuration does not create, such as the users
+	// of role assignments.
 	setup func(m *mockpermit.Server)
 	// kept are the objects setup added, which are left after destroy.
 	kept []string

@@ -45,3 +45,19 @@ resource "permitio_tenant" "billing_staging" {
   key      = "main"
   name     = "Main"
 }
+
+# A service account managed as code. Its role assignment refers to its key, so
+# Terraform creates the user first.
+resource "permitio_user" "deploy_bot" {
+  key        = "deploy-bot@example.com"
+  email      = "deploy-bot@example.com"
+  first_name = "Deploy"
+  last_name  = "Bot"
+  attributes = jsonencode({ department = "platform" })
+}
+
+resource "permitio_role_assignment" "deploy_bot_admin" {
+  user   = permitio_user.deploy_bot.key
+  role   = data.permitio_role.admin.key
+  tenant = permitio_tenant.main.key
+}

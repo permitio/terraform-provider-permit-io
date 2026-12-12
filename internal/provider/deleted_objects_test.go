@@ -28,7 +28,8 @@ const (
 type deletedObjectCase struct {
 	name   string
 	routes []mockpermit.Routes
-	// setup adds the objects the provider cannot create, such as users.
+	// setup adds the objects the configuration does not create, such as the users
+	// of role assignments.
 	setup  func(m *mockpermit.Server)
 	config string
 	// address is the resource that is deleted outside Terraform. Nothing in the
@@ -570,6 +571,16 @@ resource "permitio_group_resource_instance_role_assignment" "readers" {
 			stored:     "resource_action_groups/document:editors",
 			deletePath: mockSchemaPath + "/resources/document/action_groups/editors",
 		},
+		{
+			name:       "user",
+			routes:     []mockpermit.Routes{mockpermit.Users},
+			setup:      noSetup,
+			config:     ciUserConfig,
+			address:    "permitio_user.ci",
+			readPath:   mockFactsPath + "/users/ci-bot",
+			stored:     "users/ci-bot",
+			deletePath: mockFactsPath + "/users/ci-bot",
+		},
 	}
 }
 
@@ -643,6 +654,13 @@ resource "permitio_resource_instance" "handbook" {
   key      = "handbook"
   resource = permitio_resource.document.key
   tenant   = permitio_tenant.acme.key
+}
+`
+
+const ciUserConfig = `
+resource "permitio_user" "ci" {
+  key   = "ci-bot"
+  email = "ci@example.com"
 }
 `
 

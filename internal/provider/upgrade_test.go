@@ -104,9 +104,12 @@ var upgradeExpectations = map[string]upgradeExpectation{
 	"permitio_role_derivation.owner_edits_documents": noChange,
 	"permitio_tenant.acme":                           noChange,
 	"permitio_tenant.sandbox":                        noChange,
-	"permitio_user_attribute.department":             noChange,
-	"permitio_user_set.reviewers":                    noChange,
-	"permitio_user_set.staff":                        noChange,
+	"permitio_user.ci": {
+		excluded: true, why: "added in 1.1.0: v0.0.27 has no permitio_user resource",
+	},
+	"permitio_user_attribute.department": noChange,
+	"permitio_user_set.reviewers":        noChange,
+	"permitio_user_set.staff":            noChange,
 }
 
 // TestUpgradeFromV0027 upgrades states that the published v0.0.27 wrote against the

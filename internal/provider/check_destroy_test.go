@@ -89,6 +89,8 @@ func testAccObjectExists(
 		})
 	case "permitio_resource_action_group":
 		_, err = client.Api.ResourceActionGroups.Get(ctx, attrs["resource"], attrs["key"])
+	case "permitio_user":
+		_, err = client.Api.Users.Get(ctx, attrs["key"])
 	default:
 		return false, fmt.Errorf("no destroy check for resource type %s", rs.Type)
 	}
@@ -342,6 +344,7 @@ func TestCheckDestroy(t *testing.T) {
 		assignments   = "GET /v2/facts/proj/env/role_assignments"
 		groupRoles    = "GET /v2/schema/proj/env/groups/tfacc-1-team/roles"
 		actionGroup   = "GET /v2/schema/proj/env/resources/tfacc-1-doc/action_groups/tfacc-1-editors"
+		userGet       = "GET /v2/facts/proj/env/users/tfacc-1-alice"
 	)
 	state := testState(map[string]*terraform.ResourceState{
 		"permitio_resource.doc": testResourceState("permitio_resource",
@@ -389,6 +392,8 @@ func TestCheckDestroy(t *testing.T) {
 		"permitio_resource_action_group.editors": testResourceState(
 			"permitio_resource_action_group",
 			map[string]string{"key": "tfacc-1-editors", "resource": "tfacc-1-doc"}),
+		"permitio_user.alice": testResourceState("permitio_user",
+			map[string]string{"key": "tfacc-1-alice"}),
 		"data.permitio_user_attribute.lookup": testResourceState("permitio_user_attribute",
 			map[string]string{"key": "tfacc_1_lookup"}),
 	})
@@ -436,6 +441,11 @@ func TestCheckDestroy(t *testing.T) {
 				actionGroup: {http.StatusOK, `{"key":"tfacc-1-editors"}`},
 			},
 			wantErr: "permitio_resource_action_group.editors still exists",
+		},
+		{
+			name:    "a user that still exists fails",
+			replies: map[string]fakeReply{userGet: {http.StatusOK, `{"key":"tfacc-1-alice"}`}},
+			wantErr: "permitio_user.alice still exists",
 		},
 		{
 			name:    "a tenant that still exists fails",
@@ -575,7 +585,7 @@ func TestCheckDestroy(t *testing.T) {
 			want := slices.Sorted(slices.Values([]string{
 				resourceGet, globalRoleGet, fileRoleGet, userSetGet, resSetGet,
 				proxyGet, relationGet, attributeGet, tenantGet, toRoleGet, instanceGet,
-				assignments, assignments, groupRoles, actionGroup,
+				assignments, assignments, groupRoles, actionGroup, userGet,
 			}))
 			if got := requests(); !slices.Equal(got, want) {
 				t.Errorf("requests = %q, want one lookup per managed object %q", got, want)

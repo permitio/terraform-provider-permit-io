@@ -59,7 +59,7 @@ func TestSchemaDescriptions(t *testing.T) {
 			}
 		}
 	}
-	// The provider, 15 resources and 5 data sources each have at least one attribute.
+	// The provider, 16 resources and 5 data sources each have at least one attribute.
 	if minChecked := 2 * (1 + wantResourceCount + wantDataSourceCount); checked < minChecked {
 		t.Fatalf("DID NOT RUN: %d descriptions checked, want at least %d", checked, minChecked)
 	}

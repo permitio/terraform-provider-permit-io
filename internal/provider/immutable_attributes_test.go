@@ -158,6 +158,20 @@ resource "permitio_resource_action_group" "this" {
 				{"key", "writers"}, {"resource", "folder"},
 			},
 		},
+		{
+			resourceType: "permitio_user",
+			routes:       []mockpermit.Routes{mockpermit.Users},
+			config: func(v map[string]string) string {
+				return fmt.Sprintf(`
+resource "permitio_user" "this" {
+  key   = %q
+  email = "ci@example.com"
+}
+`, v["key"])
+			},
+			base:    map[string]string{"key": "ci-bot"},
+			changes: []attributeChange{{"key", "release-bot"}},
+		},
 	}
 }
 

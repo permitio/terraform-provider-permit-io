@@ -1211,6 +1211,84 @@
         }
       }
     },
+    "permitio_user": {
+      "version": 0,
+      "description": "Manages a user in the Permit.io environment, such as a service account or a test user. Roles are not an argument of the user: assign them with `permitio_role_assignment` or `permitio_resource_instance_role_assignment`, and set their `user` from the user's `key` attribute, so that Terraform creates the user before its assignments. Destroying the user also removes its role assignments and its membership in every tenant. When an application also syncs the user, such as with an SDK's `sync_user`, its changes are changes made outside Terraform: the next apply sets the user back to the configuration. Creating a user whose key already exists in Permit fails; import the user instead. See [the documentation](https://api.permit.io/v2/redoc#tag/Users) for more information.",
+      "import_state": true,
+      "attributes": {
+        "attributes": {
+          "type": "string",
+          "custom_type": "jsontypes.NormalizedType",
+          "optional": true,
+          "description": "Arbitrary attributes of the user in JSON format, which ABAC rules and user sets can match on. A JSON object, such as `jsonencode({ department = \"finance\" })`. Differences in whitespace and key order from the object Permit returns do not show as changes. An apply replaces the user's attributes in Permit with this object; removing it clears them.",
+          "validators": [
+            "value must be a JSON object"
+          ]
+        },
+        "email": {
+          "type": "string",
+          "optional": true,
+          "description": "The user's email address, such as `jane@example.com`. Write it as Permit stores it: the bare address, without a display name or spaces around it, with the domain in lowercase and in Unicode rather than its `xn--` form. Removing it clears the email in Permit.",
+          "validators": [
+            "value must be a bare email address with a lowercase domain"
+          ]
+        },
+        "environment_id": {
+          "type": "string",
+          "computed": true,
+          "description": "The ID of the environment the user is in.",
+          "plan_modifiers": [
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
+          ]
+        },
+        "first_name": {
+          "type": "string",
+          "optional": true,
+          "description": "The user's first name. Removing it clears the first name in Permit."
+        },
+        "id": {
+          "type": "string",
+          "computed": true,
+          "description": "The ID Permit assigns to the user.",
+          "plan_modifiers": [
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
+          ]
+        },
+        "key": {
+          "type": "string",
+          "required": true,
+          "description": "The key that identifies the user, such as an email address or the ID your identity provider gives the user. It holds letters, digits, `|`, `@`, `+`, `-`, `.` and `_`, and is not `.` or `..`. Changing it replaces the user, which removes its role assignments.",
+          "plan_modifiers": [
+            "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
+          ],
+          "validators": [
+            "must hold only letters, digits, |, @, +, -, . and _",
+            "value must be none of: [\".\" \"..\"]"
+          ]
+        },
+        "last_name": {
+          "type": "string",
+          "optional": true,
+          "description": "The user's last name. Removing it clears the last name in Permit."
+        },
+        "organization_id": {
+          "type": "string",
+          "computed": true,
+          "description": "The ID of the organization the user is in.",
+          "plan_modifiers": [
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
+          ]
+        },
+        "project_id": {
+          "type": "string",
+          "computed": true,
+          "description": "The ID of the project the user is in.",
+          "plan_modifiers": [
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
+          ]
+        }
+      }
+    },
     "permitio_user_attribute": {
       "version": 0,
       "description": "See [the documentation](https://api.permit.io/v2/redoc#tag/User-Attributes/operation/create_user_attribute) for more information about User Attributes",

@@ -357,9 +357,10 @@ func testAccClient(t *testing.T) *permit.Client {
 	return client
 }
 
-// testAccCreateUser creates a user with this key through the API, since the
-// provider has no user resource. Deleting the user when the test ends, even when it
-// fails, also removes any role assignment of the user the test leaves behind.
+// testAccCreateUser creates a user with this key through the API, outside
+// Terraform, as an application that syncs its users would. Deleting the user when
+// the test ends, even when it fails, also removes any role assignment of the user
+// the test leaves behind.
 func testAccCreateUser(t *testing.T, key string) {
 	t.Helper()
 	client := testAccClient(t)
