@@ -30,6 +30,8 @@ type ActionBlockRead struct {
 	// Name is nil when the API returns the action without a name.
 	Name        *string `json:"name"`
 	Description *string `json:"description"`
+	// Attributes is nil when the action has no attributes or null.
+	Attributes map[string]any `json:"attributes"`
 }
 
 // AttributeBlockRead is an attribute of a resource as the API returns it.

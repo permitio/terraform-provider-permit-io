@@ -3,6 +3,7 @@ package resources
 import (
 	"context"
 
+	"github.com/hashicorp/terraform-plugin-framework-jsontypes/jsontypes"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/permitio/permit-golang/pkg/models"
@@ -26,9 +27,10 @@ type ResourceDataSource struct {
 	ResourceClient
 }
 type actionsModel struct {
-	Id          types.String `tfsdk:"id"`
-	Name        types.String `tfsdk:"name"`
-	Description types.String `tfsdk:"description"`
+	Id          types.String         `tfsdk:"id"`
+	Name        types.String         `tfsdk:"name"`
+	Description types.String         `tfsdk:"description"`
+	Attributes  jsontypes.Normalized `tfsdk:"attributes"`
 }
 
 type attributeModel struct {
@@ -171,6 +173,13 @@ func (d *ResourceDataSource) Schema(_ context.Context, _ datasource.SchemaReques
 							Optional:            true,
 							Computed:            true,
 							MarkdownDescription: "The description of the action, or null.",
+						},
+						"attributes": schema.StringAttribute{
+							Optional:   true,
+							Computed:   true,
+							CustomType: jsontypes.NormalizedType{},
+							MarkdownDescription: "The attributes of the action as a JSON " +
+								"object, or null when it has none.",
 						},
 					},
 				},

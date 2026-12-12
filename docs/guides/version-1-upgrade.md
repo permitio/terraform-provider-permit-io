@@ -84,6 +84,7 @@ Each entry has an ID, such as `S4`, that stays the same across versions of this 
 | [B13](#b13-proxy-mapping-rules-match-the-configuration-after-every-apply) | Proxy mapping rules match the configuration after every apply | In-place update |
 | [B14](#b14-role-derivation-role-and-to_role) | Role derivation `role` and `to_role` | Replacement, if you swap them |
 | [B15](#b15-role-permissions-lists-action-groups) | Role `permissions` lists action groups | None, or in-place update |
+| [B16](#b16-role-and-action-attributes-left-out-of-the-configuration-are-cleared) | From 1.1.0, role and action `attributes` left out of the configuration are cleared | None, or in-place update |
 | [D](#d-deprecations) | Deprecations | None in 1.0 |
 | [K1](#k1-object-and-object_array-attribute-types) to [K6](#k6-name-other-objects-by-key) | Known issues | |
 | [KP1](#kp1-role-permissions-and-extends) to [KP3](#kp3-the-provider-name-permitio-and-the-registry-name-permit-io) | Kept on purpose | |
@@ -994,6 +995,24 @@ resource "permitio_role" "reviewer" {
 ```
 
 **Plan impact:** In-place update that removes the action group grant, for each resource role whose `permissions` leaves out a group it has in Permit. None otherwise.
+
+### B16. Role and action `attributes` left out of the configuration are cleared
+
+**What changed.** From 1.1.0, `permitio_role`, for top-level and resource roles, and each action in `permitio_resource.actions` have an optional `attributes` argument, a JSON object. Leaving it out means the role or action has no attributes. 1.0.x neither reads nor sends these attributes, so it keeps any that were set in the Permit UI or through the API.
+
+**Who is affected.** Roles and actions that have attributes in Permit while their configuration has no `attributes`. The first plan on 1.1.0 reads those attributes and plans to clear them.
+
+**What to do.** Before the first apply on 1.1.0, add `attributes` with the object Permit holds to each such role and action. The plan shows the object it would clear.
+
+```terraform
+resource "permitio_role" "auditor" {
+  key        = "auditor"
+  name       = "Auditor"
+  attributes = jsonencode({ tier = "gold" })
+}
+```
+
+**Plan impact:** None on 1.0.x. From 1.1.0, an in-place update that clears the attributes, for each role, and each resource with an action, that has attributes in Permit and none in the configuration. None otherwise.
 
 ## D: Deprecations
 

@@ -28,12 +28,14 @@ resource "permitio_role" "editor" {
   ]
 }
 
-# An admin has the editor's permissions and can also delete documents.
+# An admin has the editor's permissions and can also delete documents. Its
+# attributes are a JSON object that policies can read.
 resource "permitio_role" "admin" {
   key         = "admin"
   name        = "Admin"
   permissions = ["${permitio_resource.document.key}:delete"]
   extends     = [permitio_role.editor.key]
+  attributes  = jsonencode({ tier = "gold", max_documents = 500 })
 }
 
 # A resource role belongs to one resource and grants its action keys. It can also

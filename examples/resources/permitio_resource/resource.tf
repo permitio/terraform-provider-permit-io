@@ -19,7 +19,8 @@ resource "permitio_resource" "document" {
       description = "Create or change a document"
     }
     delete = {
-      name = "Delete"
+      name       = "Delete"
+      attributes = jsonencode({ risk = "high" })
     }
   }
   attributes = {

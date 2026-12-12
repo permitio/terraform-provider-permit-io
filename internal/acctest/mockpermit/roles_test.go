@@ -166,6 +166,14 @@ func TestRoleRequestErrors(t *testing.T) {
 			body: `{"key": "e", "name": "E", "attributes": []}`,
 		},
 		{
+			name: "update with attributes not an object", method: http.MethodPatch,
+			path: rolesPath + "/viewer", body: `{"attributes": "gold"}`,
+		},
+		{
+			name: "resource role update with attributes not an object", method: http.MethodPatch,
+			path: documentRoles + "/reader", body: `{"attributes": [1]}`,
+		},
+		{
 			name: "resource role create with a field of top-level roles", method: http.MethodPost,
 			path: documentRoles, body: `{"key": "e", "name": "E", "v1compat_is_built_in": false}`,
 		},
@@ -382,6 +390,39 @@ func TestRoleReferenceErrors(t *testing.T) {
 						after, role)
 				}
 			}
+		})
+	}
+}
+
+// TestRoleAttributes checks that a top-level role and a role of a resource store
+// their attributes as given, numbers as written, that an update replaces them, that
+// an update that leaves them out keeps them, and that null clears them, on create
+// and on update.
+func TestRoleAttributes(t *testing.T) {
+	m := New(t, Resources, Roles, ResourceRoles)
+	send(t, m, http.MethodPost, resourcesPath, `{"key": "document", "name": "Document",
+		"actions": {"read": {"name": "Read"}}}`, http.StatusOK)
+	for _, path := range []string{rolesPath, resourcesPath + "/document/roles"} {
+		t.Run(path, func(t *testing.T) {
+			created := send(t, m, http.MethodPost, path, `{"key": "auditor", "name": "Auditor",
+				"attributes": {"tier": "gold", "quota": 9007199254740993}}`, http.StatusOK)
+			wantFields(t, created, `{"attributes": {"tier": "gold", "quota": 9007199254740993}}`)
+
+			rolePath := path + "/auditor"
+			send(t, m, http.MethodPatch, rolePath, `{"attributes": {"tier": "silver"}}`,
+				http.StatusOK)
+			send(t, m, http.MethodPatch, rolePath, `{"name": "Chief auditor"}`, http.StatusOK)
+			wantFields(t, send(t, m, http.MethodGet, rolePath, "", http.StatusOK),
+				`{"name": "Chief auditor", "attributes": {"tier": "silver"}}`)
+
+			send(t, m, http.MethodPatch, rolePath, `{"attributes": null}`, http.StatusOK)
+			wantFields(t, send(t, m, http.MethodGet, rolePath, "", http.StatusOK),
+				`{"attributes": null}`)
+
+			send(t, m, http.MethodPost, path, `{"key": "plain", "name": "Plain",
+				"attributes": null}`, http.StatusOK)
+			wantFields(t, send(t, m, http.MethodGet, path+"/plain", "", http.StatusOK),
+				`{"attributes": null}`)
 		})
 	}
 }

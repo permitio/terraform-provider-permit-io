@@ -6,9 +6,11 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/hashicorp/terraform-plugin-framework-jsontypes/jsontypes"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/permitio/terraform-provider-permit-io/internal/acctest/mockpermit"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/apiclient"
@@ -80,6 +82,65 @@ func TestResourceReadNamesAnUnnamedActionByItsKey(t *testing.T) {
 	for key, want := range map[string]string{"read": "read", "write": "Write"} {
 		if got := state.Actions[key].Name; got != types.StringValue(want) {
 			t.Errorf("action %s: name = %v, want %q", key, got, want)
+		}
+	}
+}
+
+// TestResourceAnswerGivesTheSameModelToEveryOperation answers Create, Update and
+// Read with the same resource and checks that each turns it into the same model for
+// the same prior: every field comes from the answer, the name included, and an
+// action keeps the prior's way of writing attributes that the API holds unchanged.
+func TestResourceAnswerGivesTheSameModelToEveryOperation(t *testing.T) {
+	client := serveResource(t, `{"key": "document", "id": "res-1", `+
+		`"organization_id": "org-1", "project_id": "proj-1", "environment_id": "env-1", `+
+		`"created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-01-02T00:00:00Z", `+
+		`"name": "Document (renamed)", "urn": "prn:document", "description": "Docs", `+
+		`"actions": {"read": {"id": "act-1", "attributes": {"risk": "low"}}}, `+
+		`"attributes": {}}`)
+	prior := ResourceModel{
+		Key:  types.StringValue("document"),
+		Name: types.StringValue("Document"),
+		Actions: map[string]actionsModel{"read": {
+			Id:         types.StringUnknown(),
+			Name:       types.StringValue("read"),
+			Attributes: jsontypes.NewNormalizedValue(`{ "risk" : "low" }`),
+		}},
+	}
+	want := ResourceModel{
+		Id:             types.StringValue("res-1"),
+		OrganizationId: types.StringValue("org-1"),
+		ProjectId:      types.StringValue("proj-1"),
+		EnvironmentId:  types.StringValue("env-1"),
+		CreatedAt:      types.StringValue("2026-01-01 00:00:00 +0000 UTC"),
+		UpdatedAt:      types.StringValue("2026-01-02 00:00:00 +0000 UTC"),
+		Key:            types.StringValue("document"),
+		Name:           types.StringValue("Document (renamed)"),
+		Urn:            types.StringValue("prn:document"),
+		Description:    types.StringValue("Docs"),
+		Actions: map[string]actionsModel{"read": {
+			Id:          types.StringValue("act-1"),
+			Name:        types.StringValue("read"),
+			Description: types.StringNull(),
+			Attributes:  jsontypes.NewNormalizedValue(`{ "risk" : "low" }`),
+		}},
+	}
+
+	created := prior
+	createErr := client.ResourceCreate(t.Context(), &created)
+	updated := prior
+	updateErr := client.ResourceUpdate(t.Context(), &updated, prior)
+	read, readErr := client.ResourceRead(t.Context(), prior)
+
+	for name, got := range map[string]struct {
+		model ResourceModel
+		err   error
+	}{"Create": {created, createErr}, "Update": {updated, updateErr}, "Read": {read, readErr}} {
+		if got.err != nil {
+			t.Errorf("%s: %v", name, got.err)
+			continue
+		}
+		if !reflect.DeepEqual(got.model, want) {
+			t.Errorf("%s model = %+v, want %+v", name, got.model, want)
 		}
 	}
 }

@@ -169,6 +169,33 @@ func TestResourcePatchNullBlockDescriptionClearsIt(t *testing.T) {
 	wantFields(t, send(t, m, http.MethodGet, resourcesPath+"/document", "", http.StatusOK), want)
 }
 
+// TestResourceActionAttributes checks that the attributes of an action are stored
+// as given, numbers as written, that a PATCH replaces them, that null clears them,
+// and that a later PATCH may leave out the null attributes and description, which
+// stay null.
+func TestResourceActionAttributes(t *testing.T) {
+	m := New(t, Resources)
+	send(t, m, http.MethodPost, resourcesPath, `{"key": "document", "name": "Document",
+		"actions": {"read": {"name": "Read", "description": "r",
+			"attributes": {"risk": "low", "limit": 9007199254740993}}}}`, http.StatusOK)
+	wantFields(t, send(t, m, http.MethodGet, resourcesPath+"/document", "", http.StatusOK),
+		`{"actions": {"read": {"id": "`+ObjectID(2)+`", "key": "read", "name": "Read",
+			"description": "r", "attributes": {"risk": "low", "limit": 9007199254740993}}}}`)
+
+	send(t, m, http.MethodPatch, resourcesPath+"/document", `{"actions": {"read": {
+		"name": "Read", "description": "r", "attributes": {"risk": "high"}}}}`, http.StatusOK)
+	wantFields(t, send(t, m, http.MethodGet, resourcesPath+"/document", "", http.StatusOK),
+		`{"actions": {"read": {"id": "`+ObjectID(2)+`", "key": "read", "name": "Read",
+			"description": "r", "attributes": {"risk": "high"}}}}`)
+
+	send(t, m, http.MethodPatch, resourcesPath+"/document", `{"actions": {"read": {
+		"name": "Read", "description": null, "attributes": null}}}`, http.StatusOK)
+	send(t, m, http.MethodPatch, resourcesPath+"/document",
+		`{"actions": {"read": {"name": "Reading"}}}`, http.StatusOK)
+	wantFields(t, send(t, m, http.MethodGet, resourcesPath+"/document", "", http.StatusOK),
+		`{"actions": {"read": {"id": "`+ObjectID(2)+`", "key": "read", "name": "Reading"}}}`)
+}
+
 func TestResourceDeleteKeepsOtherResourcesAttributes(t *testing.T) {
 	m := New(t, Resources, ResourceAttributes)
 	for _, key := range []string{"document", "folder"} {
@@ -202,6 +229,14 @@ func TestResourceRequestErrors(t *testing.T) {
 		{
 			name: "create with an attribute not an object", method: http.MethodPost,
 			body: `{"key": "d", "name": "D", "actions": {}, "attributes": {"a": "string"}}`,
+		},
+		{
+			name: "create with action attributes not an object", method: http.MethodPost,
+			body: `{"key": "d", "name": "D", "actions": {"read": {"name": "R", "attributes": []}}}`,
+		},
+		{
+			name: "update with action attributes not an object", method: http.MethodPatch,
+			body: `{"actions": {"read": {"name": "Read", "attributes": "high"}}}`,
 		},
 		{
 			name: "update with an action not an object", method: http.MethodPatch,
@@ -270,7 +305,8 @@ func TestResourcePatchUnconfirmedBehaviour(t *testing.T) {
 		wantError string
 	}{
 		{
-			name: "action left out", body: `{"actions": {"read": {"name": "Read"}}}`,
+			name:      "action left out",
+			body:      `{"actions": {"read": {"name": "Read", "attributes": {"risk": "low"}}}}`,
 			wantError: `["actions.write"]`,
 		},
 		{
@@ -278,9 +314,16 @@ func TestResourcePatchUnconfirmedBehaviour(t *testing.T) {
 			wantError: `["actions.read" "actions.write"]`,
 		},
 		{
-			name:      "action description left out",
-			body:      `{"actions": {"read": {"name": "Read"}, "write": {"name": "Write"}}}`,
+			name: "action description left out",
+			body: `{"actions": {"read": {"name": "Read", "attributes": {"risk": "low"}},
+				"write": {"name": "Write"}}}`,
 			wantError: `["actions.write.description"]`,
+		},
+		{
+			name: "action attributes left out",
+			body: `{"actions": {"read": {"name": "Read"},
+				"write": {"name": "Write", "description": "w"}}}`,
+			wantError: `["actions.read.attributes"]`,
 		},
 		{
 			name:      "attribute left out",
@@ -299,7 +342,7 @@ func TestResourcePatchUnconfirmedBehaviour(t *testing.T) {
 			m := New(rec, Resources)
 			const resource = `{"key": "document", "name": "Document",
 				"actions": {
-					"read": {"name": "Read"},
+					"read": {"name": "Read", "attributes": {"risk": "low"}},
 					"write": {"name": "Write", "description": "w"}
 				},
 				"attributes": {"owner": {"type": "string", "description": "o"}}}`

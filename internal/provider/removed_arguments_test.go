@@ -468,6 +468,26 @@ resource "permitio_relation" "this" {
 			kept:      "Folder of the file",
 		},
 		{
+			argument: "permitio_resource.actions.attributes",
+			routes:   documentRoutes,
+			config: `
+resource "permitio_resource" "this" {
+  key  = "this"
+  name = "This"
+  actions = {
+    read = {
+      name = "Read"
+      %s
+    }
+  }
+}
+`,
+			set:       `attributes = jsonencode({ risk = "low" })`,
+			keep:      "its description: leaving it out keeps the attributes Permit holds",
+			attribute: "actions.read.attributes",
+			kept:      `{"risk":"low"}`,
+		},
+		{
 			argument: "permitio_resource.actions.description",
 			routes:   documentRoutes,
 			config: `
@@ -576,6 +596,21 @@ resource "permitio_resource_instance" "this" {
 			path:     setsPath,
 			field:    []string{"parent_id"},
 			want:     `null`,
+		},
+		{
+			argument: "permitio_role.attributes",
+			routes:   []mockpermit.Routes{mockpermit.Roles},
+			config: `
+resource "permitio_role" "this" {
+  key  = "this"
+  name = "This"
+  %s
+}
+`,
+			set:       `attributes = jsonencode({ tier = "gold" })`,
+			keep:      "its description: leaving it out keeps the attributes Permit holds",
+			attribute: "attributes",
+			kept:      `{"tier":"gold"}`,
 		},
 		{
 			argument: "permitio_role.description",

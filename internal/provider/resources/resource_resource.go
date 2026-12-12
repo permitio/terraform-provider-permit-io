@@ -3,6 +3,7 @@ package resources
 import (
 	"context"
 
+	"github.com/hashicorp/terraform-plugin-framework-jsontypes/jsontypes"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
@@ -140,6 +141,27 @@ func (r *ResourceResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 							Optional: true,
 							MarkdownDescription: "A description of the action. Removing " +
 								"it clears the description in Permit.",
+						},
+						"attributes": schema.StringAttribute{
+							Optional:   true,
+							Computed:   true,
+							CustomType: jsontypes.NormalizedType{},
+							MarkdownDescription: "Arbitrary attributes of the action in " +
+								"JSON format. A JSON object, such as `jsonencode({ " +
+								"risk = \"high\" })`. Differences in whitespace and key " +
+								"order from the object Permit returns do not show as " +
+								"changes. Leaving the argument out keeps the " +
+								"attributes the action has in Permit, including ones " +
+								"set outside Terraform; set it to `jsonencode({})` to " +
+								"clear them.",
+							PlanModifiers: []planmodifier.String{
+								stringplanmodifier.UseStateForUnknown(),
+							},
+							Validators: []validator.String{common.JSONObject(
+								"Invalid action attributes",
+								"attributes must be a JSON object, such as jsonencode({ "+
+									"risk = \"high\" }) returns, not %s. Set "+
+									"jsonencode({}) to clear the action's attributes.")},
 						},
 					},
 				},

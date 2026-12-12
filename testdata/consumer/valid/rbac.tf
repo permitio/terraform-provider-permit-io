@@ -8,6 +8,7 @@ resource "permitio_resource" "document" {
     delete = {
       name        = "Delete"
       description = "Delete the document"
+      attributes  = jsonencode({ risk = "high", audited = true })
     }
   }
   attributes = {
@@ -37,6 +38,7 @@ resource "permitio_role" "viewer" {
   name        = "Viewer"
   description = "Reads every document and lists every folder"
   permissions = ["document:read", "folder:list"]
+  attributes  = jsonencode({ tier = "basic", seats = 50 })
   depends_on  = [permitio_resource.document, permitio_resource.folder]
 }
 

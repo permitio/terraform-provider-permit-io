@@ -4,8 +4,13 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"go/parser"
+	"go/token"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -168,5 +173,41 @@ func TestWithoutDocs(t *testing.T) {
 		`"properties":{"title":{"type":"string"}}}`
 	if string(got) != want {
 		t.Errorf("withoutDocs = %s, want %s", got, want)
+	}
+}
+
+// sentinelDoc matches the sentence of the package doc that gives the sentinels,
+// the least a run must read.
+var sentinelDoc = regexp.MustCompile(`fewer than (\d+) operations or (\d+) tags in the spec, ` +
+	`(\d+) SDK call sites, (\d+) generated client operations, (\d+) resources or ` +
+	`(\d+) data sources`)
+
+// TestDocGivesTheSentinels checks that the exit codes in the package doc give the
+// numbers defaultMinimums holds, since a reader takes the doc as the contract for
+// when a run counts as not having run.
+func TestDocGivesTheSentinels(t *testing.T) {
+	file, err := parser.ParseFile(token.NewFileSet(), "main.go", nil, parser.ParseComments)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := strings.Join(strings.Fields(file.Doc.Text()), " ")
+	match := sentinelDoc.FindStringSubmatch(doc)
+	if match == nil {
+		t.Fatalf("the package doc has no sentence that matches %s", sentinelDoc)
+	}
+	var got []int
+	for _, number := range match[1:] {
+		n, err := strconv.Atoi(number)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, n)
+	}
+	least := defaultMinimums
+	want := []int{least.operations, least.tags, least.sdkCallSites, least.clientOperations,
+		least.resources, least.dataSources}
+	if !slices.Equal(got, want) {
+		t.Errorf("the package doc gives the sentinels %v (operations, tags, SDK call sites, "+
+			"client operations, resources, data sources), but defaultMinimums holds %v", got, want)
 	}
 }

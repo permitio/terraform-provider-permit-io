@@ -34,7 +34,8 @@ resource "permitio_resource" "document" {
       description = "Create or change a document"
     }
     delete = {
-      name = "Delete"
+      name       = "Delete"
+      attributes = jsonencode({ risk = "high" })
     }
   }
   attributes = {
@@ -86,6 +87,7 @@ Required:
 
 Optional:
 
+- `attributes` (String) Arbitrary attributes of the action in JSON format. A JSON object, such as `jsonencode({ risk = "high" })`. Differences in whitespace and key order from the object Permit returns do not show as changes. Leaving the argument out means the action has no attributes, so removing it clears them in Permit.
 - `description` (String) A description of the action. Removing it clears the description in Permit.
 
 Read-Only:

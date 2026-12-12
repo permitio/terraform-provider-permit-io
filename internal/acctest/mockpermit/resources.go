@@ -455,8 +455,9 @@ func (s *Server) deleteAttributes(resource map[string]any) {
 
 // readBlocks reads a resource's actions or attributes from a request body: an
 // object of objects by key, each with only the fields of its request model in
-// blockFields, and for an attribute a type of the API's. It returns nil for a
-// field that is missing or null.
+// blockFields, for an action attributes that are an object or null, and for an
+// attribute a type of the API's. It returns nil for a field that is missing or
+// null.
 func readBlocks(field string, value any) (blocks, error) {
 	if value == nil {
 		return nil, nil
@@ -481,6 +482,10 @@ func readBlocks(field string, value any) (blocks, error) {
 				return nil, fmt.Errorf("%s.%s: %w", field, key, err)
 			}
 		}
+		if _, isObject := block["attributes"].(map[string]any); field == "actions" &&
+			block["attributes"] != nil && !isObject {
+			return nil, fmt.Errorf("%s.%s.attributes is neither an object nor null", field, key)
+		}
 		result[key] = block
 	}
 	return result, nil
@@ -496,10 +501,11 @@ func checkAttributeType(value any) error {
 }
 
 // leftOut lists what a PATCH that provides a resource's actions or attributes
-// leaves out: a stored block, or a field of a stored block. The API deletes a
-// block left out of a PATCH, together with the role permissions and resource sets
-// that use it, which the fake does not model, and what it does with a field left
-// out of a block is unconfirmed, so the fake refuses both rather than guess.
+// leaves out: a stored block, or a field of a stored block that is not null. The
+// API deletes a block left out of a PATCH, together with the role permissions and
+// resource sets that use it, which the fake does not model, and what it does with
+// a field left out of a block is unconfirmed, so the fake refuses both rather than
+// guess. A null field stays null either way.
 func leftOut(field string, stored, patch blocks) []string {
 	var missing []string
 	for key, block := range stored {
@@ -509,7 +515,8 @@ func leftOut(field string, stored, patch blocks) []string {
 			continue
 		}
 		for name := range block {
-			if _, ok := patchBlock[name]; !ok && name != "id" && name != "key" {
+			if _, ok := patchBlock[name]; !ok && name != "id" && name != "key" &&
+				block[name] != nil {
 				missing = append(missing, field+"."+key+"."+name)
 			}
 		}

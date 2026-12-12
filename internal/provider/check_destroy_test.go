@@ -55,10 +55,10 @@ func testAccObjectExists(
 		return testAccSchemaObjectExists(ctx, "resources", attrs["key"])
 	case "permitio_role":
 		if attrs["resource"] != "" {
-			_, err = client.Api.ResourceRoles.Get(ctx, attrs["resource"], attrs["key"])
-		} else {
-			_, err = client.Api.Roles.Get(ctx, attrs["key"])
+			return testAccSchemaObjectExists(ctx, "resources", attrs["resource"], "roles",
+				attrs["key"])
 		}
+		return testAccSchemaObjectExists(ctx, "roles", attrs["key"])
 	case "permitio_user_set", "permitio_resource_set":
 		return testAccSchemaObjectExists(ctx, "condition_sets", attrs["key"])
 	case "permitio_proxy_config":
@@ -233,7 +233,7 @@ func testAccAssignmentExists(
 
 // testAccSchemaObjectExists asks for the schema object at the path of segments through
 // the provider's own HTTP client, without decoding it: the SDK cannot decode the object
-// and object_array attribute types.
+// and object_array attribute types, nor a role attribute that is not a string.
 func testAccSchemaObjectExists(ctx context.Context, segments ...string) (bool, error) {
 	api, err := testAccAPIClient(ctx)
 	if err != nil {
@@ -655,6 +655,23 @@ func TestCheckDestroy(t *testing.T) {
 			replies: map[string]fakeReply{attributeGet: {http.StatusOK,
 				`{"key":"tfacc_1_attr","type":"object_array"}`}},
 			wantErr: "permitio_user_attribute.attr still exists",
+		},
+		{
+			// The SDK reads a role's attributes as strings only.
+			name: "a role with a number attribute that still exists fails",
+			replies: map[string]fakeReply{globalRoleGet: {http.StatusOK,
+				`{"key":"tfacc-1-admin","attributes":{"quota":9}}`}},
+			wantErr: "permitio_role.global still exists",
+		},
+		{
+			name:    "a resource role that still exists fails",
+			replies: map[string]fakeReply{fileRoleGet: {http.StatusOK, `{"key":"tfacc-1-reader"}`}},
+			wantErr: "permitio_role.reader still exists",
+		},
+		{
+			name:    "a relation that still exists fails",
+			replies: map[string]fakeReply{relationGet: {http.StatusOK, `{"key":"tfacc-1-parent"}`}},
+			wantErr: "permitio_relation.parent still exists",
 		},
 		{
 			name:    "an error reading a resource is not a 404",

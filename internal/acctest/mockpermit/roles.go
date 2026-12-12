@@ -19,19 +19,28 @@ const (
 // Roles serves the top-level role operations permitio_role calls: create; get,
 // update and delete by key or ID; and assign and remove permissions. A top-level
 // role's permissions name actions and action groups as resource:key, and the roles
-// it extends are top-level roles; see checkPermissions and checkExtends.
+// it extends are top-level roles; see checkPermissions and checkExtends. A role's
+// attributes are an object or null, and an update that nulls them clears them.
+// The patterns of every route but the delete are written out whole: the provider
+// package roles sends those requests itself, through apiclient.
 var Roles = Routes{
-	{"POST " + rolesPattern, "Roles.Create", (*Server).createRole},
-	{"GET " + rolePattern, "Roles.Get", (*Server).getRole},
-	{"PATCH " + rolePattern, "Roles.Update", (*Server).updateRole},
-	{"DELETE " + rolePattern, "Roles.Delete", (*Server).deleteRole},
+	{"POST /v2/schema/{proj_id}/{env_id}/roles", "roles.createRole (HTTP)", (*Server).createRole},
 	{
-		"POST " + rolePattern + "/permissions", "Roles.AssignPermissions",
-		(*Server).assignPermissions,
+		"GET /v2/schema/{proj_id}/{env_id}/roles/{role_id}",
+		"roles.readRole (HTTP)", (*Server).getRole,
 	},
 	{
-		"DELETE " + rolePattern + "/permissions", "Roles.RemovePermissions",
-		(*Server).removePermissions,
+		"PATCH /v2/schema/{proj_id}/{env_id}/roles/{role_id}",
+		"roles.updateRole (HTTP)", (*Server).updateRole,
+	},
+	{"DELETE " + rolePattern, "Roles.Delete", (*Server).deleteRole},
+	{
+		"POST /v2/schema/{proj_id}/{env_id}/roles/{role_id}/permissions",
+		"roles.assignRolePermissions (HTTP)", (*Server).assignPermissions,
+	},
+	{
+		"DELETE /v2/schema/{proj_id}/{env_id}/roles/{role_id}/permissions",
+		"roles.removeRolePermissions (HTTP)", (*Server).removePermissions,
 	},
 }
 
@@ -42,19 +51,32 @@ var Roles = Routes{
 // the same resource. Its granted_to is null until a derivation first grants it, and
 // from then on lists the derivations that grant it and the conditions they apply
 // under; see ImplicitGrants and RoleDerivationConditions. Deleting a resource role
-// deletes the derivations that grant it and those from it, as the API does.
+// deletes the derivations that grant it and those from it, as the API does. The
+// patterns of the routes the provider package roles sends itself, through
+// apiclient, are written out whole; permitio_role_derivation reads a resource role
+// with ResourceRoles.Get.
 var ResourceRoles = Routes{
-	{"POST " + resourceRolesPattern, "ResourceRoles.Create", (*Server).createRole},
-	{"GET " + resourceRolePattern, "ResourceRoles.Get", (*Server).getRole},
-	{"PATCH " + resourceRolePattern, "ResourceRoles.Update", (*Server).updateRole},
-	{"DELETE " + resourceRolePattern, "ResourceRoles.Delete", (*Server).deleteRole},
 	{
-		"POST " + resourceRolePattern + "/permissions", "ResourceRoles.AssignPermissions",
-		(*Server).assignPermissions,
+		"POST /v2/schema/{proj_id}/{env_id}/resources/{resource_id}/roles",
+		"roles.createResourceRole (HTTP)", (*Server).createRole,
+	},
+	{"GET " + resourceRolePattern, "ResourceRoles.Get", (*Server).getRole},
+	{
+		"GET /v2/schema/{proj_id}/{env_id}/resources/{resource_id}/roles/{role_id}",
+		"roles.readResourceRole (HTTP)", (*Server).getRole,
 	},
 	{
-		"DELETE " + resourceRolePattern + "/permissions", "ResourceRoles.RemovePermissions",
-		(*Server).removePermissions,
+		"PATCH /v2/schema/{proj_id}/{env_id}/resources/{resource_id}/roles/{role_id}",
+		"roles.updateResourceRole (HTTP)", (*Server).updateRole,
+	},
+	{"DELETE " + resourceRolePattern, "ResourceRoles.Delete", (*Server).deleteRole},
+	{
+		"POST /v2/schema/{proj_id}/{env_id}/resources/{resource_id}/roles/{role_id}/permissions",
+		"roles.assignResourceRolePermissions (HTTP)", (*Server).assignPermissions,
+	},
+	{
+		"DELETE /v2/schema/{proj_id}/{env_id}/resources/{resource_id}/roles/{role_id}/permissions",
+		"roles.removeResourceRolePermissions (HTTP)", (*Server).removePermissions,
 	},
 }
 
@@ -62,7 +84,7 @@ func (s *Server) createRole(w http.ResponseWriter, r *http.Request) {
 	body, ok := s.decodeObject(w, r)
 	if !ok || !s.knownFieldsOnly(w, body, roleModelFields(r, true)...) ||
 		!s.unmodelledFieldsUnset(w, r, body, "granted_to", "v1compat_is_built_in") ||
-		!s.objectIfGiven(w, body, "attributes") {
+		!s.objectOrNullIfGiven(w, body, "attributes") {
 		return
 	}
 	key := str(body, "key")
@@ -115,7 +137,7 @@ func (s *Server) updateRole(w http.ResponseWriter, r *http.Request) {
 	body, ok := s.decodeObject(w, r)
 	if !ok || !s.knownFieldsOnly(w, body, roleModelFields(r, false)...) ||
 		!s.unmodelledFieldsUnset(w, r, body, "granted_to") ||
-		!s.objectIfGiven(w, body, "attributes") {
+		!s.objectOrNullIfGiven(w, body, "attributes") {
 		return
 	}
 	permissions, extends, ok := s.roleReferences(w, body)

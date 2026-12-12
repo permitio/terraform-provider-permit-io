@@ -27,27 +27,7 @@ func (d *ResourceClient) ResourceRead(ctx context.Context, data ResourceModel) (
 	if err != nil {
 		return ResourceModel{}, err
 	}
-
-	var actions map[string]actionsModel
-	if resource.Actions != nil {
-		actions = actionsFromAPI(resource.Actions)
-	}
-
-	state := ResourceModel{
-		Id:             types.StringValue(resource.ID),
-		OrganizationId: types.StringValue(resource.OrganizationID),
-		ProjectId:      types.StringValue(resource.ProjectID),
-		EnvironmentId:  types.StringValue(resource.EnvironmentID),
-		CreatedAt:      types.StringValue(resource.CreatedAt.String()),
-		UpdatedAt:      types.StringValue(resource.UpdatedAt.String()),
-		Key:            types.StringValue(resource.Key),
-		Name:           types.StringValue(resource.Name),
-		Urn:            types.StringPointerValue(resource.Urn),
-		Description:    types.StringPointerValue(resource.Description),
-		Actions:        actions,
-		Attributes:     newAttributesModelsWithPlan(resource.Attributes, data.Attributes),
-	}
-	return state, nil
+	return resource.toModel(data)
 }
 
 func (r *ResourceClient) ResourceCreate(ctx context.Context, resourcePlan *ResourceModel) error {
@@ -58,9 +38,14 @@ func (r *ResourceClient) ResourceCreate(ctx context.Context, resourcePlan *Resou
 	attributes = resourcePlan.Attributes.toSDK()
 	actions = make(map[string]models.ActionBlockEditable)
 	for actionKey, action := range resourcePlan.Actions {
+		actionAttributes, err := common.OptionalJSONObject(action.Attributes)
+		if err != nil {
+			return fmt.Errorf("the attributes of action %q: %w", actionKey, err)
+		}
 		actions[actionKey] = models.ActionBlockEditable{
 			Name:        action.Name.ValueStringPointer(),
 			Description: action.Description.ValueStringPointer(),
+			Attributes:  actionAttributes,
 		}
 	}
 	resourceCreate := models.ResourceCreate{
@@ -81,16 +66,11 @@ func (r *ResourceClient) ResourceCreate(ctx context.Context, resourcePlan *Resou
 		return fmt.Errorf("the API answered the create of resource %q with no actions",
 			resourcePlan.Key.ValueString())
 	}
-	resourcePlan.Actions = actionsFromAPI(resourceRead.Actions)
-	resourcePlan.Attributes = newAttributesModelsWithPlan(resourceRead.Attributes, resourcePlan.Attributes)
-	resourcePlan.Urn = types.StringPointerValue(resourceRead.Urn)
-	resourcePlan.Description = types.StringPointerValue(resourceRead.Description)
-	resourcePlan.CreatedAt = types.StringValue(resourceRead.CreatedAt.String())
-	resourcePlan.UpdatedAt = types.StringValue(resourceRead.UpdatedAt.String())
-	resourcePlan.Id = types.StringValue(resourceRead.ID)
-	resourcePlan.OrganizationId = types.StringValue(resourceRead.OrganizationID)
-	resourcePlan.ProjectId = types.StringValue(resourceRead.ProjectID)
-	resourcePlan.EnvironmentId = types.StringValue(resourceRead.EnvironmentID)
+	created, err := resourceRead.toModel(*resourcePlan)
+	if err != nil {
+		return err
+	}
+	*resourcePlan = created
 	return nil
 }
 
@@ -107,8 +87,9 @@ type resourceUpdate struct {
 
 // actionBlockUpdate is an action of a resource update.
 type actionBlockUpdate struct {
-	Name        *string                `json:"name,omitempty"`
-	Description common.ClearableString `json:"description,omitzero"`
+	Name        *string                    `json:"name,omitempty"`
+	Description common.ClearableString     `json:"description,omitzero"`
+	Attributes  common.ClearableJSONObject `json:"attributes,omitzero"`
 }
 
 // attributeBlockUpdate is an attribute of a resource update.
@@ -136,16 +117,24 @@ func blockDescription(planned, prior types.String) common.ClearableString {
 // ResourceUpdate sends the plan's resource. prior is the prior state. The API keeps
 // the attributes when the request nulls them and deletes them all for an empty
 // object, so when the plan has no attributes and the prior state has some, it
-// sends {} to delete them.
+// sends {} to delete them. The attributes of an action are sent as planned: an
+// empty object as null, which clears them, and null or unknown ones, which the
+// configuration leaves out, are left out (see common.ClearableJSONObjectOf).
 func (r *ResourceClient) ResourceUpdate(ctx context.Context, resourcePlan *ResourceModel,
 	prior ResourceModel,
 ) error {
 	actions := make(map[string]actionBlockUpdate, len(resourcePlan.Actions))
 	for actionKey, action := range resourcePlan.Actions {
+		// An action the prior state lacks has a null description.
+		priorAction := prior.Actions[actionKey]
+		actionAttributes, err := common.ClearableJSONObjectOf(action.Attributes)
+		if err != nil {
+			return fmt.Errorf("the attributes of action %q: %w", actionKey, err)
+		}
 		actions[actionKey] = actionBlockUpdate{
-			Name: action.Name.ValueStringPointer(),
-			Description: blockDescription(action.Description,
-				prior.Actions[actionKey].Description),
+			Name:        action.Name.ValueStringPointer(),
+			Description: blockDescription(action.Description, priorAction.Description),
+			Attributes:  actionAttributes,
 		}
 	}
 	var attributes map[string]attributeBlockUpdate
@@ -176,36 +165,69 @@ func (r *ResourceClient) ResourceUpdate(ctx context.Context, resourcePlan *Resou
 		return fmt.Errorf("the API answered the update of resource %q with no actions",
 			resourcePlan.Key.ValueString())
 	}
-
-	resourcePlan.Attributes = newAttributesModelsWithPlan(resourceRead.Attributes, resourcePlan.Attributes)
-	resourcePlan.Name = types.StringValue(resourceRead.Name)
-	resourcePlan.Description = types.StringPointerValue(resourceRead.Description)
-	resourcePlan.Urn = types.StringPointerValue(resourceRead.Urn)
-	resourcePlan.Actions = actionsFromAPI(resourceRead.Actions)
-	resourcePlan.UpdatedAt = types.StringValue(resourceRead.UpdatedAt.String())
-	resourcePlan.CreatedAt = types.StringValue(resourceRead.CreatedAt.String())
-	resourcePlan.EnvironmentId = types.StringValue(resourceRead.EnvironmentID)
-	resourcePlan.ProjectId = types.StringValue(resourceRead.ProjectID)
-	resourcePlan.Id = types.StringValue(resourceRead.ID)
-	resourcePlan.OrganizationId = types.StringValue(resourceRead.OrganizationID)
-
+	updated, err := resourceRead.toModel(*resourcePlan)
+	if err != nil {
+		return err
+	}
+	*resourcePlan = updated
 	return nil
 }
 
+// toModel returns the model of the resource the API answered with. prior is the
+// plan, the prior state or the data source's configuration, from which the model
+// takes what the API's answer leaves open: see actionsFromAPI and
+// newAttributesModelsWithPlan. The actions are nil when the answer has none.
+func (r ResourceRead) toModel(prior ResourceModel) (ResourceModel, error) {
+	var actions map[string]actionsModel
+	if r.Actions != nil {
+		var err error
+		actions, err = actionsFromAPI(r.Actions, prior.Actions)
+		if err != nil {
+			return ResourceModel{}, err
+		}
+	}
+	return ResourceModel{
+		Id:             types.StringValue(r.ID),
+		OrganizationId: types.StringValue(r.OrganizationID),
+		ProjectId:      types.StringValue(r.ProjectID),
+		EnvironmentId:  types.StringValue(r.EnvironmentID),
+		CreatedAt:      types.StringValue(r.CreatedAt.String()),
+		UpdatedAt:      types.StringValue(r.UpdatedAt.String()),
+		Key:            types.StringValue(r.Key),
+		Name:           types.StringValue(r.Name),
+		Urn:            types.StringPointerValue(r.Urn),
+		Description:    types.StringPointerValue(r.Description),
+		Actions:        actions,
+		Attributes:     newAttributesModelsWithPlan(r.Attributes, prior.Attributes),
+	}, nil
+}
+
 // actionsFromAPI converts the actions the API returns for a resource. An action
-// that the API returns without a name gets its key as the name.
-func actionsFromAPI(read map[string]ActionBlockRead) map[string]actionsModel {
+// that the API returns without a name gets its key as the name. prior holds the
+// actions of the plan, the prior state or the data source's configuration, whose
+// attributes an action keeps when the API holds the same attributes (see
+// common.OptionalJSONObjectValue).
+func actionsFromAPI(read map[string]ActionBlockRead, prior map[string]actionsModel) (
+	map[string]actionsModel, error,
+) {
 	actions := make(map[string]actionsModel, len(read))
 	for actionKey, action := range read {
 		name := types.StringValue(actionKey)
 		if action.Name != nil {
 			name = types.StringValue(*action.Name)
 		}
+		// An action prior lacks has null attributes.
+		attributes, err := common.OptionalJSONObjectValue(action.Attributes,
+			prior[actionKey].Attributes)
+		if err != nil {
+			return nil, fmt.Errorf("encoding the attributes of action %q: %w", actionKey, err)
+		}
 		actions[actionKey] = actionsModel{
 			Id:          types.StringValue(action.ID),
 			Name:        name,
 			Description: types.StringPointerValue(action.Description),
+			Attributes:  attributes,
 		}
 	}
-	return actions
+	return actions, nil
 }

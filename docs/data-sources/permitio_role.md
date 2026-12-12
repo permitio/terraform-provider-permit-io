@@ -52,6 +52,7 @@ output "document_owner_permissions" {
 
 ### Optional
 
+- `attributes` (String) The attributes of the role as a JSON object, or null when it has none. Setting it does not filter the lookup: Permit's value replaces it.
 - `description` (String) The description of the role, or null when it has none. Setting it does not filter the lookup: Permit's value replaces it.
 - `extends` (Set of String) The keys of the roles whose permissions this role inherits. Setting it does not filter the lookup: Permit's value replaces it.
 - `name` (String) The name of the role. Setting it does not filter the lookup: Permit's value replaces it.

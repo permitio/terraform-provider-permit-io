@@ -551,6 +551,17 @@ func (s *Server) objectIfGiven(w http.ResponseWriter, body map[string]any, field
 	return false
 }
 
+// objectOrNullIfGiven answers 422 and returns false when the request body has the
+// field and it is neither a JSON object nor null.
+func (s *Server) objectOrNullIfGiven(w http.ResponseWriter, body map[string]any,
+	field string,
+) bool {
+	if body[field] == nil {
+		return true
+	}
+	return s.objectIfGiven(w, body, field)
+}
+
 // unmodelledFieldsUnset fails the test, answers 501 and returns false when the
 // request body sets one of fields, which its request model has but the fake does
 // not model; see refuseUnconfirmed.

@@ -1080,6 +1080,15 @@
           "required": true,
           "description": "The actions users can take on the resource, by action key, such as `read`. A top-level role grants one as the permission `resource_key:action_key`, and a role on this resource as the action key."
         },
+        "actions.attributes": {
+          "type": "string",
+          "custom_type": "jsontypes.NormalizedType",
+          "optional": true,
+          "description": "Arbitrary attributes of the action in JSON format. A JSON object, such as `jsonencode({ risk = \"high\" })`. Differences in whitespace and key order from the object Permit returns do not show as changes. Leaving the argument out means the action has no attributes, so removing it clears them in Permit.",
+          "validators": [
+            "value must be a JSON object"
+          ]
+        },
         "actions.description": {
           "type": "string",
           "optional": true,
@@ -1552,6 +1561,15 @@
       "description": "Manages a role: a top-level role, or with `resource` a role on that resource. See [the documentation](https://api.permit.io/v2/redoc#tag/Roles/operation/create_role) for more information about roles.\n You can also read about Resource Roles [here](https://api.permit.io/v2/redoc#tag/Resource-Roles/operation/create_resource_role).",
       "import_state": true,
       "attributes": {
+        "attributes": {
+          "type": "string",
+          "custom_type": "jsontypes.NormalizedType",
+          "optional": true,
+          "description": "Arbitrary attributes of the role in JSON format. A JSON object, such as `jsonencode({ tier = \"gold\" })`. Differences in whitespace and key order from the object Permit returns do not show as changes. Leaving the argument out means the role has no attributes, so removing it clears them in Permit.",
+          "validators": [
+            "value must be a JSON object"
+          ]
+        },
         "created_at": {
           "type": "string",
           "computed": true,
@@ -2252,6 +2270,13 @@
           "computed": true,
           "description": "The actions of the resource, by action key. Setting it does not filter the lookup: Permit's value replaces it."
         },
+        "actions.attributes": {
+          "type": "string",
+          "custom_type": "jsontypes.NormalizedType",
+          "optional": true,
+          "computed": true,
+          "description": "The attributes of the action as a JSON object, or null when it has none."
+        },
         "actions.description": {
           "type": "string",
           "optional": true,
@@ -2348,6 +2373,13 @@
       "version": 0,
       "description": "Reads a role by its key: a top-level role, or with `resource` a role on that resource. Only `key` and `resource` select the role; every other attribute holds what Permit returns.",
       "attributes": {
+        "attributes": {
+          "type": "string",
+          "custom_type": "jsontypes.NormalizedType",
+          "optional": true,
+          "computed": true,
+          "description": "The attributes of the role as a JSON object, or null when it has none. Setting it does not filter the lookup: Permit's value replaces it."
+        },
         "created_at": {
           "type": "string",
           "computed": true,

@@ -1,0 +1,1 @@
+main.tf:16: Invalid action attributes: attributes must be a JSON object, such as jsonencode({ risk = "high" }) returns, not a string
