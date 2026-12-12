@@ -79,10 +79,10 @@ func testUpgradeDocumentedChanges(t *testing.T) {
 	m := mockpermit.New(t, mockpermit.Resources, mockpermit.Roles, mockpermit.ResourceRoles,
 		mockpermit.ResourceRelations, mockpermit.ImplicitGrants, mockpermit.ConditionSets,
 		mockpermit.Tenants, mockpermit.ResourceInstances)
-	upgradeTo := "!= " + upgradeFromVersion
+	upgradeTo := "!= " + upgradeFromV0027
 	steps := []resource.TestStep{{
-		ExternalProviders: upgradeFromProvider(),
-		Config:            upgradeChangesConfig(t, upgradeFromVersion, upgradeChangesStep{}),
+		ExternalProviders: upgradeFromProvider(upgradeFromV0027),
+		Config:            upgradeChangesConfig(t, upgradeFromV0027, upgradeChangesStep{}),
 	}}
 	for _, child := range upgradeChildSets {
 		steps = append(steps, resource.TestStep{
