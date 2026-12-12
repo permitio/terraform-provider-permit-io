@@ -87,19 +87,7 @@ jobs:
         id: signature
         env:
           RELEASE_KEY_FINGERPRINT: 0EB5DFC6BE9CF8F6194D60C1F20232E8EB0BCD67
-        run: |
-          status=0
-          if ! curl -fsSL 'https://registry.terraform.io/v2/gpg-keys?filter%5Bnamespace%5D=permitio' |
-            jq -r '.data[].attributes["ascii-armor"]' | gpg --batch --import; then
-            echo "::error title=Release signature::Could not import the release keys" \
-              "from the Terraform Registry."
-            status=2
-          else
-            .github/scripts/report-verify-release-signature.sh \
-              "$RUNNER_TEMP"/release/*_SHA256SUMS "$RUNNER_TEMP"/release/*_SHA256SUMS.sig ||
-              status=$?
-          fi
-          echo "status=$status" >>"$GITHUB_OUTPUT"
+        run: .github/scripts/ci-verify-latest-release-signature.sh
       - name: Scan the latest release
         id: release
         run: |

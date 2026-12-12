@@ -45,8 +45,8 @@ repos:
       # `env -u` drops, so a shell that exports it doesn't run them against the Permit API on
       # every commit. The offline tests run Terraform from TF_ACC_TERRAFORM_PATH, or from PATH
       # without it; the prek job sets it to the Terraform that test.yml pins. Besides Go files,
-      # the tests read testdata directories, examples/, and mutationgate's CLAUDE.md and
-      # mutation.yml: add any other file a test reads to `files`.
+      # the tests read testdata directories, examples/, mutationgate's CLAUDE.md, and the
+      # workflows and scripts under .github: add any other file a test reads to `files`.
       - id: go-test
         name: go test
         entry: env -u TF_ACC go test ./...
@@ -54,7 +54,7 @@ repos:
         files: |
           (?x)
           (^|/)go\.(mod|sum)$ | \.go$ | (^|/)testdata/ | ^examples/
-          | ^CLAUDE\.md$ | ^\.github/workflows/mutation\.yml$
+          | ^CLAUDE\.md$ | ^\.github/(workflows|scripts)/
         pass_filenames: false
 
       # vulnscan (internal/acctest/vulnscan) runs govulncheck, the version in go.mod's tool

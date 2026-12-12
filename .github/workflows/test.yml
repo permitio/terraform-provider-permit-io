@@ -96,59 +96,19 @@ jobs:
         with:
           go-version-file: 'go.mod'
       - run: go mod download
-      # Lists the provider schema changes a pull request makes, labelled BREAKING or
-      # non-breaking, in the job summary. schemadiff exits 0 (no breaking change), 1
-      # (breaking changes) or 2 (could not compare). A breaking change fails the step
-      # unless the pull request has the breaking-change label, which takes triage
-      # access to add; 2 always fails it. A base branch with no schema snapshot to
-      # compare with, such as main before 1.0.0, passes. The labels come from the event
-      # that started the run, and a re-run reuses that event: after adding the label,
-      # push again, or close and reopen the pull request. The checkout keeps no token,
-      # so the base branch comes from the public URL.
+      # Lists the provider schema changes a pull request makes and fails on a breaking
+      # change its labels do not allow. The script's header has the rules.
       - name: Check provider schema changes
         if: github.event_name == 'pull_request'
         env:
           BASE_REF: ${{ github.base_ref }}
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}.git
           SCHEMA: internal/provider/testdata/provider-schema.json
+          SCHEMADIFF: ${{ runner.temp }}/schemadiff
           LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
         run: |
-          go build -o "$RUNNER_TEMP/schemadiff" ./internal/acctest/schemadiff
-          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$BASE_REF"
-          echo "### Provider schema changes against $BASE_REF" >>"$GITHUB_STEP_SUMMARY"
-          in_base=$(git ls-tree --name-only FETCH_HEAD -- "$SCHEMA")
-          if [[ -z $in_base ]]; then
-            echo "no base schema: $BASE_REF has no $SCHEMA to compare with" |
-              tee -a "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          git show "FETCH_HEAD:$SCHEMA" >"$RUNNER_TEMP/base-schema.json"
-          status=0
-          "$RUNNER_TEMP/schemadiff" "$RUNNER_TEMP/base-schema.json" "$SCHEMA" \
-            >"$RUNNER_TEMP/schemadiff.txt" || status=$?
-          cat "$RUNNER_TEMP/schemadiff.txt"
-          {
-            echo '```'
-            cat "$RUNNER_TEMP/schemadiff.txt"
-            echo '```'
-          } >>"$GITHUB_STEP_SUMMARY"
-          case $status in
-            0) ;;
-            1)
-              if ! allowed=$(jq 'any(.[]; . == "breaking-change")' <<<"$LABELS"); then
-                echo "::error title=Breaking schema changes::Could not read the labels."
-                exit 2
-              fi
-              if [[ $allowed != true ]]; then
-                echo "::error title=Breaking schema changes::See the job summary. If they" \
-                  "are intended, add the breaking-change label, then push again or close" \
-                  "and reopen the pull request."
-                exit 1
-              fi
-              echo "::warning title=Breaking schema changes::Allowed by the breaking-change" \
-                "label; see the job summary."
-              ;;
-            *) exit "$status" ;;
-          esac
+          go build -o "$SCHEMADIFF" ./internal/acctest/schemadiff
+          .github/scripts/ci-check-schema-changes.sh
       # golangci-lint runs in the prek job. vulnscan runs govulncheck, whose version
       # comes from go.mod, and exits 1 on a vulnerability that is not accepted in
       # the accept file and 2 when the scan did not complete. Its report and annotations
@@ -560,22 +520,7 @@ jobs:
       - name: Check generated files
         env:
           MIN_DOCS: 19
-        run: |
-          changes=$(git status --porcelain)
-          if [[ -n $changes ]]; then
-            printf '%s\n' "$changes"
-            git diff
-            echo "::error title=go generate::Generated files differ from the commit." \
-              "Run 'go generate ./...' and commit the result."
-            exit 1
-          fi
-          shopt -s nullglob
-          docs=(docs/resources/*.md docs/data-sources/*.md)
-          if (( ${#docs[@]} < MIN_DOCS )); then
-            echo "::error title=go generate::${#docs[@]} doc pages, expected at least ${MIN_DOCS}."
-            exit 2
-          fi
-          echo "Generated files match the commit; ${#docs[@]} doc pages."
+        run: .github/scripts/ci-check-generated-files.sh
       # tfplugindocs 0.16 validate checks the file layout only: which files and
       # directories templates/ and docs/ hold, such as a stray docs/notes.md or a
       # .html.md page. go generate above fails on a template syntax or field error.
@@ -584,20 +529,7 @@ jobs:
       # or directory tfplugindocs does not expect there, and 2 when
       # templates/index.md.tmpl or docs/index.md is missing.
       - name: Validate the doc templates and pages
-        run: |
-          for file in templates/index.md.tmpl docs/index.md; do
-            if [[ ! -f $file ]]; then
-              echo "::error title=tfplugindocs validate::No ${file} to validate."
-              exit 2
-            fi
-          done
-          go tool tfplugindocs validate
-          go build -o "$RUNNER_TEMP/tfplugindocs" \
-            github.com/hashicorp/terraform-plugin-docs/cmd/tfplugindocs
-          pages="$RUNNER_TEMP/doc-pages"
-          mkdir "$pages"
-          cp -R docs "$pages/"
-          (cd "$pages" && "$RUNNER_TEMP/tfplugindocs" validate)
+        run: .github/scripts/ci-validate-doc-pages.sh
 
   # On pull requests that change how a release is made (.goreleaser.yml, the
   # GoReleaser version or install script, the release workflow or its files check)
