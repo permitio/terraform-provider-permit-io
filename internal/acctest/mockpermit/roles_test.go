@@ -158,6 +158,14 @@ func TestRoleRequestErrors(t *testing.T) {
 	}{
 		{name: "create without name", method: http.MethodPost, path: rolesPath, body: `{"key": "e"}`},
 		{
+			name: "create with a space in the key", method: http.MethodPost, path: rolesPath,
+			body: `{"key": "a b", "name": "E"}`,
+		},
+		{
+			name: "resource role create with a dot in the key", method: http.MethodPost,
+			path: documentRoles, body: `{"key": "a.b", "name": "E"}`,
+		},
+		{
 			name: "create with an unknown field", method: http.MethodPost, path: rolesPath,
 			body: `{"key": "e", "name": "E", "tier": 1}`,
 		},

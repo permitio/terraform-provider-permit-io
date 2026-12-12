@@ -219,6 +219,14 @@ func TestResourceRequestErrors(t *testing.T) {
 	}{
 		{name: "create without key", method: http.MethodPost, body: `{"name": "D", "actions": {}}`},
 		{
+			name: "create with a space in the key", method: http.MethodPost,
+			body: `{"key": "a b", "name": "D", "actions": {}}`,
+		},
+		{
+			name: "create with a colon in the key", method: http.MethodPost,
+			body: `{"key": "a:b", "name": "D", "actions": {}}`,
+		},
+		{
 			name: "create without actions", method: http.MethodPost,
 			body: `{"key": "d", "name": "D"}`,
 		},
@@ -451,6 +459,10 @@ func TestUserAttributeRequestErrors(t *testing.T) {
 		{
 			name: "create with an unknown type", method: http.MethodPost,
 			body: `{"key": "team", "type": "integer"}`,
+		},
+		{
+			name: "create with a dot in the key", method: http.MethodPost,
+			body: `{"key": "team.name", "type": "string"}`,
 		},
 		{name: "update with a key", method: http.MethodPatch, body: `{"key": "dept"}`},
 		{name: "update with an unknown field", method: http.MethodPatch, body: `{"default": "x"}`},

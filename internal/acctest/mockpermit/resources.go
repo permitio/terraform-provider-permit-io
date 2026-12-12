@@ -110,9 +110,9 @@ func (s *Server) createResource(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, http.StatusUnprocessableEntity, "UNPROCESSABLE_ENTITY", err.Error())
 		return
 	}
-	if key == "" || str(body, "name") == "" || actions == nil {
+	if !apiKeyForm.MatchString(key) || str(body, "name") == "" || actions == nil {
 		s.writeError(w, http.StatusUnprocessableEntity, "UNPROCESSABLE_ENTITY",
-			"key, name and actions are required")
+			"key, name and actions are required, and key holds only letters, digits, - and _")
 		return
 	}
 	s.mu.Lock()
@@ -255,9 +255,9 @@ func (s *Server) createAttribute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	key := str(body, "key")
-	if key == "" || body["type"] == nil {
+	if !apiKeyForm.MatchString(key) || body["type"] == nil {
 		s.writeError(w, http.StatusUnprocessableEntity, "UNPROCESSABLE_ENTITY",
-			"key and type are required")
+			"key and type are required, and key holds only letters, digits, - and _")
 		return
 	}
 	if err := checkAttributeType(body["type"]); err != nil {

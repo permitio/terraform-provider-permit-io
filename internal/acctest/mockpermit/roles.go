@@ -88,9 +88,9 @@ func (s *Server) createRole(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	key := str(body, "key")
-	if key == "" || str(body, "name") == "" {
+	if !apiKeyForm.MatchString(key) || str(body, "name") == "" {
 		s.writeError(w, http.StatusUnprocessableEntity, "UNPROCESSABLE_ENTITY",
-			"key and name are required")
+			"key and name are required, and key holds only letters, digits, - and _")
 		return
 	}
 	permissions, extends, ok := s.roleReferences(w, body)
