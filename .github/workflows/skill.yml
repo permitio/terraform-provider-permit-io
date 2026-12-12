@@ -35,8 +35,9 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: ${{ matrix.python }}
-      # Exits 1 when a test fails or fewer than MIN_TESTS ran, and 2 when no test ran
-      # or unittest reported no count, so a run that found no tests never passes.
+      # Exits 1 when a test fails or fewer than MIN_TESTS ran, and 2 when no test ran,
+      # MIN_TESTS is not a number, or unittest reported no count, so a run that found no
+      # tests never passes.
       - name: Run the skill tests
         env:
           MIN_TESTS: 46

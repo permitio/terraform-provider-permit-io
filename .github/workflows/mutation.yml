@@ -35,7 +35,8 @@ concurrency:
 jobs:
   mutation:
     name: >-
-      Mutation tests (${{ github.event_name == 'pull_request' && 'changed lines' || 'whole module' }})
+      Mutation tests (${{ github.event_name == 'pull_request' && 'changed lines' ||
+      'whole module' }})
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ github.event_name == 'pull_request' && 60 || 120 }}
     permissions:
