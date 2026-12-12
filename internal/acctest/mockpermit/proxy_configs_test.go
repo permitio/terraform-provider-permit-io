@@ -84,6 +84,10 @@ func TestProxyConfigRequestErrors(t *testing.T) {
 	}{
 		{name: "create without key", method: http.MethodPost, body: `{"name": "N", "secret": "t"}`},
 		{name: "create without name", method: http.MethodPost, body: `{"key": "k", "secret": "t"}`},
+		{
+			name: "create with a key the spec's pattern refuses", method: http.MethodPost,
+			body: `{"key": "a b", "name": "N", "secret": "t"}`,
+		},
 		{name: "create without secret", method: http.MethodPost, body: `{"key": "k", "name": "N"}`},
 		{
 			name: "create with an empty Bearer secret", method: http.MethodPost,

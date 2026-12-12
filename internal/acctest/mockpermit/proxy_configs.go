@@ -23,17 +23,17 @@ const (
 
 // ProxyConfigs serves the proxy config operations permitio_proxy_config calls: the
 // create, and the get and update by key or ID, that the provider sends itself
-// through apiclient, and the delete by key or ID through the SDK. It checks the
-// secret against the auth mechanism as the API does: a non-empty token for Bearer,
-// user:password for Basic and an object of header values for Headers. It returns
-// the secret as stored, unmasked, as the API does to an API key that may update
-// the proxy config, until MaskProxyConfigSecrets makes it answer as the API does
-// to any other key. A create stores the mapping rules
-// in the order sent, two with the same url and http_method included. An update
-// merges the rules it sends into the stored ones as the API does; see
-// mergeMappingRules. It refuses an update whose mapping_rules is null, which the
-// spec does not allow, and one without a secret, which the provider never sends:
-// the spec marks the secret optional, and whether the API accepts an update
+// through apiclient, and the delete by key or ID through the SDK. A create refuses a
+// key outside the spec's pattern, apiKeyForm. It checks the secret against the auth
+// mechanism as the API does: a non-empty token for Bearer, user:password for Basic
+// and an object of header values for Headers. It returns the secret as stored,
+// unmasked, as the API does to an API key that may update the proxy config, until
+// MaskProxyConfigSecrets makes it answer as the API does to any other key. A create
+// stores the mapping rules in the order sent, two with the same url and http_method
+// included. An update merges the rules it sends into the stored ones as the API
+// does; see mergeMappingRules. It refuses an update whose mapping_rules is null,
+// which the spec does not allow, and one without a secret, which the provider never
+// sends: the spec marks the secret optional, and whether the API accepts an update
 // without it is unconfirmed.
 var ProxyConfigs = Routes{
 	{
@@ -64,9 +64,9 @@ func (s *Server) createProxyConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	key := str(body, "key")
-	if key == "" || str(body, "name") == "" {
+	if !apiKeyForm.MatchString(key) || str(body, "name") == "" {
 		s.writeError(w, http.StatusUnprocessableEntity, "UNPROCESSABLE_ENTITY",
-			"key and name are required")
+			"key and name are required, and key holds only letters, digits, - and _")
 		return
 	}
 	config := map[string]any{"auth_mechanism": "Bearer"}
