@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"sync"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-framework/providerserver"
@@ -476,8 +477,9 @@ func TestGroupTenantReadFails(t *testing.T) {
 }
 
 // TestGroupAlreadyInPermit adds a second resource for a group that exists, of the
-// default type and of another, and checks that the API's 409 fails its create with
-// the import command and the group's import ID.
+// default type and of another, and checks that the API's 409, to the create and to
+// the create sent again, fails the create with the import command and the group's
+// import ID.
 func TestGroupAlreadyInPermit(t *testing.T) {
 	tests := []struct {
 		name, config, typeKey, importID string
@@ -510,7 +512,108 @@ resource "permitio_group" "again" {
 					},
 				},
 			})
+
+			if got := len(m.Requests(http.MethodPost, groupsPath)); got != 3 {
+				t.Errorf("sent %d group creates, want 3: one for engineering and two "+
+					"for the duplicate, whose 409 is sent again", got)
+			}
 		})
+	}
+}
+
+// memberRoleConflict is the API's answer to the create of a group that loses the
+// race to add the member role of the group's resource type to another create: 409,
+// and nothing changed.
+const memberRoleConflict = `{"error_code": "DUPLICATE_ENTITY", "message": "This key: ` +
+	`'member' already in use, You have tried to create an object of type role that ` +
+	`exists - key='member'. Your data was not changed."}`
+
+// TestGroupCreateSentAgainAfterAConflict answers the first create of each group
+// with the API's 409 of a create that lost the race to add the member role, as
+// the API answers one of two creates of groups of a type without the role sent at
+// once, and checks that the provider sends the create again and creates both
+// groups. It also checks that the provider does not send again a create that
+// answers another error.
+func TestGroupCreateSentAgainAfterAConflict(t *testing.T) {
+	m := mockpermit.New(t, routes...)
+	target, err := url.Parse(m.URL)
+	if err != nil {
+		t.Fatalf("parsing the mock's URL: %v", err)
+	}
+	conflicted := map[string]bool{}
+	var mu sync.Mutex
+	mock := httputil.NewSingleHostReverseProxy(target)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == groupsPath {
+			body, err := io.ReadAll(r.Body)
+			if err != nil {
+				t.Errorf("reading a group create: %v", err)
+			}
+			r.Body = io.NopCloser(bytes.NewReader(body))
+			mu.Lock()
+			first := !conflicted[string(body)]
+			conflicted[string(body)] = true
+			mu.Unlock()
+			if first {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusConflict)
+				_, _ = io.WriteString(w, memberRoleConflict)
+				return
+			}
+		}
+		mock.ServeHTTP(w, r)
+	}))
+	t.Cleanup(server.Close)
+	t.Setenv("PERMITIO_API_URL", server.URL)
+	twoGroups := groupConfig + `
+resource "permitio_group" "platform" {
+  key    = "platform"
+  tenant = permitio_tenant.acme.key
+
+  depends_on = [permitio_resource.group]
+}
+`
+
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: providerFactories,
+		CheckDestroy:             m.CheckEmpty,
+		Steps: []resource.TestStep{
+			{
+				Config: twoGroups,
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttrSet(address, "id"),
+					resource.TestCheckResourceAttrSet("permitio_group.platform", "id"),
+					checkRequestCount(m, http.MethodPost, groupsPath, 2),
+					func(*terraform.State) error {
+						mu.Lock()
+						defer mu.Unlock()
+						if len(conflicted) != 2 {
+							return fmt.Errorf("answered %d creates with 409, want 2",
+								len(conflicted))
+						}
+						return nil
+					},
+				),
+			},
+		},
+	})
+
+	t.Setenv("PERMITIO_API_URL", m.URL)
+	stop := m.FailRequests(http.MethodPost, groupsPath, http.StatusInternalServerError, 0)
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: providerFactories,
+		CheckDestroy:             m.CheckEmpty,
+		Steps: []resource.TestStep{
+			{
+				Config: groupConfig,
+				ExpectError: regexp.MustCompile(
+					`Unable to create group "engineering": 500 Internal Server Error`),
+			},
+		},
+	})
+	stop()
+	if got := len(m.Requests(http.MethodPost, groupsPath)); got != 3 {
+		t.Errorf("the create that answered 500 was sent %d times, want 1", got-2)
 	}
 }
 

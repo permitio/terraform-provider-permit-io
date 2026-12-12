@@ -17,6 +17,9 @@ import (
 // not list the members of the parent, so that the user can also be made a direct
 // member of the child; that a refresh plans nothing; that both import by their
 // IDs; that a new user replaces the membership; and that destroy removes all.
+// Terraform creates the two groups, of the default type group, at once, and
+// Permit answers 409 to one of them when the type has no member role yet, which
+// the provider sends again.
 func TestAccGroupMembership(t *testing.T) {
 	testID := acctest.RandomWithPrefix(testAccKeyPrefix)
 	tenantKey := testID + "-acme"

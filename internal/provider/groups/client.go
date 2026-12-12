@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/apiclient"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
 )
 
 // groupClient sends the group requests through apiclient: the SDK has no groups
@@ -16,7 +17,19 @@ type groupClient struct {
 }
 
 // create creates the group in body. The API answers without the group's ID.
+//
+// The API adds the group's resource type and the type's member role when they are
+// missing. When two groups of a type without them are created at once, as
+// Terraform creates the groups of a configuration, both requests try to add them,
+// and the one that loses answers 409 and changes nothing. So create sends a
+// request that answers 409 once more, and that one finds the type and the role. A
+// group that exists answers 409 again.
 func (c *groupClient) create(ctx context.Context, body groupCreate) error {
+	err := c.api.Do(ctx, http.MethodPost, c.api.SchemaURL("groups"), body, nil)
+	var statusErr *common.APIStatusError
+	if !errors.As(err, &statusErr) || statusErr.StatusCode() != http.StatusConflict {
+		return err
+	}
 	return c.api.Do(ctx, http.MethodPost, c.api.SchemaURL("groups"), body, nil)
 }
 
