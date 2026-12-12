@@ -142,8 +142,8 @@ func (s *Server) getResource(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, http.StatusOK, s.resourceRead(resource))
 }
 
-// updateResource overwrites each field the body provides, as the API documents
-// for this PATCH, keeping the IDs of the actions and attributes whose keys stay.
+// updateResource overwrites each field the body provides, as the API's reference
+// describes this PATCH, keeping the IDs of the actions and attributes whose keys stay.
 // Like the API, it keeps the actions or attributes when the body leaves them out,
 // keeps the attributes when the body nulls them, answers a null actions with a
 // 422, and deletes every attribute for an empty attributes object. The API also
