@@ -37,8 +37,10 @@ status=0
 trufflehog git "file://${PWD}" --results=verified --json --no-update \
   --fail --fail-on-scan-errors >"${results}" 2>"${log}" || status=$?
 
-# The log is JSON lines. Its errors say why a scan did not complete.
-jq -rR 'fromjson? | select(.level == "error") | "TruffleHog: \(.msg): \(.error // "")"' "${log}"
+# The log is JSON lines. Its errors say why a scan did not complete. They can hold text
+# from the history, so each is kept on one line, where it cannot start a workflow command.
+jq -rR 'fromjson? | select(.level == "error")
+  | "TruffleHog: \(.msg): \(.error // "")" | gsub("[\r\n]+"; " ")' "${log}"
 finished=$(jq -rR 'fromjson? | select(.msg == "finished scanning") | "\(.chunks) chunks, \(.bytes) bytes"' "${log}")
 
 if ! verified=$(jq -s length "${results}" 2>/dev/null); then

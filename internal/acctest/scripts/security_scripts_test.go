@@ -112,6 +112,11 @@ func TestTruffleHogVerifiedExits2WhenTheScanDidNotComplete(t *testing.T) {
 			code: 2,
 			want: "TruffleHog: clone failed: boom",
 		},
+		"an error that would start a workflow command": {
+			log:  `{"level":"error","msg":"clone\nfailed","error":"boom\n::error::x"}` + "\n",
+			code: 2,
+			want: "TruffleHog: clone failed: boom ::error::x",
+		},
 		"no finished line": {code: 0, want: "without logging that it finished scanning"},
 		"183 with no result": {
 			log: finishedLog, code: 183, want: "printed no result",
