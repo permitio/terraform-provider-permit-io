@@ -472,6 +472,22 @@ resource "permitio_user_attribute" "department" {
 			deletePath: mockSchemaPath + "/resources/__user/attributes/department",
 		},
 		{
+			name:   "tenant attribute",
+			routes: []mockpermit.Routes{mockpermit.TenantAttributes},
+			setup:  noSetup,
+			config: `
+resource "permitio_tenant_attribute" "tier" {
+  key         = "tier"
+  type        = "string"
+  description = "The tenant's subscription tier"
+}
+`,
+			address:    "permitio_tenant_attribute.tier",
+			readPath:   mockSchemaPath + "/resources/__tenant/attributes/tier",
+			stored:     "resource_attributes/__tenant:tier",
+			deletePath: mockSchemaPath + "/resources/__tenant/attributes/tier",
+		},
+		{
 			name: "role assignment",
 			routes: []mockpermit.Routes{
 				mockpermit.Roles, mockpermit.Tenants, mockpermit.RoleAssignments,

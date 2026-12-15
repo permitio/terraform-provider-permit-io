@@ -1949,6 +1949,93 @@
         }
       }
     },
+    "permitio_tenant_attribute": {
+      "version": 0,
+      "description": "Manages an attribute definition on the built-in `__tenant` resource. Tenant attributes can be used in ABAC condition sets. See [the documentation](https://api.permit.io/v2/redoc#tag/Resource-Attributes/operation/create_resource_attribute) for more information about resource attributes.",
+      "import_state": true,
+      "attributes": {
+        "created_at": {
+          "type": "string",
+          "computed": true,
+          "description": "The creation timestamp. This is a timestamp for when the object was created. ",
+          "plan_modifiers": [
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
+          ]
+        },
+        "description": {
+          "type": "string",
+          "optional": true,
+          "computed": true,
+          "description": "The description of the attribute. Leaving it out keeps the current description; set it to `\"\"` to clear it.",
+          "plan_modifiers": [
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
+          ]
+        },
+        "environment_id": {
+          "type": "string",
+          "computed": true,
+          "description": "The environment ID. This is a unique identifier for the environment. ",
+          "plan_modifiers": [
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
+          ]
+        },
+        "id": {
+          "type": "string",
+          "computed": true,
+          "description": "The ID Permit assigns to the object.",
+          "plan_modifiers": [
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
+          ]
+        },
+        "key": {
+          "type": "string",
+          "required": true,
+          "description": "The key of the attribute. Changing it replaces the attribute.",
+          "plan_modifiers": [
+            "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
+          ]
+        },
+        "organization_id": {
+          "type": "string",
+          "computed": true,
+          "description": "The organization ID. This is a unique identifier for the organization. ",
+          "plan_modifiers": [
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
+          ]
+        },
+        "project_id": {
+          "type": "string",
+          "computed": true,
+          "description": "The project ID. This is a unique identifier for the project. ",
+          "plan_modifiers": [
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
+          ]
+        },
+        "resource_id": {
+          "type": "string",
+          "computed": true,
+          "description": "The ID of the Tenant resource"
+        },
+        "resource_key": {
+          "type": "string",
+          "computed": true,
+          "description": "The key of the Tenant resource, will always be `__tenant`"
+        },
+        "type": {
+          "type": "string",
+          "required": true,
+          "description": "The type of the attribute: `bool`, `number`, `string`, `time`, `array`, `json`, `object` or `object_array`.",
+          "validators": [
+            "common.AttributeTypeValidator: value must be one of: [\"bool\" \"number\" \"string\" \"time\" \"array\" \"json\" \"object\" \"object_array\"]"
+          ]
+        },
+        "updated_at": {
+          "type": "string",
+          "computed": true,
+          "description": "The update timestamp. This is a timestamp for when the object was last updated. "
+        }
+      }
+    },
     "permitio_user": {
       "version": 0,
       "description": "Manages a user in the Permit.io environment, such as a service account or a test user. Roles are not an argument of the user: assign them with `permitio_role_assignment` or `permitio_resource_instance_role_assignment`, and set their `user` from the user's `key` attribute, so that Terraform creates the user before its assignments. Destroying the user also removes its role assignments and its membership in every tenant. When an application also syncs the user, such as with an SDK's `sync_user`, its changes are changes made outside Terraform: the next apply sets the user back to the configuration. Creating a user whose key already exists in Permit fails; import the user instead. See [the documentation](https://api.permit.io/v2/redoc#tag/Users) for more information.",
@@ -2476,6 +2563,67 @@
           "type": "string",
           "computed": true,
           "description": "When the role was last updated."
+        }
+      }
+    },
+    "permitio_tenant_attribute": {
+      "version": 0,
+      "description": "Fetches an attribute definition of the built-in `__tenant` resource by key. See [the documentation](https://api.permit.io/v2/redoc#tag/Resource-Attributes/operation/get_resource_attribute) for more information about resource attributes.",
+      "attributes": {
+        "created_at": {
+          "type": "string",
+          "computed": true,
+          "description": "The creation timestamp. This is a timestamp for when the object was created."
+        },
+        "description": {
+          "type": "string",
+          "computed": true,
+          "description": "The description of the attribute"
+        },
+        "environment_id": {
+          "type": "string",
+          "computed": true,
+          "description": "The environment ID. This is a unique identifier for the environment."
+        },
+        "id": {
+          "type": "string",
+          "computed": true,
+          "description": "The attribute ID. This is a unique identifier for the attribute."
+        },
+        "key": {
+          "type": "string",
+          "required": true,
+          "description": "The key of the attribute"
+        },
+        "organization_id": {
+          "type": "string",
+          "computed": true,
+          "description": "The organization ID. This is a unique identifier for the organization."
+        },
+        "project_id": {
+          "type": "string",
+          "computed": true,
+          "description": "The project ID. This is a unique identifier for the project."
+        },
+        "resource_id": {
+          "type": "string",
+          "computed": true,
+          "description": "The ID of the Tenant resource"
+        },
+        "resource_key": {
+          "type": "string",
+          "computed": true,
+          "description": "The key of the Tenant resource, will always be `__tenant`"
+        },
+        "type": {
+          "type": "string",
+          "computed": true,
+          "description": "The type of the attribute"
+        },
+        "updated_at": {
+          "type": "string",
+          "computed": true,
+          "description": "The update timestamp. This is a timestamp for when the object was last updated."
         }
       }
     },

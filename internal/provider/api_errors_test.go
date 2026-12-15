@@ -162,6 +162,9 @@ func TestDataSourceReadErrorsShowStatusAndMessage(t *testing.T) {
 		{"user attribute", mockpermit.ResourceAttributes,
 			`data "permitio_user_attribute" "ghost" { key = "ghost" }`,
 			mockSchemaPath + "/resources/__user/attributes/ghost", `user attribute "ghost"`},
+		{"tenant attribute", mockpermit.TenantAttributes,
+			`data "permitio_tenant_attribute" "ghost" { key = "ghost" }`,
+			mockSchemaPath + "/resources/__tenant/attributes/ghost", `tenant attribute "ghost"`},
 		{"environment API key", mockpermit.APIKeys,
 			`data "permitio_environment_api_key" "ghost" { environment = "ghost" }`,
 			mockEnvironmentsPath + "/ghost",
@@ -304,6 +307,15 @@ func apiErrorCases() map[string]apiErrorCase {
 				path: mockSchemaPath + "/resources/__user/attributes/${id}",
 				from: `description = "The user's department"`,
 				to:   `description = "The user's team"`,
+			},
+		},
+		"tenant attribute": {
+			object:     `tenant attribute "tier"`,
+			createPath: mockSchemaPath + "/resources/__tenant/attributes",
+			update: &configUpdate{
+				path: mockSchemaPath + "/resources/__tenant/attributes/${id}",
+				from: `description = "The tenant's subscription tier"`,
+				to:   `description = "The tenant's premium tier"`,
 			},
 		},
 		"role assignment": {

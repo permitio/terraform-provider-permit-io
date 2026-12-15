@@ -145,6 +145,19 @@ resource "permitio_tenant" "acme_corp" {
 }
 ```
 
+#### Create a Tenant Attribute
+
+```hcl
+resource "permitio_tenant_attribute" "tier" {
+  key         = "tier"
+  description = "The subscription tier of the tenant"
+  type        = "string"
+}
+```
+
+Tenant attributes are defined on the built-in `__tenant` resource and can be used in
+ABAC condition sets.
+
 ## Requirements
 
 To use the provider, one of:

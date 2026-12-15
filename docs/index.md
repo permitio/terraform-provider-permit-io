@@ -14,7 +14,7 @@ description: |-
 
 | Area | Resource types | Data sources |
 |------|----------------|--------------|
-| Policy | `permitio_resource`, `permitio_resource_action_group`, `permitio_role`, `permitio_user_attribute`, `permitio_user_set`, `permitio_resource_set`, `permitio_condition_set_rule` | `permitio_resource`, `permitio_role`, `permitio_user_attribute`, `permitio_condition_set` |
+| Policy | `permitio_resource`, `permitio_resource_action_group`, `permitio_role`, `permitio_user_attribute`, `permitio_tenant_attribute`, `permitio_user_set`, `permitio_resource_set`, `permitio_condition_set_rule` | `permitio_resource`, `permitio_role`, `permitio_user_attribute`, `permitio_tenant_attribute`, `permitio_condition_set` |
 | Relationships | `permitio_relation`, `permitio_role_derivation`, `permitio_role_derivation_conditions`, `permitio_resource_instance`, `permitio_relationship_tuple` | |
 | Users, groups and tenants | `permitio_tenant`, `permitio_user`, `permitio_group`, `permitio_group_member`, `permitio_group_nesting` | `permitio_user` |
 | Role assignments | `permitio_role_assignment`, `permitio_resource_instance_role_assignment`, `permitio_group_resource_instance_role_assignment` | |

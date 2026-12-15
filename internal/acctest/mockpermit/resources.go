@@ -18,12 +18,15 @@ const (
 	attributePattern    = attributesPattern + "/{attribute_id}"
 )
 
-// UserResourceID is the ID of __user, the built-in resource that holds user
-// attributes. It exists in every environment, so the fake serves it as the parent
-// of attributes without storing it.
+// UserResourceID is the ID of __user, and TenantResourceID the ID of __tenant,
+// the built-in resources that hold user and tenant attributes. Each exists in
+// every environment, so the fake serves it as the parent of attributes without
+// storing it.
 const (
-	UserResourceID  = "00000000000040009000000000000001"
-	userResourceKey = "__user"
+	UserResourceID    = "00000000000040009000000000000001"
+	userResourceKey   = "__user"
+	TenantResourceID  = "00000000000040009000000000000002"
+	tenantResourceKey = "__tenant"
 )
 
 // blocks are a resource's actions or attribute definitions by key.
@@ -94,6 +97,30 @@ var ResourceAttributes = Routes{
 		"user_attributes.Update (HTTP)", (*Server).updateAttribute,
 	},
 	{"DELETE " + attributePattern, "ResourceAttributes.Delete", (*Server).deleteAttribute},
+}
+
+// TenantAttributes serves the attribute operations permitio_tenant_attribute calls
+// on the built-in __tenant resource: create, and get, update and delete by key or
+// ID. It reuses the generic resource-attribute handlers; the provider package
+// tenant_attributes sends every request itself, through apiclient, so each
+// operation is an HTTP route whose pattern is written out whole.
+var TenantAttributes = Routes{
+	{
+		"POST /v2/schema/{proj_id}/{env_id}/resources/{resource_id}/attributes",
+		"tenant_attributes.Create (HTTP)", (*Server).createAttribute,
+	},
+	{
+		"GET /v2/schema/{proj_id}/{env_id}/resources/{resource_id}/attributes/{attribute_id}",
+		"tenant_attributes.Read (HTTP)", (*Server).getAttribute,
+	},
+	{
+		"PATCH /v2/schema/{proj_id}/{env_id}/resources/{resource_id}/attributes/{attribute_id}",
+		"tenant_attributes.Update (HTTP)", (*Server).updateAttribute,
+	},
+	{
+		"DELETE /v2/schema/{proj_id}/{env_id}/resources/{resource_id}/attributes/{attribute_id}",
+		"tenant_attributes.Delete (HTTP)", (*Server).deleteAttribute,
+	},
 }
 
 func (s *Server) createResource(w http.ResponseWriter, r *http.Request) {
@@ -334,16 +361,20 @@ func (s *Server) pathAttribute(w http.ResponseWriter, r *http.Request) (
 
 // pathResource returns the resource the request path names as the parent of the
 // object it operates on, or writes a 404 and returns false. It knows the built-in
-// __user resource. The caller holds s.mu.
+// __user and __tenant resources. The caller holds s.mu.
 func (s *Server) pathResource(w http.ResponseWriter, r *http.Request) (map[string]any, bool) {
 	return s.parentResource(w, r.PathValue("resource_id"))
 }
 
 // parentResource returns the resource with this key or ID, or writes a 404 and
-// returns false. It knows the built-in __user resource. The caller holds s.mu.
+// returns false. It knows the built-in __user and __tenant resources. The caller
+// holds s.mu.
 func (s *Server) parentResource(w http.ResponseWriter, keyOrID string) (map[string]any, bool) {
 	if keyOrID == userResourceKey || sameID(UserResourceID, keyOrID) {
 		return map[string]any{"key": userResourceKey, "id": UserResourceID}, true
+	}
+	if keyOrID == tenantResourceKey || sameID(TenantResourceID, keyOrID) {
+		return map[string]any{"key": tenantResourceKey, "id": TenantResourceID}, true
 	}
 	resource, ok := s.find(resourceCollection, keyOrID)
 	if !ok {

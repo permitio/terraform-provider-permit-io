@@ -64,6 +64,8 @@ var keyOnlyArguments = map[string][]string{
 	"permitio_proxy_config":   {},
 	"permitio_user_attribute": {},
 	"permitio_tenant":         {},
+	// A tenant attribute's own key, type and description reference nothing.
+	"permitio_tenant_attribute": {},
 	// user_set and resource_set reject an ID only when is_role or is_resource is
 	// true, which this test leaves null; TestKeyOnlyArgumentsFailThePlan checks it.
 	"permitio_condition_set_rule": {},

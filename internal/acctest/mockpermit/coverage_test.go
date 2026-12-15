@@ -46,6 +46,7 @@ var routeSets = map[string]Routes{
 	"RoleDerivationConditions": RoleDerivationConditions,
 	"Roles":                    Roles,
 	"ScopeLookups":             ScopeLookups,
+	"TenantAttributes":         TenantAttributes,
 	"TenantList":               TenantList,
 	"Tenants":                  Tenants,
 	"Users":                    Users,

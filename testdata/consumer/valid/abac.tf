@@ -1,3 +1,10 @@
+# A tenant attribute definition, which ABAC condition sets can reference.
+resource "permitio_tenant_attribute" "tier" {
+  key         = "tier"
+  type        = "string"
+  description = "The tenant's subscription tier"
+}
+
 resource "permitio_user_set" "engineering" {
   key         = "engineering"
   name        = "Engineering"

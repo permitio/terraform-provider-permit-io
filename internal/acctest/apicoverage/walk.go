@@ -34,6 +34,7 @@ import (
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/resources"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/role_derivations"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/roles"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/tenant_attributes"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/user_attributes"
 	"golang.org/x/tools/go/packages"
 	"golang.org/x/tools/go/types/typeutil"
@@ -343,6 +344,10 @@ var providerModels = map[string]reflect.Type{
 	"user_attributes.Create (HTTP)": reflect.TypeFor[*user_attributes.AttributeRead](),
 	"user_attributes.Read (HTTP)":   reflect.TypeFor[*user_attributes.AttributeRead](),
 	"user_attributes.Update (HTTP)": reflect.TypeFor[*user_attributes.AttributeRead](),
+
+	"tenant_attributes.Create (HTTP)": reflect.TypeFor[*tenant_attributes.AttributeRead](),
+	"tenant_attributes.Read (HTTP)":   reflect.TypeFor[*tenant_attributes.AttributeRead](),
+	"tenant_attributes.Update (HTTP)": reflect.TypeFor[*tenant_attributes.AttributeRead](),
 }
 
 // tuplePage is a page of the relationship tuple list as the provider reads it.

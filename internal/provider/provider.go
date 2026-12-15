@@ -46,6 +46,7 @@ import (
 	role_assignments "github.com/permitio/terraform-provider-permit-io/internal/provider/role_assignments"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/role_derivations"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/roles"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/tenant_attributes"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/tenants"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/user_attributes"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/users"
@@ -554,6 +555,7 @@ func (p *PermitProvider) Resources(_ context.Context) []func() resource.Resource
 		role_derivations.NewRoleDerivationResource,
 		tenants.NewTenantResource,
 		user_attributes.NewUserAttributeResource,
+		tenant_attributes.NewTenantAttributeResource,
 		role_assignments.NewRoleAssignmentResource,
 		resource_instances.NewResourceInstanceResource,
 		resource_instance_role_assignments.NewResourceInstanceRoleAssignmentResource,
@@ -580,6 +582,7 @@ func (p *PermitProvider) DataSources(_ context.Context) []func() datasource.Data
 		conditionsets.NewConditionSetDataSource,
 		users.NewUserDataSource,
 		user_attributes.NewUserAttributeDataSource,
+		tenant_attributes.NewTenantAttributeDataSource,
 		api_keys.NewEnvironmentKeyDataSource,
 	}
 }

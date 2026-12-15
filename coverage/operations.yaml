@@ -110,11 +110,11 @@ operations:
   delete_resource_action: {status: inline, surface: [permitio_resource.actions]}
   update_resource_action: {status: inline, surface: [permitio_resource.actions]}
   # Resource Attributes
-  list_resource_attributes: {status: equivalent, surface: [permitio_user_attribute, data.permitio_user_attribute], reason: list-variant}
-  create_resource_attribute: {status: covered, surface: [permitio_user_attribute], calls: ["user_attributes.Create (HTTP)"]}
-  get_resource_attribute: {status: covered, surface: [permitio_user_attribute, data.permitio_user_attribute], calls: ["user_attributes.Read (HTTP)"]}
-  delete_resource_attribute: {status: covered, surface: [permitio_user_attribute], calls: [ResourceAttributes.Delete]}
-  update_resource_attribute: {status: covered, surface: [permitio_user_attribute], calls: ["user_attributes.Update (HTTP)"]}
+  list_resource_attributes: {status: equivalent, surface: [permitio_user_attribute, data.permitio_user_attribute, permitio_tenant_attribute, data.permitio_tenant_attribute], reason: list-variant}
+  create_resource_attribute: {status: covered, surface: [permitio_user_attribute, permitio_tenant_attribute], calls: ["user_attributes.Create (HTTP)", "tenant_attributes.Create (HTTP)"]}
+  get_resource_attribute: {status: covered, surface: [permitio_user_attribute, data.permitio_user_attribute, permitio_tenant_attribute, data.permitio_tenant_attribute], calls: ["user_attributes.Read (HTTP)", "tenant_attributes.Read (HTTP)"]}
+  delete_resource_attribute: {status: covered, surface: [permitio_user_attribute, permitio_tenant_attribute], calls: [ResourceAttributes.Delete, "tenant_attributes.Delete (HTTP)"]}
+  update_resource_attribute: {status: covered, surface: [permitio_user_attribute, permitio_tenant_attribute], calls: ["user_attributes.Update (HTTP)", "tenant_attributes.Update (HTTP)"]}
   # Resource Relations
   list_resource_relations: {status: equivalent, surface: [permitio_relation], reason: list-variant}
   create_resource_relation: {status: covered, surface: [permitio_relation], calls: [ResourceRelations.Create]}
