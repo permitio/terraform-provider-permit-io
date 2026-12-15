@@ -42,7 +42,31 @@ var stepIf = regexp.MustCompile(`^\$\{\{ always\(\)(?: && .+)? \}\}$`)
 
 var slackScript = regexp.MustCompile(`node \.github/scripts/[a-z0-9-]+-slack\.ts`)
 
-var secretRef = regexp.MustCompile(`secrets\.([A-Z0-9_]+)`)
+// secretRef matches a read of a secret by name: secrets.NAME, or secrets[...], which
+// readSecrets refuses.
+var secretRef = regexp.MustCompile(`secrets(?:\.([A-Za-z0-9_]+)|\s*\[)`)
+
+// inheritSecrets matches a reusable workflow call that passes every secret.
+var inheritSecrets = regexp.MustCompile(`secrets:\s*inherit`)
+
+// workflowSecrets are the only secrets the workflows read (the baseline's secrets list):
+// the two Slack webhooks (NOTIF-6) and the acceptance tests' project-level and
+// organization-level Permit keys, repository secrets; and the release key and its
+// passphrase, secrets of the release environment. A secret not listed here is a typo or
+// one the repository does not have, and one listed that nothing reads should be deleted.
+var workflowSecrets = []string{
+	"GPG_PRIVATE_KEY",
+	"PASSPHRASE",
+	"PERMITIO_ORG_API_KEY",
+	"PERMITIO_PROJECT_API_KEY",
+	"SECURITY_SLACK_WEBHOOK_URL",
+	"SLACK_WEBHOOK_URL",
+}
+
+// trustedExpressions are what a simple notice's env may hold besides its webhook: a job's
+// result and the login that started the run, which can neither ping nor link (NOTIF-2).
+var trustedExpressions = regexp.MustCompile(
+	`^\$\{\{ (needs\.[a-z0-9_-]+\.result|github\.actor|github\.repository|github\.workflow) \}\}$`)
 
 type slackStep struct {
 	Name            string            `yaml:"name"`
@@ -56,8 +80,9 @@ type slackStep struct {
 }
 
 type slackJob struct {
-	If    string      `yaml:"if"`
-	Steps []slackStep `yaml:"steps"`
+	If              string      `yaml:"if"`
+	ContinueOnError any         `yaml:"continue-on-error"`
+	Steps           []slackStep `yaml:"steps"`
 }
 
 type slackWorkflow struct {
@@ -129,20 +154,30 @@ func TestSlackScriptStepsFailTheJob(t *testing.T) {
 	}
 }
 
-func TestSlackIsPostedWithTheStandardSecretsOnly(t *testing.T) {
-	for file, workflow := range slackWorkflows(t) {
-		for name, job := range workflow.Jobs {
-			for _, step := range job.Steps {
-				for _, value := range step.Env {
-					for _, match := range secretRef.FindAllStringSubmatch(value, -1) {
-						secret := match[1]
-						if strings.Contains(secret, "SLACK") && !slices.Contains(slackSecrets, secret) {
-							t.Errorf("%s %s %q reads %s; post with one of %v", file, name,
-								step.Name, secret, slackSecrets)
-						}
-					}
-				}
+func TestWorkflowsReadOnlyTheRepositorySecrets(t *testing.T) {
+	read := map[string]bool{}
+	files := readFiles(t, filepath.Join(root, ".github", "workflows"), ".yml")
+	for _, path := range sortedKeys(files) {
+		content := files[path]
+		if inheritSecrets.MatchString(content) {
+			t.Errorf("%s passes every secret to a called workflow; name the ones it needs", path)
+		}
+		for _, match := range secretRef.FindAllStringSubmatch(content, -1) {
+			name := match[1]
+			if name == "" {
+				t.Errorf("%s reads a secret by index; read it as secrets.NAME", path)
+				continue
 			}
+			read[name] = true
+			if !slices.Contains(workflowSecrets, name) {
+				t.Errorf("%s reads secrets.%s, which is not one of %v", path, name,
+					workflowSecrets)
+			}
+		}
+	}
+	for _, name := range workflowSecrets {
+		if !read[name] {
+			t.Errorf("no workflow reads %s; delete the secret and its entry", name)
 		}
 	}
 }
@@ -197,6 +232,16 @@ func checkSimpleNotice(t *testing.T, key string, step slackStep) {
 	if !stepIf.MatchString(step.If) {
 		t.Errorf("%s: if %q does not start with always()", key, step.If)
 	}
+	if strings.Contains(step.Run, "${{") {
+		t.Errorf("%s: run holds an expression; pass it through env", key)
+	}
+	for name, value := range step.Env {
+		if !readsSlackSecret(slackStep{Env: map[string]string{name: value}}) &&
+			!trustedExpressions.MatchString(value) {
+			t.Errorf("%s: env %s is %q, which a simple notice may not carry; one untrusted "+
+				"value makes it a baseline message", key, name, value)
+		}
+	}
 	notice := "::notice title=Slack not configured::"
 	for _, want := range []string{"jq -n", "--fail-with-body", notice} {
 		if !strings.Contains(step.Run, want) {
@@ -210,6 +255,9 @@ func TestNotifyJobsRunOnAlwaysAndEveryStepToo(t *testing.T) {
 		job := notifyJobs(t)[key]
 		if !stepIf.MatchString(job.If) {
 			t.Errorf("%s: if %q does not start with always()", key, job.If)
+		}
+		if job.ContinueOnError != nil {
+			t.Errorf("%s sets continue-on-error; a post Slack refuses must fail the job", key)
 		}
 		posts := 0
 		for _, step := range job.Steps {

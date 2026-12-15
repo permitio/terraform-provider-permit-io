@@ -3,14 +3,14 @@
 // - security-slack.ts: the weekly security message and where TruffleHog's verified
 //   secrets are, in security.yml;
 // - release-slack.ts: the release announcement, or that the release failed, in
-//   python-sdk-publish.yml;
-// - schema-drift-slack.ts: the result of schema-drift.yml;
-// - api-coverage-slack.ts: the result of api-coverage.yml.
+//   release.yml;
+// - api-drift-slack.ts: the result of the API spec drift check, in coverage.yml;
+// - scratch-env-sweep-slack.ts: the result of scratch-env-sweep.yml.
 // slack-previews.ts runs each of them over its cases. The one post not made here is each
 // notify job's last step, in bash, which says the run failed when the script's post did not
 // succeed; run-failed-step.ts runs it for the tests and the previews. Node 24 runs those
 // scripts as they are, stripping the types, and needs no package: fetch, fs and the test
-// runner are Node's own. Only `tsc` comes from package.json, to check the types in CI.
+// runner are Node's own. Only `tsc`, oxlint and oxfmt come from package.json, for CI.
 //
 // The webhook is never printed: only an https://hooks.slack.com/services/ URL with no
 // user, password or port is posted to, and an error names the secret, never its value.
