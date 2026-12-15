@@ -14,11 +14,8 @@ on:
       # creates and deletes each run's scratch environment, and runs the TestAccProjectKey
       # tests; the steps read it as PERMITIO_PROJECT_API_KEY. A pull request from a fork or
       # a Dependabot run passes it empty, and the acceptance steps are skipped
-      # (HAS_PERMIT_SECRETS); every other run needs it. The organization-level key is optional: without it the TestAccOrgKey
-      # tests are skipped (HAS_ORG_KEY).
+      # (HAS_PERMIT_SECRETS); every other run needs it.
       PERMITIO_SDK_CI_PROJECT_API_KEY:
-        required: false
-      PERMITIO_ORG_API_KEY:
         required: false
 
 permissions: {}
@@ -606,9 +603,6 @@ jobs:
         ${{ github.actor != 'dependabot[bot]' &&
         (github.event_name != 'pull_request' ||
         github.event.pull_request.head.repo.full_name == github.repository) }}
-      # The organization-level key is optional: its TestAccOrgKey tests run only when
-      # the secret is set.
-      HAS_ORG_KEY: ${{ secrets.PERMITIO_ORG_API_KEY != '' }}
     steps:
       - name: Explain skipped acceptance tests
         if: env.HAS_PERMIT_SECRETS != 'true'
@@ -663,8 +657,9 @@ jobs:
           RUN_ID: ${{ github.run_id }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
         run: .github/scripts/ci-acc-environment-create.sh
-      # The TestAccProjectKey and TestAccOrgKey tests need their own keys, so the steps
-      # below leave them out by name and run them in steps of their own.
+      # The TestAccProjectKey tests need the project key and run in the next step. The
+      # TestAccOrgKey tests need an organization-level key, which CI is not given: an
+      # organization key can create and delete every project, so they run only by hand.
       - name: Run the acceptance tests
         if: env.HAS_PERMIT_SECRETS == 'true'
         env:
@@ -698,27 +693,6 @@ jobs:
           status=0
           echo "::stop-commands::${token}"
           go test -count=1 -json -cover -coverpkg=./... -run '^TestAccProjectKey' \
-            ./internal/provider/ |
-            "$RUNNER_TEMP/checkgotest" || status=$?
-          echo "::${token}::"
-          exit "$status"
-      - name: Explain skipped organization-key tests
-        if: env.HAS_PERMIT_SECRETS == 'true' && env.HAS_ORG_KEY != 'true'
-        run: >-
-          echo "::notice title=Organization-key tests skipped::PERMITIO_ORG_API_KEY is
-          not set, so the TestAccOrgKey tests did not run."
-      - name: Run the organization-key acceptance tests
-        if: env.HAS_PERMIT_SECRETS == 'true' && env.HAS_ORG_KEY == 'true'
-        env:
-          TF_ACC: "1"
-          PERMITIO_ORG_API_KEY: ${{ secrets.PERMITIO_ORG_API_KEY }}
-          PERMITIO_TIMEOUT: 20
-        run: |
-          # The test output carries Permit API responses, so it prints inside stop-commands.
-          token=$(openssl rand -hex 16)
-          status=0
-          echo "::stop-commands::${token}"
-          go test -count=1 -json -cover -coverpkg=./... -run '^TestAccOrgKey' \
             ./internal/provider/ |
             "$RUNNER_TEMP/checkgotest" || status=$?
           echo "::${token}::"

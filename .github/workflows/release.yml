@@ -81,7 +81,6 @@ jobs:
     uses: ./.github/workflows/checks.yml  # zizmor: ignore[self-repository]
     secrets:
       PERMITIO_SDK_CI_PROJECT_API_KEY: ${{ secrets.PERMITIO_SDK_CI_PROJECT_API_KEY }}
-      PERMITIO_ORG_API_KEY: ${{ secrets.PERMITIO_ORG_API_KEY }}
 
   # Builds the release as it will be published, but unsigned and unpublished.
   build:

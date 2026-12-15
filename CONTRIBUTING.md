@@ -88,7 +88,9 @@ resolve, so Permit never makes it the project's active one. The key must have th
 level, which creating an API key needs. The `TestAccOrgKey` tests configure the provider with an
 organization-level key, which they read from `PERMITIO_ORG_API_KEY`, and create and delete a
 project in its organization. Each fails without its key. CI's acceptance job leaves both out with
-`-skip '^TestAcc(ProjectKey|OrgKey)'` and runs each in a step of its own.
+`-skip '^TestAcc(ProjectKey|OrgKey)'` and runs the `TestAccProjectKey` tests in a step of their
+own. CI has no organization-level key, which could create and delete every project, so the
+`TestAccOrgKey` tests run only by hand.
 
 CI runs the acceptance tests on pushes to `main`, on pull requests from branches of this
 repository, and in a release, on the pinned Terraform version. Each run creates its own
@@ -100,8 +102,7 @@ the run is cancelled (`internal/acctest/scratchenv`). `TestAccProjectKeyEnvironm
 more environment in that project, `tf-acc-<run ID>-<run attempt>-test-env`
 (`TF_ACC_NEW_ENVIRONMENT_KEY`; a random `tfacc-` key outside CI), and the step before the last
 deletes it the same way when the test did not.
-The `TestAccOrgKey` tests run only when the optional repository secret `PERMITIO_ORG_API_KEY` is
-set. An environment the run could not delete is in the next section.
+An environment the run could not delete is in the next section.
 Pull requests from forks and from Dependabot get no key, so the acceptance job skips the tests; a
 maintainer can run them with **Run workflow** on a branch of this repository.
 

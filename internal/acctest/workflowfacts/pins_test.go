@@ -63,7 +63,6 @@ var acceptedLongRuns = map[string]bool{
 	"checks.yml offline Install ${{ matrix.cli }} ${{ matrix.version }}":           true,
 	"checks.yml test Run the acceptance tests":                                     true,
 	"checks.yml test Run the project-key acceptance tests":                         true,
-	"checks.yml test Run the organization-key acceptance tests":                    true,
 	"checks.yml offline Run offline tests":                                         true,
 	"checks.yml prek Install prek":                                                 true,
 	"checks.yml prek Run hooks":                                                    true,
@@ -292,13 +291,18 @@ func TestPinProblemsPlanted(t *testing.T) {
 	}
 }
 
-// The organization-key tests are skipped without their secret, and the run must say so.
-func TestOrganizationKeySkipIsAnnounced(t *testing.T) {
+// CI never runs the organization-key tests: it holds no organization-level key, which
+// could create and delete every project, so the acceptance step leaves them out by name
+// and no step runs them.
+func TestOrganizationKeyTestsDoNotRunInCI(t *testing.T) {
 	workflow := readRepoFile(t, ".github/workflows/checks.yml")
-	if !strings.Contains(workflow, "HAS_ORG_KEY != 'true'") ||
-		!strings.Contains(workflow, "::notice title=Organization-key tests skipped::") {
-		t.Error("checks.yml skips the TestAccOrgKey tests without a notice when " +
-			"PERMITIO_ORG_API_KEY is unset")
+	if !strings.Contains(workflow, "-skip '^TestAcc(ProjectKey|OrgKey)'") {
+		t.Error("checks.yml's acceptance step does not leave out the TestAccOrgKey tests")
+	}
+	for _, read := range []string{"-run '^TestAccOrgKey", "PERMITIO_ORG_API_KEY"} {
+		if strings.Contains(workflow, read) {
+			t.Errorf("checks.yml holds %q; CI must not run the TestAccOrgKey tests", read)
+		}
 	}
 }
 

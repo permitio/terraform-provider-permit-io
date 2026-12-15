@@ -38,7 +38,6 @@ jobs:
       # GitHub gives no secrets to pull requests from forks or to runs whose
       # actor is Dependabot, so those runs get empty values and skip the acceptance tests.
       PERMITIO_SDK_CI_PROJECT_API_KEY: ${{ secrets.PERMITIO_SDK_CI_PROJECT_API_KEY }}
-      PERMITIO_ORG_API_KEY: ${{ secrets.PERMITIO_ORG_API_KEY }}
 
   # Fails unless the call to checks.yml succeeded. It runs whatever happened to that call,
   # since a skipped required check counts as passing. Exits 1 when the call did not

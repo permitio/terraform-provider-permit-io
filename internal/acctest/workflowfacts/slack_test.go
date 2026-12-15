@@ -54,14 +54,12 @@ var inheritSecrets = regexp.MustCompile(`secrets:\s*inherit`)
 
 // workflowSecrets are the only secrets the workflows read (the baseline's secrets list):
 // organization secrets shared with this repository, the two Slack webhooks (NOTIF-6) and
-// the acceptance tests' project-level Permit key; the tests' optional organization-level
-// key, a repository secret; and the release key and its passphrase, secrets of the
-// release environment. A secret not listed here is a typo or one the repository does not
-// have, and one listed that nothing reads should be deleted.
+// the acceptance tests' project-level Permit key; and the release key and its passphrase,
+// secrets of the release environment. A secret not listed here is a typo or one the
+// repository does not have, and one listed that nothing reads should be deleted.
 var workflowSecrets = []string{
 	"GPG_PRIVATE_KEY",
 	"PASSPHRASE",
-	"PERMITIO_ORG_API_KEY",
 	"PERMITIO_RND_SLACK_WEBHOOK_URL",
 	"PERMITIO_SDK_CI_PROJECT_API_KEY",
 	"PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL",
