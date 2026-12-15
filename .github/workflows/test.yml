@@ -35,9 +35,9 @@ jobs:
     # actionlint v1.7.12 rejects the $/ form of a local reusable workflow path.
     uses: ./.github/workflows/checks.yml # zizmor: ignore[self-repository]
     secrets:
-      # GitHub gives no repository secrets to pull requests from forks or to runs whose
+      # GitHub gives no secrets to pull requests from forks or to runs whose
       # actor is Dependabot, so those runs get empty values and skip the acceptance tests.
-      PERMITIO_PROJECT_API_KEY: ${{ secrets.PERMITIO_PROJECT_API_KEY }}
+      PERMITIO_SDK_CI_PROJECT_API_KEY: ${{ secrets.PERMITIO_SDK_CI_PROJECT_API_KEY }}
       PERMITIO_ORG_API_KEY: ${{ secrets.PERMITIO_ORG_API_KEY }}
 
   # Fails unless the call to checks.yml succeeded. It runs whatever happened to that call,

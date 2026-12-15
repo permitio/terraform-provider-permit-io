@@ -10,12 +10,13 @@ name: Checks
 on:
   workflow_call:
     secrets:
-      # The project-level key creates and deletes each run's scratch environment, and runs
-      # the TestAccProjectKey tests. A pull request from a fork or a Dependabot run passes
+      # The project-level key, the organization secret PERMITIO_SDK_CI_PROJECT_API_KEY,
+      # creates and deletes each run's scratch environment, and runs the TestAccProjectKey
+      # tests; the steps read it as PERMITIO_PROJECT_API_KEY. A pull request from a fork or a Dependabot run passes
       # it empty, and the acceptance steps are skipped (HAS_PERMIT_SECRETS); every other
       # run needs it. The organization-level key is optional: without it the TestAccOrgKey
       # tests are skipped (HAS_ORG_KEY).
-      PERMITIO_PROJECT_API_KEY:
+      PERMITIO_SDK_CI_PROJECT_API_KEY:
         required: false
       PERMITIO_ORG_API_KEY:
         required: false
@@ -598,7 +599,7 @@ jobs:
     permissions:
       contents: read
     env:
-      # GitHub gives no repository secrets to pull requests from forks or to runs
+      # GitHub gives no secrets to pull requests from forks or to runs
       # whose actor is Dependabot, whatever the event and re-runs included, so those
       # runs cannot reach the Permit API.
       HAS_PERMIT_SECRETS: >-
@@ -658,7 +659,7 @@ jobs:
       - name: Create the scratch environment
         if: env.HAS_PERMIT_SECRETS == 'true'
         env:
-          PERMITIO_PROJECT_API_KEY: ${{ secrets.PERMITIO_PROJECT_API_KEY }}
+          PERMITIO_PROJECT_API_KEY: ${{ secrets.PERMITIO_SDK_CI_PROJECT_API_KEY }}
           RUN_ID: ${{ github.run_id }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
         run: .github/scripts/ci-acc-environment-create.sh
@@ -687,7 +688,7 @@ jobs:
         if: env.HAS_PERMIT_SECRETS == 'true'
         env:
           TF_ACC: "1"
-          PERMITIO_PROJECT_API_KEY: ${{ secrets.PERMITIO_PROJECT_API_KEY }}
+          PERMITIO_PROJECT_API_KEY: ${{ secrets.PERMITIO_SDK_CI_PROJECT_API_KEY }}
           PERMITIO_TIMEOUT: 20
         run: |
           export TF_ACC_NEW_ENVIRONMENT_KEY="${TF_ACC_ENVIRONMENT_KEY}-env"
@@ -732,7 +733,7 @@ jobs:
         # scratchenv gives up after three minutes, plus the requests in flight.
         timeout-minutes: 6
         env:
-          PERMITIO_PROJECT_API_KEY: ${{ secrets.PERMITIO_PROJECT_API_KEY }}
+          PERMITIO_PROJECT_API_KEY: ${{ secrets.PERMITIO_SDK_CI_PROJECT_API_KEY }}
         run: |
           TF_ACC_ENVIRONMENT_KEY="${TF_ACC_NEW_ENVIRONMENT_KEY}" TF_ACC_ENVIRONMENT_ID="" \
             "$RUNNER_TEMP/scratchenv" delete
@@ -748,7 +749,7 @@ jobs:
         # scratchenv gives up after three minutes, plus the requests in flight.
         timeout-minutes: 6
         env:
-          PERMITIO_PROJECT_API_KEY: ${{ secrets.PERMITIO_PROJECT_API_KEY }}
+          PERMITIO_PROJECT_API_KEY: ${{ secrets.PERMITIO_SDK_CI_PROJECT_API_KEY }}
         run: '"$RUNNER_TEMP/scratchenv" delete'
 
   # The Slack scripts (.github/scripts/*.ts): type check, lint, format, and their tests,

@@ -109,7 +109,7 @@ export function outcome(run: SweepRun): Outcome {
 function noResult(run: SweepRun): string {
   if (run.exit === 2) {
     return (
-      "`PERMITIO_PROJECT_API_KEY` is not set, or the CI project's environments could not " +
+      "`PERMITIO_SDK_CI_PROJECT_API_KEY` is not set, or the CI project's environments could not " +
       "be listed"
     );
   }

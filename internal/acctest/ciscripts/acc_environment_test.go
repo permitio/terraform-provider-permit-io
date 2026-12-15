@@ -248,5 +248,6 @@ func TestCreateAcceptanceEnvironment(t *testing.T) {
 		env := with(accEnv(t, fake), "RUN_ID=42", "RUN_ATTEMPT=3", "PERMITIO_PROJECT_API_KEY=")
 		got := runScript(t, t.TempDir(), createScript, env)
 		wantResult(t, got, 2, "PERMITIO_PROJECT_API_KEY is not set")
+		wantResult(t, got, 2, "organization secret PERMITIO_SDK_CI_PROJECT_API_KEY")
 	})
 }

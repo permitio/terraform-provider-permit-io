@@ -28,7 +28,12 @@ single_line() {
 base=${PERMITIO_API_URL:-https://api.permit.io}
 for name in PERMITIO_PROJECT_API_KEY RUN_ID RUN_ATTEMPT GITHUB_ENV; do
   if [[ -z ${!name:-} ]]; then
-    echo "::error title=Acceptance environment::${name} is not set." >&2
+    hint=""
+    if [[ $name == PERMITIO_PROJECT_API_KEY ]]; then
+      hint=" CI sets it from the organization secret PERMITIO_SDK_CI_PROJECT_API_KEY, which"
+      hint+=" this repository must be given access to."
+    fi
+    echo "::error title=Acceptance environment::${name} is not set.${hint}" >&2
     exit 2
   fi
 done

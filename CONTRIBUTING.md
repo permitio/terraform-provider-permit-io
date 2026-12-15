@@ -92,8 +92,9 @@ project in its organization. Each fails without its key. CI's acceptance job lea
 
 CI runs the acceptance tests on pushes to `main`, on pull requests from branches of this
 repository, and in a release, on the pinned Terraform version. Each run creates its own
-environment, named `tf-acc-<run ID>-<run attempt>-test`, in the project of the repository secret
-`PERMITIO_PROJECT_API_KEY`, which must be a project-level key. The run then runs the tests with
+environment, named `tf-acc-<run ID>-<run attempt>-test`, in the project of the organization
+secret `PERMITIO_SDK_CI_PROJECT_API_KEY`, which must be a project-level key shared with this
+repository; the run's steps read it as `PERMITIO_PROJECT_API_KEY`. The run then runs the tests with
 that environment's key, and deletes the environment in its last step, even when a test fails or
 the run is cancelled (`internal/acctest/scratchenv`). `TestAccProjectKeyEnvironment` creates one
 more environment in that project, `tf-acc-<run ID>-<run attempt>-test-env`
@@ -128,7 +129,8 @@ What to do:
   delete step for why the runs leave environments behind.
 - **Could not all be deleted**: the job summary names each one with what the API answered. Run
   the workflow again; an environment that stays needs deleting in the Permit app.
-- **Did not complete**: read the run's log. `PERMITIO_PROJECT_API_KEY` must be a project-level
+- **Did not complete**: read the run's log. The organization secret
+  `PERMITIO_SDK_CI_PROJECT_API_KEY` must be shared with this repository and be a project-level
   key of the CI project.
 
 ## Pull requests

@@ -73,7 +73,7 @@ jobs:
       - name: Sweep
         id: sweep
         env:
-          PERMITIO_PROJECT_API_KEY: ${{ secrets.PERMITIO_PROJECT_API_KEY }}
+          PERMITIO_PROJECT_API_KEY: ${{ secrets.PERMITIO_SDK_CI_PROJECT_API_KEY }}
           SCRATCH_ENV_DELETE: >-
             ${{ (github.event_name == 'workflow_dispatch' && inputs.delete) ||
             (github.event_name == 'schedule' && vars.SCRATCH_ENV_SWEEP == 'delete') }}

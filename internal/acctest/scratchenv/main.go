@@ -114,7 +114,8 @@ func (a answer) notFound() bool { return a.err == nil && a.status == http.Status
 func newAPI(env func(string) string, c clock, out io.Writer) (*api, error) {
 	key := env("PERMITIO_PROJECT_API_KEY")
 	if key == "" {
-		return nil, errors.New("PERMITIO_PROJECT_API_KEY is not set")
+		return nil, errors.New("PERMITIO_PROJECT_API_KEY is not set; CI sets it from the " +
+			"organization secret PERMITIO_SDK_CI_PROJECT_API_KEY")
 	}
 	base := env("PERMITIO_API_URL")
 	if base == "" {
