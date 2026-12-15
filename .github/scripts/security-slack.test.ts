@@ -405,6 +405,14 @@ describe("buildScanMessage", () => {
     );
   });
 
+  it("does not link an alert page whose URL holds a |, which would end the link", () => {
+    // The URL parser leaves a | as it is, so only the character check stops it.
+    const piped = { ...alert("HIGH"), url: `${REPO_URL}/security/dependabot/7|x` };
+    const { payload } = message(run({ dependabotAlerts: { state: "read", value: [piped] } }));
+    const list = blockTexts(payload).find((text) => text.startsWith("*HIGH/CRITICAL"));
+    assert.ok(list !== undefined && !list.includes("<"), list);
+  });
+
   // Each part that failed, was cancelled or did not run: the phrase the alert gives it,
   // its field, and what that field says.
   const failures: [string, ScanRun, string, (typeof FIELDS)[number], string][] = [
