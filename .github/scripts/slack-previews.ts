@@ -16,6 +16,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { main as apiDriftMain } from "./api-drift-slack.ts";
+import { main as sweepMain } from "./scratch-env-sweep-slack.ts";
 import { main as releaseMain } from "./release-slack.ts";
 import { runFailedStep } from "./run-failed-step.ts";
 import { main as securityMain } from "./security-slack.ts";
@@ -412,6 +413,73 @@ export const MESSAGES: readonly PreviewMessage[] = [
           "job's last step posts this with bash, jq and curl.",
         env: { DRIFT_RESULT: "success" },
         main: runFailedStep("coverage.yml"),
+      },
+    ],
+  },
+  {
+    message: "scratch-env-sweep",
+    channel: "rnd",
+    secretName: "SLACK_WEBHOOK_URL",
+    main: sweepMain,
+    env: {
+      GITHUB_EVENT_NAME: "schedule",
+      SWEEP_RESULT: "success",
+      SWEEP_EXIT: "0",
+      FOUND: "0",
+      DELETED: "0",
+      FAILED: "0",
+      MODE: "dry-run",
+      MAX_AGE_HOURS: "6",
+    },
+    cases: [
+      {
+        case: "nothing-found",
+        when: "A scheduled sweep found no leftover, so the notify job does not run.",
+      },
+      {
+        case: "none-found-manual",
+        when: "A manual sweep found no leftover.",
+        env: { GITHUB_EVENT_NAME: "workflow_dispatch" },
+      },
+      {
+        case: "found",
+        when: "The sweep found leftovers and only listed them (the default).",
+        env: { FOUND: "3" },
+      },
+      {
+        case: "deleted",
+        when: "The sweep was asked to delete, and deleted every leftover it found.",
+        env: { FOUND: "3", DELETED: "3", MODE: "delete" },
+      },
+      {
+        case: "could-not-delete",
+        when: "A leftover it tried to delete may still exist (scratchenv exit 1).",
+        env: {
+          SWEEP_RESULT: "failure",
+          SWEEP_EXIT: "1",
+          FOUND: "3",
+          DELETED: "2",
+          FAILED: "1",
+          MODE: "delete",
+        },
+      },
+      {
+        case: "did-not-run",
+        when: "The sweep could not list the environments (scratchenv exit 2).",
+        env: {
+          SWEEP_RESULT: "failure",
+          SWEEP_EXIT: "2",
+          FOUND: undefined,
+          DELETED: undefined,
+          FAILED: undefined,
+        },
+      },
+      {
+        case: "fallback",
+        when:
+          "The post above did not succeed, here because Node could not be set up, so the " +
+          "job's last step posts this with bash, jq and curl.",
+        main: runFailedStep("scratch-env-sweep.yml"),
       },
     ],
   },

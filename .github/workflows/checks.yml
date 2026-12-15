@@ -641,13 +641,19 @@ jobs:
       - run: go mod download
         if: env.HAS_PERMIT_SECRETS == 'true'
       # checkgotest fails a test step in which a test fails or skips, such as every
-      # acceptance test when TF_ACC is not set, or in which no test runs.
-      - name: Build checkgotest
+      # acceptance test when TF_ACC is not set, or in which no test runs. scratchenv
+      # deletes the scratch environment in the job's last step; it is built here, before
+      # the environment exists, so that step does not depend on a build.
+      - name: Build checkgotest and scratchenv
         if: env.HAS_PERMIT_SECRETS == 'true'
-        run: go build -o "$RUNNER_TEMP/checkgotest" ./internal/acctest/checkgotest
-      # Exports the environment's key to the steps after it as PERMITIO_API_KEY, and the
-      # environment's and its project's IDs as TF_ACC_ENVIRONMENT_ID and TF_ACC_PROJECT_ID
-      # for the delete step. The key is masked in the log.
+        run: |
+          go build -o "$RUNNER_TEMP/checkgotest" ./internal/acctest/checkgotest
+          go build -o "$RUNNER_TEMP/scratchenv" ./internal/acctest/scratchenv
+      # Records the project's ID and the environment's key (tf-acc-<run id>-<attempt>-test)
+      # as TF_ACC_PROJECT_ID and TF_ACC_ENVIRONMENT_KEY before it sends the create request,
+      # and the environment's ID as TF_ACC_ENVIRONMENT_ID once the API's answer names it, for
+      # the delete step. Exports the environment's API key to the steps after it as
+      # PERMITIO_API_KEY, masked in the log.
       - name: Create the scratch environment
         if: env.HAS_PERMIT_SECRETS == 'true'
         env:
@@ -709,14 +715,20 @@ jobs:
             "$RUNNER_TEMP/checkgotest" || status=$?
           echo "::${token}::"
           exit "$status"
-      # Runs after a failed test too, and after a failed create step that already recorded
-      # the environment's ID. A failure here is a warning, and the weekly sweep removes an
-      # environment that a failed delete leaves behind.
+      # Runs after a failed or cancelled step too, once the create step recorded the key.
+      # scratchenv deletes the environment by ID, or by key when there is no ID or the ID
+      # finds none, sends a request again on no answer, 408, 429 or 5xx, and checks that a
+      # GET by each answers 404. An environment that may still exist is a warning, a line
+      # in the job summary and a failed step; the job goes on (continue-on-error), as it
+      # says nothing about the provider, and scratch-env-sweep.yml lists the leftover.
       - name: Delete the scratch environment
-        if: always() && env.TF_ACC_ENVIRONMENT_ID != ''
+        if: always() && env.TF_ACC_ENVIRONMENT_KEY != ''
+        continue-on-error: true
+        # scratchenv gives up after three minutes, plus the requests in flight.
+        timeout-minutes: 6
         env:
           PERMITIO_PROJECT_API_KEY: ${{ secrets.PERMITIO_PROJECT_API_KEY }}
-        run: .github/scripts/ci-acc-environment-delete.sh
+        run: '"$RUNNER_TEMP/scratchenv" delete'
 
   # The Slack scripts (.github/scripts/*.ts): type check, lint, format, and their tests,
   # which also check that testdata/slack-previews holds what each script posts today and

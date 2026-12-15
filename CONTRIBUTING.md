@@ -92,17 +92,41 @@ project in its organization. Each fails without its key. CI's acceptance job lea
 
 CI runs the acceptance tests on pushes to `main`, on pull requests from branches of this
 repository, and in a release, on the pinned Terraform version. Each run creates its own
-environment, named `tf-acc-<run ID>-<run attempt>`, in the project of the repository secret
+environment, named `tf-acc-<run ID>-<run attempt>-test`, in the project of the repository secret
 `PERMITIO_PROJECT_API_KEY`, which must be a project-level key. The run then runs the tests with
-that environment's key, and deletes the environment in its last step, even when a test fails.
+that environment's key, and deletes the environment in its last step, even when a test fails or
+the run is cancelled (`internal/acctest/scratchenv`).
 The `TestAccOrgKey` tests run only when the optional repository secret `PERMITIO_ORG_API_KEY` is
-set. `acc-sweeper.yml` runs weekly and deletes the environments named `tf-acc-<run ID>-<run
-attempt>` more than a day old, so an environment that a failed delete left behind does not stay;
-it deletes no other environment, other `tf-acc-` keys included. A failed sweep posts to Slack.
-With **Run workflow**, setting `dry_run` lists the environments the sweep would delete and deletes
-none.
+set. An environment the run could not delete is in the next section.
 Pull requests from forks and from Dependabot get no key, so the acceptance job skips the tests; a
 maintainer can run them with **Run workflow** on a branch of this repository.
+
+### Leftover scratch environments
+
+The delete step deletes the run's environment by ID, or by key when the ID finds none, sends a
+request again on no answer, 408, 429 or 5xx for about three minutes, and checks that a GET by ID
+and by key both answer 404. When the environment may still exist, the step fails with a warning
+that says what the API answered and a line in the job summary; the job goes on.
+
+`scratch-env-sweep.yml` runs every day. It lists the environments of the project whose key has
+the form above (`^tf-acc-[0-9]+(-[a-z0-9]+)+$`, the older `tf-acc-<run ID>-<run attempt>`
+included) and that are older than 6 hours, which no run can still be using. It touches no other
+environment. By default it only lists them in its job summary; it deletes them on a **Run
+workflow** with `delete` ticked, and on every scheduled run once the repository variable
+`SCRATCH_ENV_SWEEP` is `delete`. A scheduled run that finds a leftover or does not pass, and every
+manual run, posts the counts to Slack (`SLACK_WEBHOOK_URL`).
+
+What to do:
+
+- **Found, none deleted**: read the job summary. If the environments there are leftovers, run the
+  workflow with `delete` ticked, or set `SCRATCH_ENV_SWEEP` to `delete` so the daily run deletes
+  them.
+- **Deleted**: nothing. If it happens every day, look at the warnings of the acceptance job's
+  delete step for why the runs leave environments behind.
+- **Could not all be deleted**: the job summary names each one with what the API answered. Run
+  the workflow again; an environment that stays needs deleting in the Permit app.
+- **Did not complete**: read the run's log. `PERMITIO_PROJECT_API_KEY` must be a project-level
+  key of the CI project.
 
 ## Pull requests
 

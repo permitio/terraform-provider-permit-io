@@ -6,13 +6,21 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { fillExpressions, runFailedStep } from "./run-failed-step.ts";
-import { ended, JOB_RESULTS, type SlackPayload, TRUNCATED, validatePayload } from "./slack.ts";
+import {
+  ended,
+  JOB_RESULTS,
+  type SlackPayload,
+  TRUNCATED,
+  UPSTREAM_REPOSITORY as UPSTREAM,
+  validatePayload,
+} from "./slack.ts";
 import { posted, recordingIo, RUNNER_ENV, WEBHOOK } from "./slack-testing.ts";
 
 const WORKFLOWS = [
   { file: "security.yml", secret: "SECURITY_SLACK_WEBHOOK_URL", shows: "GITHUB_REF_NAME" },
   { file: "release.yml", secret: "SLACK_WEBHOOK_URL", shows: "GITHUB_REF_NAME" },
   { file: "coverage.yml", secret: "SLACK_WEBHOOK_URL", shows: "GITHUB_REF_NAME" },
+  { file: "scratch-env-sweep.yml", secret: "SLACK_WEBHOOK_URL", shows: "GITHUB_REF_NAME" },
 ] as const;
 
 const BASE_ENV = {
@@ -20,6 +28,7 @@ const BASE_ENV = {
   GITHUB_EVENT_NAME: "schedule",
   PUBLISH_RESULT: "failure",
   DRIFT_RESULT: "failure",
+  SWEEP_RESULT: "failure",
 };
 
 const RUN_LINK =
@@ -98,7 +107,7 @@ describe("the post that the run failed", () => {
       });
     }
 
-    it(`${file}: fails without its webhook on permitio/terraform-provider-permit-io, and posts nothing`, async () => {
+    it(`${file}: fails without its webhook on ${UPSTREAM}, and posts nothing`, async () => {
       const { status, payloads, lines } = await runStep(file, {});
 
       assert.equal(status, 1);

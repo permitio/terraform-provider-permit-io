@@ -22,10 +22,6 @@ const fakeProject = "project-1"
 // other key gets a 401.
 const fakeProjectKey = "permit_key_project"
 
-// fakePageSize is how many environments the fake puts on a page. It is less than the
-// per_page the sweep asks for, so a sweep that reads one page misses environments.
-const fakePageSize = 2
-
 // fakeEnv is one environment the fake holds. createdAt is the created_at the API sends: a
 // timestamp string as the API writes it, or nil.
 type fakeEnv struct {
@@ -41,20 +37,15 @@ func apiTime(t time.Time) string {
 	return t.Format("2006-01-02T15:04:05-07:00")
 }
 
-// fakePermit serves the environment routes of the Permit API that the acceptance
-// scripts send: read the scope of the key, create and list the environments of a
-// project, read an environment's key, and delete an environment. Its environments are
+// fakePermit serves the routes of the Permit API that ci-acc-environment-create.sh sends:
+// read the scope of the key, create an environment in a project, and read an environment's
+// key. Its environments are
 // kept in memory, and a test sets up the ones it needs with add before the scripts run.
 type fakePermit struct {
 	mu sync.Mutex
 	// envs are the environments in creation order.
 	envs   []fakeEnv
 	nextID int
-	// deleteStatus answers a DELETE of the environment with that ID with that status
-	// and keeps the environment.
-	deleteStatus map[string]int
-	// listBody, when set, is the body of every list answer in place of a page.
-	listBody string
 	// omitSecret leaves the secret out of the environment key's answer.
 	omitSecret bool
 	// keyStatus, when set, is the status of the environment key's answer in place of 200.
@@ -63,6 +54,8 @@ type fakePermit struct {
 	createStatus int
 	// idValue, when set, is the ID of the created environment in place of the generated one.
 	idValue string
+	// answerKey, when set, is the key the create answer names in place of the one created.
+	answerKey string
 	// secretValue, when set, is the secret in the environment key's answer in place of the
 	// generated one.
 	secretValue string
@@ -76,12 +69,10 @@ type fakePermit struct {
 // newFakePermit starts a fake that the test stops when it ends.
 func newFakePermit(t *testing.T) *fakePermit {
 	t.Helper()
-	fake := &fakePermit{deleteStatus: map[string]int{}}
+	fake := &fakePermit{}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v2/api-key/scope", fake.scope)
 	mux.HandleFunc("POST /v2/projects/{project}/envs", fake.create)
-	mux.HandleFunc("GET /v2/projects/{project}/envs", fake.list)
-	mux.HandleFunc("DELETE /v2/projects/{project}/envs/{env}", fake.remove)
 	mux.HandleFunc("GET /v2/api-key/{project}/{env}", fake.envKey)
 	fake.server = httptest.NewServer(mux)
 	t.Cleanup(fake.server.Close)
@@ -107,13 +98,6 @@ func (f *fakePermit) add(key string, age time.Duration) string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.addLocked(key, apiTime(time.Now().Add(-age).UTC())).id
-}
-
-// addRaw stores an environment whose created_at is createdAt as given.
-func (f *fakePermit) addRaw(key string, createdAt any) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.addLocked(key, createdAt)
 }
 
 // keys returns the keys of the environments the fake holds, in creation order.
@@ -224,62 +208,11 @@ func (f *fakePermit) create(w http.ResponseWriter, r *http.Request) {
 	if f.createStatus != 0 {
 		status = f.createStatus
 	}
-	writeJSON(w, status, map[string]any{
-		"id": env.id, "key": env.key, "created_at": env.createdAt,
-	})
-}
-
-// list answers with one page of environments: per_page of them at most, and at most
-// fakePageSize, from the page number. A page past the last one is an empty array.
-func (f *fakePermit) list(w http.ResponseWriter, r *http.Request) {
-	if !authorized(w, r) {
-		return
+	key := env.key
+	if f.answerKey != "" {
+		key = f.answerKey
 	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.listBody != "" {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = fmt.Fprint(w, f.listBody)
-		return
-	}
-	page, err := strconv.Atoi(r.URL.Query().Get("page"))
-	if err != nil || page < 1 {
-		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"detail": "page"})
-		return
-	}
-	size := fakePageSize
-	if perPage, err := strconv.Atoi(r.URL.Query().Get("per_page")); err == nil && perPage < size {
-		size = perPage
-	}
-	items := []map[string]any{}
-	for i := (page - 1) * size; i < min(page*size, len(f.envs)); i++ {
-		items = append(items, map[string]any{
-			"id": f.envs[i].id, "key": f.envs[i].key, "created_at": f.envs[i].createdAt,
-		})
-	}
-	writeJSON(w, http.StatusOK, items)
-}
-
-// remove deletes the environment, unless deleteStatus names its ID, in which case it
-// answers that status and keeps the environment.
-func (f *fakePermit) remove(w http.ResponseWriter, r *http.Request) {
-	if !authorized(w, r) {
-		return
-	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	ref := r.PathValue("env")
-	if status, failing := f.deleteStatus[ref]; failing {
-		writeJSON(w, status, map[string]string{"detail": "delete refused"})
-		return
-	}
-	i := f.indexLocked(ref)
-	if i < 0 {
-		writeJSON(w, http.StatusNotFound, map[string]string{"detail": "environment not found"})
-		return
-	}
-	f.envs = append(f.envs[:i], f.envs[i+1:]...)
-	w.WriteHeader(http.StatusNoContent)
+	writeJSON(w, status, map[string]any{"id": env.id, "key": key, "created_at": env.createdAt})
 }
 
 // envKey answers with the environment's own key: its ID and, unless omitSecret is set,

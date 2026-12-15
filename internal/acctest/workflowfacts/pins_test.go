@@ -15,14 +15,14 @@ import (
 // triggers pins the events that start each workflow, by file name. A workflow that is
 // not listed fails, so a new trigger is a deliberate change here.
 var triggers = map[string][]string{
-	"acc-sweeper.yml": {"schedule", "workflow_dispatch"},
-	"coverage.yml":    {"schedule", "workflow_dispatch"},
-	"mutation.yml":    {"pull_request", "schedule", "workflow_dispatch"},
-	"checks.yml":      {"workflow_call"},
-	"release.yml":     {"push"},
-	"security.yml":    {"schedule", "workflow_dispatch"},
-	"skill.yml":       {"workflow_call"},
-	"test.yml":        {"pull_request", "push", "workflow_dispatch"},
+	"coverage.yml":          {"schedule", "workflow_dispatch"},
+	"mutation.yml":          {"pull_request", "schedule", "workflow_dispatch"},
+	"checks.yml":            {"workflow_call"},
+	"release.yml":           {"push"},
+	"scratch-env-sweep.yml": {"schedule", "workflow_dispatch"},
+	"security.yml":          {"schedule", "workflow_dispatch"},
+	"skill.yml":             {"workflow_call"},
+	"test.yml":              {"pull_request", "push", "workflow_dispatch"},
 }
 
 // maxShortRun is the most lines a run block can have before it must be a script under
@@ -39,14 +39,17 @@ const maxShortRun = 5
 // from the checkout (run-failed-step.test.ts runs it from each workflow), and the simple
 // notice is one fixed sentence with no script, as the repo standard words it.
 var acceptedLongRuns = map[string]bool{
-	"security.yml source Scan the source":                                          true,
-	"security.yml release Download the latest release":                             true,
-	"security.yml release Scan the latest release":                                 true,
-	"security.yml notify Read the open Dependabot alerts":                          true,
-	"security.yml notify Read the open code scanning alerts":                       true,
-	"security.yml notify Post that the run failed":                                 true,
-	"coverage.yml notify Post that the run failed":                                 true,
-	"release.yml notify Post that the run failed":                                  true,
+	"security.yml source Scan the source":                    true,
+	"security.yml release Download the latest release":       true,
+	"security.yml release Scan the latest release":           true,
+	"security.yml notify Read the open Dependabot alerts":    true,
+	"security.yml notify Read the open code scanning alerts": true,
+	"security.yml notify Post that the run failed":           true,
+	"coverage.yml notify Post that the run failed":           true,
+	"release.yml notify Post that the run failed":            true,
+	"scratch-env-sweep.yml notify Post that the run failed":  true,
+	// The baseline's sweep step: the mode, the sweep, and its exit code as an output.
+	"scratch-env-sweep.yml sweep Sweep":                                            true,
 	"test.yml ci Post that the checks failed on main":                              true,
 	"coverage.yml drift Check the live spec":                                       true,
 	"mutation.yml mutation Install Terraform":                                      true,

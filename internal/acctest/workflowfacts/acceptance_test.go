@@ -7,10 +7,14 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-// acceptanceStep is one step of the acceptance job in checks.yml: its name and condition.
+// acceptanceStep is one step of the acceptance job in checks.yml: its name, condition,
+// whether a failure fails the job, its time limit and its command.
 type acceptanceStep struct {
-	Name string `yaml:"name"`
-	If   string `yaml:"if"`
+	Name            string `yaml:"name"`
+	If              string `yaml:"if"`
+	ContinueOnError bool   `yaml:"continue-on-error"`
+	TimeoutMinutes  int    `yaml:"timeout-minutes"`
+	Run             string `yaml:"run"`
 }
 
 // acceptanceSteps is the part of checks.yml that TestScratchEnvironmentIsDeletedAfterAFailure
@@ -33,8 +37,9 @@ func indexOfStep(steps []acceptanceStep, name string) int {
 
 // TestScratchEnvironmentIsDeletedAfterAFailure fails when the scratch environment is not
 // created before every acceptance test step and deleted after them, or when the delete
-// step does not run after a failed test. A run that fails a test must still delete the
-// environment it created.
+// step does not run after a failed test, does not gate on the key the create step records
+// before its request, fails the job, or has no time limit above scratchenv's three minutes.
+// A run that fails a test must still delete the environment it created.
 func TestScratchEnvironmentIsDeletedAfterAFailure(t *testing.T) {
 	var workflow acceptanceSteps
 	content := readRepoFile(t, ".github/workflows/checks.yml")
@@ -70,7 +75,18 @@ func TestScratchEnvironmentIsDeletedAfterAFailure(t *testing.T) {
 	if !strings.Contains(deleteIf, "always()") {
 		t.Errorf("the delete step's condition %q does not run after a failed test", deleteIf)
 	}
-	if !strings.Contains(deleteIf, "env.TF_ACC_ENVIRONMENT_ID != ''") {
-		t.Errorf("the delete step's condition %q does not gate on the recorded environment ID", deleteIf)
+	if !strings.Contains(deleteIf, "env.TF_ACC_ENVIRONMENT_KEY != ''") {
+		t.Errorf("the delete step's condition %q does not gate on the recorded key", deleteIf)
+	}
+	deleteStep := steps[deleteAt]
+	if !deleteStep.ContinueOnError {
+		t.Error("a leftover fails the job: the delete step has no continue-on-error")
+	}
+	if deleteStep.TimeoutMinutes <= 3 {
+		t.Errorf("the delete step's timeout-minutes %d is not above scratchenv's 3 minutes",
+			deleteStep.TimeoutMinutes)
+	}
+	if !strings.Contains(deleteStep.Run, "scratchenv\" delete") {
+		t.Errorf("the delete step runs %q, not scratchenv delete", deleteStep.Run)
 	}
 }

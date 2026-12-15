@@ -4,12 +4,8 @@ package scripts
 
 import (
 	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -148,85 +144,6 @@ func assertContains(t *testing.T, text, want string) {
 	t.Helper()
 	if !strings.Contains(text, want) {
 		t.Errorf("text does not contain %q:\n%s", want, text)
-	}
-}
-
-// slackServer answers each post with status and body, and sends the text of each
-// posted message to the channel it returns.
-func slackServer(t *testing.T, status int, body string) (*httptest.Server, chan string) {
-	t.Helper()
-	posted := make(chan string, 1)
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		data, err := io.ReadAll(r.Body)
-		if err != nil {
-			t.Errorf("read the post: %v", err)
-		}
-		var payload struct {
-			Text string `json:"text"`
-		}
-		if err := json.Unmarshal(data, &payload); err != nil {
-			t.Errorf("the post is not a JSON object with text: %v", err)
-		}
-		posted <- payload.Text
-		w.WriteHeader(status)
-		_, _ = io.WriteString(w, body)
-	}))
-	t.Cleanup(server.Close)
-	return server, posted
-}
-
-func TestPostSlackSendsTheFileAsText(t *testing.T) {
-	server, posted := slackServer(t, http.StatusOK, "ok")
-	file := writeFile(t, t.TempDir(), "slack.txt", "line one\nline two\n")
-	got := run(t, "", "report-post-slack.sh",
-		map[string]string{"SLACK_WEBHOOK_URL": server.URL + "/hook"}, file)
-	if got.code != 0 {
-		t.Fatalf("exit %d, want 0", got.code)
-	}
-	if text := <-posted; text != "line one\nline two\n" {
-		t.Errorf("posted text %q, want the file's text", text)
-	}
-	assertContains(t, got.stdout, "Posted the message to Slack.")
-}
-
-func TestPostSlackFailsWhenSlackDoesNotAnswerOK(t *testing.T) {
-	server, _ := slackServer(t, http.StatusOK, "invalid_token")
-	file := writeFile(t, t.TempDir(), "slack.txt", "message\n")
-	got := run(t, "", "report-post-slack.sh",
-		map[string]string{"SLACK_WEBHOOK_URL": server.URL + "/hook"}, file)
-	if got.code != 1 {
-		t.Fatalf("exit %d, want 1", got.code)
-	}
-	assertContains(t, got.stdout, "::error title=Slack::Slack did not accept the message")
-	assertContains(t, got.stdout, "'invalid_token'")
-}
-
-func TestPostSlackFailsWhenTheRequestFails(t *testing.T) {
-	server, _ := slackServer(t, http.StatusBadRequest, "no_service")
-	file := writeFile(t, t.TempDir(), "slack.txt", "message\n")
-	got := run(t, "", "report-post-slack.sh",
-		map[string]string{"SLACK_WEBHOOK_URL": server.URL + "/hook"}, file)
-	if got.code != 1 {
-		t.Fatalf("exit %d, want 1", got.code)
-	}
-	assertContains(t, got.stdout, "::error title=Slack::")
-}
-
-func TestPostSlackNamesTheSecretWhenTheURLIsEmpty(t *testing.T) {
-	file := writeFile(t, t.TempDir(), "slack.txt", "message\n")
-	got := run(t, "", "report-post-slack.sh",
-		map[string]string{"SLACK_WEBHOOK_URL": "", "SECRET_NAME": "SECURITY_SLACK_WEBHOOK_URL"},
-		file)
-	if got.code != 1 {
-		t.Fatalf("exit %d, want 1", got.code)
-	}
-	assertContains(t, got.stdout, "SECURITY_SLACK_WEBHOOK_URL is not set")
-}
-
-func TestPostSlackNeedsAFile(t *testing.T) {
-	got := run(t, "", "report-post-slack.sh", nil, filepath.Join(t.TempDir(), "missing"))
-	if got.code != 2 {
-		t.Fatalf("exit %d, want 2", got.code)
 	}
 }
 
