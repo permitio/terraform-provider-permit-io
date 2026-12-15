@@ -3,9 +3,9 @@
 # reports how it drifted from the vendored coverage/openapi.json, leaving
 # descriptions, summaries, titles and examples aside, and runs the coverage check
 # against it. The result goes to the job summary, and the notify job posts it to Slack
-# through the SLACK_WEBHOOK_URL secret (.github/scripts/api-drift-slack.ts). The drift job
-# fails when the check did not run; drift and untriaged operations are reported, not
-# failed on.
+# through the organization secret PERMITIO_RND_SLACK_WEBHOOK_URL
+# (.github/scripts/api-drift-slack.ts). The drift job fails when the check did not run;
+# drift and untriaged operations are reported, not failed on.
 # Drift is fixed by a pull request that updates the vendored spec and its lock and
 # triages the changes; CLAUDE.md says how.
 name: Weekly API spec drift check
@@ -92,7 +92,7 @@ jobs:
         env:
           DRIFT_RESULT: ${{ needs.drift.result }}
           DRIFT_STATUS: ${{ needs.drift.outputs.status }}
-          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          PERMITIO_RND_SLACK_WEBHOOK_URL: ${{ secrets.PERMITIO_RND_SLACK_WEBHOOK_URL }}
         run: node .github/scripts/api-drift-slack.ts
 
       # The post above did not succeed: the checkout or Node failed, the script could not
@@ -108,8 +108,8 @@ jobs:
         if: ${{ always() && steps.post.outcome != 'success' }}
         shell: bash
         env:
-          WEBHOOK: ${{ secrets.SLACK_WEBHOOK_URL }}
-          SECRET_NAME: SLACK_WEBHOOK_URL
+          WEBHOOK: ${{ secrets.PERMITIO_RND_SLACK_WEBHOOK_URL }}
+          SECRET_NAME: PERMITIO_RND_SLACK_WEBHOOK_URL
           TITLE: ":rotating_light: API spec drift alert: the API spec drift workflow failed"
           DETAIL: >-
             The API spec drift check of ${{ github.repository }} (${{ github.ref_name }})

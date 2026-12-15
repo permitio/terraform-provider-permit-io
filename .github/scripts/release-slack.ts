@@ -10,7 +10,7 @@
 //   marks each job that failed, was cancelled or did not run with :x:.
 //
 // Input, through the environment:
-// - SLACK_WEBHOOK_URL: the R&D channel's incoming webhook,
+// - PERMITIO_RND_SLACK_WEBHOOK_URL: the R&D channel's incoming webhook,
 //   https://hooks.slack.com/services/... When it is not set, slack.ts's runStep fails the
 //   step on the upstream repository, and skips the post with a notice on a fork.
 // - TAG_RESULT, TESTS_RESULT, BUILD_RESULT, SCAN_RESULT, ARTIFACTS_RESULT, ATTEST_RESULT,
@@ -21,7 +21,7 @@
 //   GITHUB_EVENT_NAME come from the runner.
 //
 // Exit codes: 0 posted, or no webhook on a fork (a notice); 1 Slack did not take the
-// message, SLACK_WEBHOOK_URL is not a Slack webhook, or it is not set on the upstream
+// message, PERMITIO_RND_SLACK_WEBHOOK_URL is not a Slack webhook, or it is not set on the upstream
 // repository; 2 an input is missing or invalid. On 1 or 2 the workflow's next step posts
 // that the release workflow failed, without this script. No job needs the notify job, so
 // none of these can stop the release.
@@ -47,7 +47,7 @@ import {
   type SlackPayload,
 } from "./slack.ts";
 
-export const SECRET_NAME = "SLACK_WEBHOOK_URL";
+export const SECRET_NAME = "PERMITIO_RND_SLACK_WEBHOOK_URL";
 const PROVIDER = "terraform-provider-permit-io";
 const REGISTRY = "https://registry.terraform.io/providers/permitio/permit-io";
 
@@ -245,8 +245,8 @@ export function buildMessage(env: Env): Message {
   const common = {
     secretName: SECRET_NAME,
     notConfigured:
-      `${SECRET_NAME} is not set on this repository, so the release's outcome was not ` +
-      "posted. Add the secret to post it.",
+      `${SECRET_NAME} is not shared with this repository, so the release's outcome was not ` +
+      "posted. Share the organization secret with this repository to post it.",
   };
   if (passed) {
     return { ...common, payload: buildReleasePayload(release), what: "the release announcement" };

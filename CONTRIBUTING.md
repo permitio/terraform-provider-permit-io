@@ -118,7 +118,7 @@ included) and that are older than 6 hours, which no run can still be using. It t
 environment. By default it only lists them in its job summary; it deletes them on a **Run
 workflow** with `delete` ticked, and on every scheduled run once the repository variable
 `SCRATCH_ENV_SWEEP` is `delete`. A scheduled run that finds a leftover or does not pass, and every
-manual run, posts the counts to Slack (`SLACK_WEBHOOK_URL`).
+manual run, posts the counts to Slack (`PERMITIO_RND_SLACK_WEBHOOK_URL`).
 
 What to do:
 

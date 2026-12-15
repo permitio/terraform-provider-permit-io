@@ -409,7 +409,7 @@ jobs:
           VERIFY_RESULT: ${{ needs.verify.result }}
           RELEASE_TAG: ${{ github.ref_name }}
           LATEST_TAG: ${{ steps.latest.outputs.tag }}
-          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          PERMITIO_RND_SLACK_WEBHOOK_URL: ${{ secrets.PERMITIO_RND_SLACK_WEBHOOK_URL }}
         run: node .github/scripts/release-slack.ts
 
       # The post above did not succeed: the checkout or Node failed, the script could not
@@ -425,8 +425,8 @@ jobs:
         if: ${{ always() && steps.post.outcome != 'success' }}
         shell: bash
         env:
-          WEBHOOK: ${{ secrets.SLACK_WEBHOOK_URL }}
-          SECRET_NAME: SLACK_WEBHOOK_URL
+          WEBHOOK: ${{ secrets.PERMITIO_RND_SLACK_WEBHOOK_URL }}
+          SECRET_NAME: PERMITIO_RND_SLACK_WEBHOOK_URL
           TITLE: ":x: Release alert: the release workflow failed"
           DETAIL: >-
             The release workflow for ${{ github.ref_name }} could not post its result.

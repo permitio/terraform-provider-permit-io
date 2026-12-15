@@ -73,12 +73,13 @@ jobs:
         if: ${{ always() && steps.check.outcome != 'success' &&
           github.event_name == 'push' && github.ref == 'refs/heads/main' }}
         env:
-          WEBHOOK: ${{ secrets.SLACK_WEBHOOK_URL }}
+          WEBHOOK: ${{ secrets.PERMITIO_RND_SLACK_WEBHOOK_URL }}
           RESULT: ${{ needs.tests.result }}
           ACTOR: ${{ github.actor }}
         run: |
           if [[ -z ${WEBHOOK} ]]; then
-            echo "::notice title=Slack not configured::SLACK_WEBHOOK_URL is not set; no post."
+            echo "::notice title=Slack not configured::PERMITIO_RND_SLACK_WEBHOOK_URL" \
+              "is not set; no post."
             exit 0
           fi
           case ${RESULT} in

@@ -23,7 +23,7 @@ const ENV = {
   ...PASSED,
   GITHUB_REF_NAME: "v1.2.0",
   GITHUB_EVENT_NAME: "push",
-  SLACK_WEBHOOK_URL: WEBHOOK,
+  PERMITIO_RND_SLACK_WEBHOOK_URL: WEBHOOK,
   RELEASE_TAG: "v1.2.0",
   LATEST_TAG: "v1.2.0",
 };
@@ -136,7 +136,7 @@ describe("buildMessage", () => {
   it("announces the release when every job passed", () => {
     const message = buildMessage(ENV);
     assert.equal(message.what, "the release announcement");
-    assert.equal(message.secretName, "SLACK_WEBHOOK_URL");
+    assert.equal(message.secretName, "PERMITIO_RND_SLACK_WEBHOOK_URL");
   });
 
   it("alerts that the release failed, marking each job that did not pass", () => {
@@ -199,8 +199,11 @@ describe("buildMessage", () => {
 });
 
 describe("main", () => {
-  it("posts the announcement to SLACK_WEBHOOK_URL", async () => {
-    const { io, recorded } = recordingIo({ ...ENV, SECURITY_SLACK_WEBHOOK_URL: "https://x" });
+  it("posts the announcement to PERMITIO_RND_SLACK_WEBHOOK_URL", async () => {
+    const { io, recorded } = recordingIo({
+      ...ENV,
+      PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL: "https://x",
+    });
     assert.equal(await main(io), 0);
     assert.equal(recorded.calls[0]?.url, WEBHOOK);
     assert.ok(posted(recorded)[0]?.text.startsWith(":rocket: "));
@@ -214,12 +217,12 @@ describe("main", () => {
   });
 
   it("fails without a webhook on a run of the upstream repository", async () => {
-    const { io, recorded } = recordingIo({ ...ENV, SLACK_WEBHOOK_URL: "" });
+    const { io, recorded } = recordingIo({ ...ENV, PERMITIO_RND_SLACK_WEBHOOK_URL: "" });
     assert.equal(await main(io), 1);
     assert.equal(recorded.calls.length, 0);
     assert.match(
       recorded.lines[0] ?? "",
-      /^::error title=Slack not configured::SLACK_WEBHOOK_URL is not set/,
+      /^::error title=Slack not configured::PERMITIO_RND_SLACK_WEBHOOK_URL is not shared/,
     );
   });
 
@@ -227,7 +230,7 @@ describe("main", () => {
     const { io, recorded } = recordingIo({
       ...ENV,
       GITHUB_REPOSITORY: "someone/terraform-provider-permit-io",
-      SLACK_WEBHOOK_URL: "",
+      PERMITIO_RND_SLACK_WEBHOOK_URL: "",
     });
     assert.equal(await main(io), 0);
     assert.equal(recorded.calls.length, 0);

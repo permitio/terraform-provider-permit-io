@@ -101,12 +101,12 @@ describe("main", () => {
   const ENV = {
     ...RUNNER_ENV,
     GITHUB_EVENT_NAME: "schedule",
-    SLACK_WEBHOOK_URL: WEBHOOK,
+    PERMITIO_RND_SLACK_WEBHOOK_URL: WEBHOOK,
     DRIFT_RESULT: "success",
     DRIFT_STATUS: "1",
   };
 
-  it("posts the alert to SLACK_WEBHOOK_URL", async () => {
+  it("posts the alert to PERMITIO_RND_SLACK_WEBHOOK_URL", async () => {
     const { io, recorded } = recordingIo(ENV);
     assert.equal(await main(io), 0);
     assert.equal(recorded.calls[0]?.url, WEBHOOK);
@@ -131,7 +131,7 @@ describe("main", () => {
   });
 
   it("fails without a webhook on a run of the upstream repository", async () => {
-    const { io, recorded } = recordingIo({ ...ENV, SLACK_WEBHOOK_URL: "" });
+    const { io, recorded } = recordingIo({ ...ENV, PERMITIO_RND_SLACK_WEBHOOK_URL: "" });
     assert.equal(await main(io), 1);
     assert.equal(recorded.calls.length, 0);
   });

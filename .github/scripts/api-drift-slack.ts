@@ -14,7 +14,7 @@
 // Every message ends with the branch, the commit and a link to the run.
 //
 // Input, through the environment:
-// - SLACK_WEBHOOK_URL: the R&D channel's incoming webhook,
+// - PERMITIO_RND_SLACK_WEBHOOK_URL: the R&D channel's incoming webhook,
 //   https://hooks.slack.com/services/... When it is not set, slack.ts's runStep fails the
 //   step on the upstream repository, and skips the post with a notice on a fork.
 // - DRIFT_RESULT: the drift job's result.
@@ -24,7 +24,7 @@
 //   and GITHUB_REF_NAME come from the runner.
 //
 // Exit codes are runStep's (slack.ts): 0 posted, nothing to post, or no webhook on a
-// fork (a notice); 1 Slack did not take the message, SLACK_WEBHOOK_URL is not a Slack
+// fork (a notice); 1 Slack did not take the message, PERMITIO_RND_SLACK_WEBHOOK_URL is not a Slack
 // webhook, or it is not set on the upstream repository; 2 an input is missing or invalid.
 // On 1 or 2 the notify job's last step posts that the run failed, without this script.
 
@@ -47,7 +47,7 @@ import {
   type SlackPayload,
 } from "./slack.ts";
 
-export const SECRET_NAME = "SLACK_WEBHOOK_URL";
+export const SECRET_NAME = "PERMITIO_RND_SLACK_WEBHOOK_URL";
 const STATUSES = ["0", "1", "2"] as const;
 type Status = (typeof STATUSES)[number];
 const SPEC = "`coverage/openapi.json`";
@@ -188,8 +188,8 @@ function build(env: Env): Message | { readonly nothing: string } {
     what: message.level === "alert" ? "the API spec drift alert" : "the API spec drift pass",
     secretName: SECRET_NAME,
     notConfigured:
-      `${SECRET_NAME} is not set on this repository, so the API spec drift result was not ` +
-      "posted. Add the secret to post it.",
+      `${SECRET_NAME} is not shared with this repository, so the API spec drift result was not ` +
+      "posted. Share the organization secret with this repository to post it.",
   };
 }
 

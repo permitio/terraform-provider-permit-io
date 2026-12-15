@@ -19,7 +19,10 @@ import (
 
 // slackSecrets are the only secrets a workflow may post to Slack with: the R&D channel's
 // and the security channel's webhooks (NOTIF-6).
-var slackSecrets = []string{"SLACK_WEBHOOK_URL", "SECURITY_SLACK_WEBHOOK_URL"}
+var slackSecrets = []string{
+	"PERMITIO_RND_SLACK_WEBHOOK_URL",
+	"PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL",
+}
 
 // simpleNotices are the Slack posts that are not built by a Slack script, by "file job
 // step": one fixed sentence with trusted values only (NOTIF-2).
@@ -50,18 +53,18 @@ var secretRef = regexp.MustCompile(`secrets(?:\.([A-Za-z0-9_]+)|\s*\[)`)
 var inheritSecrets = regexp.MustCompile(`secrets:\s*inherit`)
 
 // workflowSecrets are the only secrets the workflows read (the baseline's secrets list):
-// the two Slack webhooks (NOTIF-6), repository secrets; the acceptance tests'
-// project-level Permit key, an organization secret shared with this repository, and their
-// optional organization-level key, a repository secret; and the release key and its
-// passphrase, secrets of the release environment. A secret not listed here is a typo or
-// one the repository does not have, and one listed that nothing reads should be deleted.
+// organization secrets shared with this repository, the two Slack webhooks (NOTIF-6) and
+// the acceptance tests' project-level Permit key; the tests' optional organization-level
+// key, a repository secret; and the release key and its passphrase, secrets of the
+// release environment. A secret not listed here is a typo or one the repository does not
+// have, and one listed that nothing reads should be deleted.
 var workflowSecrets = []string{
 	"GPG_PRIVATE_KEY",
 	"PASSPHRASE",
 	"PERMITIO_ORG_API_KEY",
+	"PERMITIO_RND_SLACK_WEBHOOK_URL",
 	"PERMITIO_SDK_CI_PROJECT_API_KEY",
-	"SECURITY_SLACK_WEBHOOK_URL",
-	"SLACK_WEBHOOK_URL",
+	"PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL",
 }
 
 // trustedExpressions are what a simple notice's env may hold besides its webhook: a job's

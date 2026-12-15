@@ -12,9 +12,9 @@ on:
     secrets:
       # The project-level key, the organization secret PERMITIO_SDK_CI_PROJECT_API_KEY,
       # creates and deletes each run's scratch environment, and runs the TestAccProjectKey
-      # tests; the steps read it as PERMITIO_PROJECT_API_KEY. A pull request from a fork or a Dependabot run passes
-      # it empty, and the acceptance steps are skipped (HAS_PERMIT_SECRETS); every other
-      # run needs it. The organization-level key is optional: without it the TestAccOrgKey
+      # tests; the steps read it as PERMITIO_PROJECT_API_KEY. A pull request from a fork or
+      # a Dependabot run passes it empty, and the acceptance steps are skipped
+      # (HAS_PERMIT_SECRETS); every other run needs it. The organization-level key is optional: without it the TestAccOrgKey
       # tests are skipped (HAS_ORG_KEY).
       PERMITIO_SDK_CI_PROJECT_API_KEY:
         required: false

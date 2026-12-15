@@ -27,7 +27,7 @@ const TESTDATA = join(import.meta.dirname, "testdata");
 export const PREVIEWS_DIR = join(TESTDATA, "slack-previews");
 const BLOCK_KIT_BUILDER = "https://app.slack.com/block-kit-builder#";
 
-/** The channels the webhooks post to: R&D (SLACK_WEBHOOK_URL) and security. */
+/** The channels the webhooks post to: R&D (PERMITIO_RND_SLACK_WEBHOOK_URL) and security. */
 export type Channel = "rnd" | "security";
 
 type CaseEnv = Readonly<Record<string, string | undefined>>;
@@ -176,7 +176,7 @@ export const MESSAGES: readonly PreviewMessage[] = [
   {
     message: "security",
     channel: "security",
-    secretName: "SECURITY_SLACK_WEBHOOK_URL",
+    secretName: "PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL",
     main: securityMain,
     env: {
       GITHUB_EVENT_NAME: "schedule",
@@ -366,7 +366,7 @@ export const MESSAGES: readonly PreviewMessage[] = [
   {
     message: "security-verified-secrets",
     channel: "security",
-    secretName: "SECURITY_SLACK_WEBHOOK_URL",
+    secretName: "PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL",
     main: securityMain,
     env: { GITHUB_EVENT_NAME: "schedule", SLACK_NOTICE: "verified-secrets" },
     cases: [
@@ -415,7 +415,7 @@ export const MESSAGES: readonly PreviewMessage[] = [
   {
     message: "release",
     channel: "rnd",
-    secretName: "SLACK_WEBHOOK_URL",
+    secretName: "PERMITIO_RND_SLACK_WEBHOOK_URL",
     main: releaseMain,
     env: {
       ...RELEASE_JOBS_PASSED,
@@ -517,7 +517,7 @@ export const MESSAGES: readonly PreviewMessage[] = [
   {
     message: "api-drift",
     channel: "rnd",
-    secretName: "SLACK_WEBHOOK_URL",
+    secretName: "PERMITIO_RND_SLACK_WEBHOOK_URL",
     main: apiDriftMain,
     env: { GITHUB_EVENT_NAME: "schedule", DRIFT_RESULT: "success", DRIFT_STATUS: "0" },
     cases: [
@@ -558,7 +558,7 @@ export const MESSAGES: readonly PreviewMessage[] = [
   {
     message: "scratch-env-sweep",
     channel: "rnd",
-    secretName: "SLACK_WEBHOOK_URL",
+    secretName: "PERMITIO_RND_SLACK_WEBHOOK_URL",
     main: sweepMain,
     env: {
       GITHUB_EVENT_NAME: "schedule",
