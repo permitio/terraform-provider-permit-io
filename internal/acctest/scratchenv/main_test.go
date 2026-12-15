@@ -275,6 +275,17 @@ func TestDeleteCapsRetryAfterAtAMinute(t *testing.T) {
 	}
 }
 
+func TestDeleteReadsRetryAfterAsADate(t *testing.T) {
+	fake, server := newFake(t)
+	fake.add("id1", envKey, time.Minute)
+	fake.plan("DELETE "+envsPrefix+"id1", 503)
+	fake.headers["DELETE "+envsPrefix+"id1"] = start.Add(20 * time.Second).Format(http.TimeFormat)
+	got := runWith(t, server, "delete", deleteVars())
+	if got.code != exitOK || fmt.Sprint(got.clock.sleeps) != "[20s]" {
+		t.Fatalf("exit %d, slept %v; want 0 and 20s", got.code, got.clock.sleeps)
+	}
+}
+
 func TestDeleteDoesNotRetryOtherErrors(t *testing.T) {
 	fake, server := newFake(t)
 	fake.add("id1", envKey, time.Minute)
@@ -384,9 +395,22 @@ func sweepFake(t *testing.T) (*fakePermit, *httptest.Server) {
 	return fake, server
 }
 
+// scratch-env-sweep.yml sets SCRATCH_ENV_DELETE to "false" when it only lists, and a
+// run outside it leaves it unset.
 func TestSweepListsOnlyCIKeysOlderThanTheAgeAndDeletesNothing(t *testing.T) {
+	for _, value := range []string{"", "false"} {
+		t.Run(fmt.Sprintf("SCRATCH_ENV_DELETE=%q", value), func(t *testing.T) {
+			sweepListsOnly(t, value)
+		})
+	}
+}
+
+func sweepListsOnly(t *testing.T, deleteValue string) {
+	t.Helper()
 	fake, server := sweepFake(t)
-	got := runWith(t, server, "sweep", map[string]string{"MAX_AGE_HOURS": "6"})
+	got := runWith(t, server, "sweep", map[string]string{
+		"MAX_AGE_HOURS": "6", "SCRATCH_ENV_DELETE": deleteValue,
+	})
 	if got.code != exitOK || len(fake.envs) != 8 {
 		t.Fatalf("exit %d, %d environments; want 0 and all 8", got.code, len(fake.envs))
 	}
@@ -443,7 +467,7 @@ func TestSweepExits2WhenItDidNotRun(t *testing.T) {
 		"age under 1":   {vars: map[string]string{"MAX_AGE_HOURS": "0"}},
 		"age not a num": {vars: map[string]string{"MAX_AGE_HOURS": "six"}},
 		"env-level key": {setup: func(f *fakePermit) {
-			f.scopeBody = `{"project_id":"p","environment_id":"e"}`
+			f.scopeBody = `{"project_id":"` + project + `","environment_id":"e"}`
 		}},
 		"listing fails": {setup: func(f *fakePermit) {
 			f.plan("GET /v2/projects/"+project+"/envs", 403)
