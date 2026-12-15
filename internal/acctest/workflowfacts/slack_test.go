@@ -31,6 +31,7 @@ var simpleNotices = []string{"test.yml ci Post that the checks failed on main"}
 var alwaysOutsideNotify = []string{
 	"test.yml ci",
 	"test.yml ci Post that the checks failed on main",
+	"checks.yml test Delete the project-key test's environment",
 	"checks.yml test Delete the scratch environment",
 }
 

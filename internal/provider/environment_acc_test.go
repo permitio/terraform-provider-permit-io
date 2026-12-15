@@ -21,7 +21,7 @@ import (
 // and by project and key; that naming its project by key, not by the ID it has,
 // updates it in place; and that destroy deletes it.
 func TestAccProjectKeyEnvironment(t *testing.T) {
-	key := acctest.RandomWithPrefix(testAccKeyPrefix)
+	key := testAccNewEnvironmentKey()
 	const address = testAccEnvironmentAddress
 	config := func(arguments string) string {
 		return providerConfig + fmt.Sprintf(`
@@ -173,6 +173,19 @@ func TestAccProjectKeyEnvironment(t *testing.T) {
 			},
 		},
 	})
+}
+
+// testAccNewEnvironmentKey is the key TestAccProjectKeyEnvironment gives the
+// environment it creates in the key's project: TF_ACC_NEW_ENVIRONMENT_KEY when set,
+// else a random tfacc- key. CI sets it to a key of its scratch form
+// (tf-acc-<run ID>-<run attempt>-test-env) before the test starts, so the job's delete
+// step and the daily sweep (scratch-env-sweep.yml) find the environment when a cancel or
+// the job's timeout stops the test before its destroy.
+func testAccNewEnvironmentKey() string {
+	if key := os.Getenv("TF_ACC_NEW_ENVIRONMENT_KEY"); key != "" {
+		return key
+	}
+	return acctest.RandomWithPrefix(testAccKeyPrefix)
 }
 
 // testAccEnvironment is what an environment holds in Permit. An empty description

@@ -95,7 +95,10 @@ repository, and in a release, on the pinned Terraform version. Each run creates 
 environment, named `tf-acc-<run ID>-<run attempt>-test`, in the project of the repository secret
 `PERMITIO_PROJECT_API_KEY`, which must be a project-level key. The run then runs the tests with
 that environment's key, and deletes the environment in its last step, even when a test fails or
-the run is cancelled (`internal/acctest/scratchenv`).
+the run is cancelled (`internal/acctest/scratchenv`). `TestAccProjectKeyEnvironment` creates one
+more environment in that project, `tf-acc-<run ID>-<run attempt>-test-env`
+(`TF_ACC_NEW_ENVIRONMENT_KEY`; a random `tfacc-` key outside CI), and the step before the last
+deletes it the same way when the test did not.
 The `TestAccOrgKey` tests run only when the optional repository secret `PERMITIO_ORG_API_KEY` is
 set. An environment the run could not delete is in the next section.
 Pull requests from forks and from Dependabot get no key, so the acceptance job skips the tests; a
@@ -109,7 +112,7 @@ and by key both answer 404. When the environment may still exist, the step fails
 that says what the API answered and a line in the job summary; the job goes on.
 
 `scratch-env-sweep.yml` runs every day. It lists the environments of the project whose key has
-the form above (`^tf-acc-[0-9]+(-[a-z0-9]+)+$`, the older `tf-acc-<run ID>-<run attempt>`
+the forms above (`^tf-acc-[0-9]+(-[a-z0-9]+)+$`, the older `tf-acc-<run ID>-<run attempt>`
 included) and that are older than 6 hours, which no run can still be using. It touches no other
 environment. By default it only lists them in its job summary; it deletes them on a **Run
 workflow** with `delete` ticked, and on every scheduled run once the repository variable

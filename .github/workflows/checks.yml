@@ -584,11 +584,12 @@ jobs:
           comment-summary-in-pr: on-failure
 
   # Runs the acceptance tests against the Permit API, on the pinned Terraform
-  # (TERRAFORM_VERSION). Each run creates its own environment, tf-acc-<run ID>-<attempt>,
-  # in the CI project, runs the tests in it, and deletes it in the last step even when a
-  # test fails. A delete that fails leaves the environment for the weekly sweep
-  # (acc-sweeper.yml). The job starts only after the build, the offline tests and the
-  # prek hooks pass.
+  # (TERRAFORM_VERSION). Each run creates its own environment,
+  # tf-acc-<run ID>-<attempt>-test, in the CI project, runs the tests in it, and deletes it
+  # in the last step even when a test fails or the run is cancelled, as it deletes the
+  # environment TestAccProjectKeyEnvironment creates (tf-acc-<run ID>-<attempt>-test-env).
+  # An environment a delete leaves is for the daily sweep (scratch-env-sweep.yml). The job
+  # starts only after the build, the offline tests and the prek hooks pass.
   test:
     name: Terraform Provider Acceptance Tests
     needs: [build, offline, prek]
@@ -678,6 +679,10 @@ jobs:
             "$RUNNER_TEMP/checkgotest" || status=$?
           echo "::${token}::"
           exit "$status"
+      # TestAccProjectKeyEnvironment creates an environment in the CI project, keyed
+      # TF_ACC_NEW_ENVIRONMENT_KEY, which goes to GITHUB_ENV before the tests start, so the
+      # delete step below finds it when a cancel or the timeout stops the test before its
+      # destroy.
       - name: Run the project-key acceptance tests
         if: env.HAS_PERMIT_SECRETS == 'true'
         env:
@@ -685,6 +690,8 @@ jobs:
           PERMITIO_PROJECT_API_KEY: ${{ secrets.PERMITIO_PROJECT_API_KEY }}
           PERMITIO_TIMEOUT: 20
         run: |
+          export TF_ACC_NEW_ENVIRONMENT_KEY="${TF_ACC_ENVIRONMENT_KEY}-env"
+          echo "TF_ACC_NEW_ENVIRONMENT_KEY=${TF_ACC_NEW_ENVIRONMENT_KEY}" >>"$GITHUB_ENV"
           # The test output carries Permit API responses, so it prints inside stop-commands.
           token=$(openssl rand -hex 16)
           status=0
@@ -715,6 +722,20 @@ jobs:
             "$RUNNER_TEMP/checkgotest" || status=$?
           echo "::${token}::"
           exit "$status"
+      # The environment of TestAccProjectKeyEnvironment, which its destroy deletes unless a
+      # cancel or the job's timeout stopped it first. Runs after a failed or cancelled step
+      # too, once the project-key step recorded the key, and deletes it by key and checks it
+      # is gone as the step below does; a 404 means the test deleted it or never made it.
+      - name: Delete the project-key test's environment
+        if: always() && env.TF_ACC_NEW_ENVIRONMENT_KEY != ''
+        continue-on-error: true
+        # scratchenv gives up after three minutes, plus the requests in flight.
+        timeout-minutes: 6
+        env:
+          PERMITIO_PROJECT_API_KEY: ${{ secrets.PERMITIO_PROJECT_API_KEY }}
+        run: |
+          TF_ACC_ENVIRONMENT_KEY="${TF_ACC_NEW_ENVIRONMENT_KEY}" TF_ACC_ENVIRONMENT_ID="" \
+            "$RUNNER_TEMP/scratchenv" delete
       # Runs after a failed or cancelled step too, once the create step recorded the key.
       # scratchenv deletes the environment by ID, or by key when there is no ID or the ID
       # finds none, sends a request again on no answer, 408, 429 or 5xx, and checks that a

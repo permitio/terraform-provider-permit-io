@@ -377,7 +377,8 @@ func sweepFake(t *testing.T) (*fakePermit, *httptest.Server) {
 	fake.add("c", "tf-acc-3-1-test", time.Hour)
 	fake.add("d", "prod", 100*time.Hour)
 	fake.add("e", "tfacc-x9", 100*time.Hour)
-	fake.add("f", "tf-acc-4-1-test-x", 100*time.Hour)
+	// The environment TestAccProjectKeyEnvironment creates in CI.
+	fake.add("f", "tf-acc-4-1-test-env", 100*time.Hour)
 	fake.add("g", "xtf-acc-5-1-test", 100*time.Hour)
 	fake.add("h", "tf-acc-6-1-Test", 100*time.Hour)
 	return fake, server
@@ -392,7 +393,7 @@ func TestSweepListsOnlyCIKeysOlderThanTheAgeAndDeletesNothing(t *testing.T) {
 	if got.output != "found=3\ndeleted=0\nfailed=0\n" {
 		t.Errorf("outputs %q, want 3 found, none deleted", got.output)
 	}
-	for _, key := range []string{"tf-acc-1-1-test", "tf-acc-2-1", "tf-acc-4-1-test-x"} {
+	for _, key := range []string{"tf-acc-1-1-test", "tf-acc-2-1", "tf-acc-4-1-test-env"} {
 		if !strings.Contains(got.summary, "`"+key+"`") {
 			t.Errorf("the summary does not list %s", key)
 		}
