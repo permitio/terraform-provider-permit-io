@@ -75,7 +75,8 @@ function failure(run: DriftRun): { title: string; line: string; summary: string 
         title: "API spec drift check did not complete",
         line:
           `:white_check_mark: The live spec matches ${SPEC} and the coverage check passed.\n` +
-          `:x: *The drift job then ${ended(job)}*, so the run is not clean. The run's log says why.`,
+          `:x: *The drift job then ${ended(job)}*, so the run is not clean. ` +
+          "The run's log says why.",
         summary: `the drift job ${ended(job)} after the check passed`,
       };
     }

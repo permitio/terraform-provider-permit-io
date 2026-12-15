@@ -99,7 +99,7 @@ jobs:
       # build or post the message, or the run was cancelled. This posts that the run failed,
       # with its link, from this step alone, so it needs nothing the checkout brings. Its bash
       # is the same in every notify job (internal/acctest/workflowfacts checks that, and
-      # internal/acctest/ciscripts and run-failed-step.test.ts run it). Like slack.ts, it
+      # .github/scripts/run-failed-step.test.ts runs it). Like slack.ts, it
       # posts only to an https://hooks.slack.com/services/ URL, never prints it, fails
       # without it on permitio/terraform-provider-permit-io, and logs a notice without it
       # elsewhere. RESULT_OF and RESULT, when set, add how that job ended, in words. Its

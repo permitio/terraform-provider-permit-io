@@ -486,7 +486,7 @@ describe("runContext", () => {
       sha: RUNNER_ENV.GITHUB_SHA,
       repoUrl: "https://github.com/permitio/terraform-provider-permit-io",
       runUrl: "https://github.com/permitio/terraform-provider-permit-io/actions/runs/42",
-      commitUrl: `https://github.com/permitio/terraform-provider-permit-io/commit/${RUNNER_ENV.GITHUB_SHA}`,
+      commitUrl: `https://github.com/${UPSTREAM_REPOSITORY}/commit/${RUNNER_ENV.GITHUB_SHA}`,
     });
   });
 

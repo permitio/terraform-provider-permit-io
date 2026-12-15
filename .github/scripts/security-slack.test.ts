@@ -400,7 +400,8 @@ describe("buildScanMessage", () => {
     assert.equal(
       list,
       "*HIGH/CRITICAL Dependabot alerts*\n" +
-        "• *HIGH* `x’y` &lt;!channel&gt;: &lt;https://example.invalid|click&gt; &amp; &lt;!here&gt;",
+        "• *HIGH* `x’y` &lt;!channel&gt;: " +
+        "&lt;https://example.invalid|click&gt; &amp; &lt;!here&gt;",
     );
   });
 

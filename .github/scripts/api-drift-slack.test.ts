@@ -80,7 +80,8 @@ describe("buildDriftMessage", () => {
       { status: "0", job: "failure" },
       "API spec drift check did not complete",
       ":white_check_mark: The live spec matches `coverage/openapi.json` and the coverage check " +
-        "passed.\n:x: *The drift job then failed*, so the run is not clean. The run's log says why.",
+        "passed.\n:x: *The drift job then failed*, so the run is not clean. " +
+        "The run's log says why.",
     ],
   ];
   for (const [what, changes, title, line] of alerts) {

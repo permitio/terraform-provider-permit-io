@@ -613,7 +613,8 @@ function alertsField(report: Report<OpenAlert[]>): string {
   }
   const severe = report.value.filter((alert) => isSevere(alert.severity)).length;
   if (severe > 0) {
-    return `:rotating_light: *${severe} HIGH/CRITICAL* of ${plural(open, "open alert", "open alerts")}.`;
+    const alerts = plural(open, "open alert", "open alerts");
+    return `:rotating_light: *${severe} HIGH/CRITICAL* of ${alerts}.`;
   }
   return `:large_orange_diamond: ${plural(open, "open alert", "open alerts")}, none HIGH/CRITICAL.`;
 }
@@ -744,7 +745,9 @@ export function buildScanMessage(
           `known about the code, the release or the history this time: ${summary}.`,
       ),
     ];
-    text = `:rotating_light: Security alert: the security scan of ${scannedMrkdwn} failed: ${summary}.`;
+    text =
+      `:rotating_light: Security alert: the security scan of ${scannedMrkdwn} failed: ` +
+      `${summary}.`;
   } else if (isAlert) {
     opening = [
       header(`:rotating_light: Security alert: ${scanned}`),
