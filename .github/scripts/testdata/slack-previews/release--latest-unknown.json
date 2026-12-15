@@ -1,0 +1,42 @@
+{
+  "message": "release",
+  "case": "latest-unknown",
+  "channel": "rnd",
+  "when": "Every job passed, but the Latest release could not be read.",
+  "payload": {
+    "text": ":rocket: terraform-provider-permit-io 1.2.0 is published: a release; whether it is Latest could not be read.",
+    "blocks": [
+      {
+        "type": "section",
+        "text": {
+          "type": "mrkdwn",
+          "text": ":rocket: *terraform-provider-permit-io 1.2.0 is published*: a release; whether it is Latest could not be read."
+        }
+      },
+      {
+        "type": "section",
+        "fields": [
+          {
+            "type": "mrkdwn",
+            "text": "*Release*\n<https://github.com/permitio/terraform-provider-permit-io/releases/tag/v1.2.0|1.2.0>"
+          },
+          {
+            "type": "mrkdwn",
+            "text": "*Terraform Registry*\n<https://registry.terraform.io/providers/permitio/permit-io/1.2.0|permitio/permit-io 1.2.0>"
+          }
+        ]
+      },
+      {
+        "type": "context",
+        "elements": [
+          {
+            "type": "mrkdwn",
+            "text": "Branch `main` · Commit <https://github.com/permitio/terraform-provider-permit-io/commit/0123456789abcdef0123456789abcdef01234567|0123456> · <https://github.com/permitio/terraform-provider-permit-io/actions/runs/42|View the run>"
+          }
+        ]
+      }
+    ],
+    "unfurl_links": false,
+    "unfurl_media": false
+  }
+}

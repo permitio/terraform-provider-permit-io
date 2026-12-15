@@ -18,7 +18,7 @@
         "type": "section",
         "text": {
           "type": "mrkdwn",
-          "text": "The scratch environment sweep of permitio/terraform-provider-permit-io (main) could not post its result. The sweep job passed."
+          "text": "The scratch environment sweep of permitio/terraform-provider-permit-io (main) could not post its result. The sweep job failed."
         }
       },
       {

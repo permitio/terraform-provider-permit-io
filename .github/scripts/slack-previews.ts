@@ -81,6 +81,8 @@ export interface Preview {
 const SPECIAL =
   "<!channel> @here & *bold* _it_ ~s~ `code` |pipe| <https://evil.example|click> " +
   "‮rtl​\nnext line \u{1F680}";
+// SPECIAL on one line, as each line of TruffleHog's locations file is.
+const ONE_LINE = SPECIAL.replaceAll("\n", " ");
 const LONG_BRANCH = `feature/${"a-very-long-branch-name-".repeat(9)}${SPECIAL}`;
 
 const SECURITY_TESTDATA = join(TESTDATA, "security-slack");
@@ -156,6 +158,19 @@ const RELEASE_JOBS_PASSED = {
   PUBLISH_RESULT: "success",
   VERIFY_RESULT: "success",
 };
+
+const NOT_ALL_DELETED = {
+  SWEEP_RESULT: "failure",
+  SWEEP_EXIT: "1",
+  FOUND: "3",
+  DELETED: "2",
+  FAILED: "1",
+  MODE: "delete",
+};
+const NO_SWEEP_COUNTS = { SWEEP_EXIT: "", FOUND: "", DELETED: "", FAILED: "" };
+// The sweep's one untrusted text is the branch, which the message cuts at 100 characters,
+// so the special characters come first.
+const HOSTILE_BRANCH = `${SPECIAL}\nnext line ${"a-very-long-branch-name-".repeat(9)}`;
 
 export const MESSAGES: readonly PreviewMessage[] = [
   {
@@ -256,6 +271,63 @@ export const MESSAGES: readonly PreviewMessage[] = [
         },
       },
       {
+        case: "run-cancelled",
+        when:
+          "The run was cancelled while TruffleHog and the release scan ran: the parts that " +
+          "ended still report, and the cancelled ones are marked.",
+        env: {
+          RELEASE_RESULT: "cancelled",
+          RELEASE_REPORT: ABSENT,
+          RELEASE_TAG: "",
+          TRUFFLEHOG_RESULT: "cancelled",
+          TRUFFLEHOG_VERIFIED: "",
+        },
+        files: { DEPENDABOT_ALERTS: NO_ALERTS, CODE_SCANNING_ALERTS: NO_ALERTS },
+      },
+      {
+        case: "trufflehog-failed",
+        when: "TruffleHog could not scan the history, so it verified nothing either way.",
+        env: { TRUFFLEHOG_RESULT: "failure", TRUFFLEHOG_VERIFIED: "" },
+        files: { DEPENDABOT_ALERTS: NO_ALERTS, CODE_SCANNING_ALERTS: NO_ALERTS },
+      },
+      {
+        case: "gitleaks-failed",
+        when: "gitleaks could not scan the history, or its findings did not reach code scanning.",
+        env: { GITLEAKS_RESULT: "failure", GITLEAKS_FINDINGS: "" },
+        files: { DEPENDABOT_ALERTS: NO_ALERTS, CODE_SCANNING_ALERTS: NO_ALERTS },
+      },
+      {
+        case: "source-report-missing",
+        when:
+          "The source scan passed but its report did not reach the notify job, so the part " +
+          "cannot read clean.",
+        env: { REPORTS_DOWNLOAD: "failure", SOURCE_REPORT: ABSENT },
+        files: { DEPENDABOT_ALERTS: NO_ALERTS, CODE_SCANNING_ALERTS: NO_ALERTS },
+      },
+      {
+        case: "alerts-not-read",
+        when: "The open Dependabot and code scanning alerts could not be read.",
+        env: { DEPENDABOT_ALERTS: ABSENT, CODE_SCANNING_ALERTS: ABSENT },
+      },
+      {
+        case: "dependabot-not-counted",
+        when: "The open Dependabot pull requests could not be counted.",
+        env: { DEPENDABOT_OPEN: "", DEPENDABOT_OLDEST_DAYS: "" },
+        files: { DEPENDABOT_ALERTS: NO_ALERTS, CODE_SCANNING_ALERTS: NO_ALERTS },
+      },
+      {
+        case: "locations-not-posted",
+        when:
+          "TruffleHog verified a secret, but the post of where it is did not succeed, so " +
+          "this message is the only one.",
+        env: {
+          TRUFFLEHOG_RESULT: "failure",
+          TRUFFLEHOG_VERIFIED: "2",
+          TRUFFLEHOG_LOCATIONS_POST: "failure",
+        },
+        files: { DEPENDABOT_ALERTS: NO_ALERTS, CODE_SCANNING_ALERTS: NO_ALERTS },
+      },
+      {
         case: "worst-case",
         when:
           "Every part finds the most it can, with hostile text from the vulnerability " +
@@ -314,6 +386,30 @@ export const MESSAGES: readonly PreviewMessage[] = [
         when: "The scan wrote no location, so nothing is posted.",
         env: { LOCATIONS_FILE: ABSENT },
       },
+      {
+        case: "post-refused",
+        when:
+          "Slack refuses where the secrets are, here because the webhook was removed, so the " +
+          "step fails and the scan's message says this post did not succeed.",
+        files: {
+          LOCATIONS_FILE: "• Github: internal/provider/x_test.go, line 7, commit fedcba987654\n",
+        },
+        slackAnswer: { status: 404, body: "no_service" },
+      },
+      {
+        case: "worst-case",
+        when:
+          "A test of the limits, not a real run: 200 verified secrets in files with hostile " +
+          "names, so the list is cut to fit Slack.",
+        files: {
+          LOCATIONS_FILE: Array.from(
+            { length: 200 },
+            (_, index) =>
+              `• ${ONE_LINE}${index}: ${ONE_LINE}/${index}.go, line ${index}, ` +
+              "commit 0123456789ab\n",
+          ).join(""),
+        },
+      },
     ],
   },
   {
@@ -364,6 +460,49 @@ export const MESSAGES: readonly PreviewMessage[] = [
           TAG_RESULT: "failure",
           GITHUB_REF_NAME: `v${SPECIAL}`,
           RELEASE_TAG: `v${SPECIAL}`,
+        },
+      },
+      {
+        case: "not-latest",
+        when:
+          "Every job passed for a release older than the Latest one, such as a fix to an " +
+          "earlier version.",
+        env: { GITHUB_REF_NAME: "v1.1.3", RELEASE_TAG: "v1.1.3", LATEST_TAG: "v1.2.0" },
+      },
+      {
+        case: "latest-unknown",
+        when: "Every job passed, but the Latest release could not be read.",
+        env: { LATEST_TAG: "" },
+      },
+      {
+        case: "run-cancelled",
+        when: "The run was cancelled while the tests ran, so nothing was published.",
+        env: {
+          TESTS_RESULT: "cancelled",
+          BUILD_RESULT: "skipped",
+          SCAN_RESULT: "skipped",
+          ARTIFACTS_RESULT: "skipped",
+          ATTEST_RESULT: "skipped",
+          PUBLISH_RESULT: "skipped",
+          VERIFY_RESULT: "skipped",
+        },
+      },
+      {
+        case: "post-refused",
+        when:
+          "Slack refuses the announcement, here because the webhook was removed, so the " +
+          "notify job fails and its last step posts that the run failed.",
+        slackAnswer: { status: 404, body: "no_service" },
+      },
+      {
+        case: "worst-case",
+        when:
+          "A test of the limits, not a real run: every job failed, on a tag of hostile text " +
+          "that the tag job refused.",
+        env: {
+          ...Object.fromEntries(Object.keys(RELEASE_JOBS_PASSED).map((job) => [job, "failure"])),
+          GITHUB_REF_NAME: `v1.2.0-${LONG_BRANCH}`,
+          RELEASE_TAG: `v1.2.0-${LONG_BRANCH}`,
         },
       },
       {
@@ -454,14 +593,7 @@ export const MESSAGES: readonly PreviewMessage[] = [
       {
         case: "could-not-delete",
         when: "A leftover it tried to delete may still exist (scratchenv exit 1).",
-        env: {
-          SWEEP_RESULT: "failure",
-          SWEEP_EXIT: "1",
-          FOUND: "3",
-          DELETED: "2",
-          FAILED: "1",
-          MODE: "delete",
-        },
+        env: NOT_ALL_DELETED,
       },
       {
         case: "did-not-run",
@@ -475,10 +607,44 @@ export const MESSAGES: readonly PreviewMessage[] = [
         },
       },
       {
+        case: "job-stopped",
+        when:
+          "The sweep job failed before the sweep wrote its counts, for example when the " +
+          "build of scratchenv failed.",
+        env: { SWEEP_RESULT: "failure", ...NO_SWEEP_COUNTS, MODE: "" },
+      },
+      {
+        case: "job-cancelled",
+        when: "The sweep job was cancelled while the sweep deleted, before it wrote its counts.",
+        env: { SWEEP_RESULT: "cancelled", ...NO_SWEEP_COUNTS, MODE: "delete" },
+      },
+      {
+        case: "post-refused",
+        when:
+          "Slack refuses the sweep alert, here because the webhook was removed, so the notify " +
+          "job fails and its last step posts that the run failed.",
+        env: NOT_ALL_DELETED,
+        slackAnswer: { status: 404, body: "no_service" },
+      },
+      {
+        case: "worst-case",
+        when:
+          "A test of the limits, not a real run: large counts and a long branch name that " +
+          "starts with special characters.",
+        env: {
+          ...NOT_ALL_DELETED,
+          GITHUB_REF_NAME: HOSTILE_BRANCH,
+          FOUND: "123456",
+          DELETED: "123000",
+          FAILED: "456",
+        },
+      },
+      {
         case: "fallback",
         when:
           "The post above did not succeed, here because Node could not be set up, so the " +
           "job's last step posts this with bash, jq and curl.",
+        env: NOT_ALL_DELETED,
         main: runFailedStep("scratch-env-sweep.yml"),
       },
     ],
