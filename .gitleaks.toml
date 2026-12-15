@@ -33,10 +33,11 @@ paths = ['''^skills/tests/fixtures/v1/main\.tf\.fixture$''']
 regexes = ['''^5b0c7e0e-2f4a-4d8b-9c1e-1a2b3c4d5e6f$''']
 
 # The fingerprint of the public key that signs the releases, which the vulnerability scan
-# checks the latest release's signature against: public, not a credential.
+# checks the latest release's signature against: public, not a credential. vuln-weekly.yml
+# held it before security.yml replaced that workflow, and is still in the history.
 [[allowlists]]
 description = "release signing key fingerprint"
 targetRules = ["generic-api-key"]
 condition = "AND"
-paths = ['''^\.github/workflows/security\.yml$''']
+paths = ['''^\.github/workflows/(security|vuln-weekly)\.yml$''']
 regexes = ['''^0EB5DFC6BE9CF8F6194D60C1F20232E8EB0BCD67$''']

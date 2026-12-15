@@ -5,10 +5,10 @@
 # the release environment's deployment, is it built again, signed and published.
 # The second build must match the checked one file for file.
 #
-# Beside publishing, attest records build provenance and an SBOM for the checked
-# files, and verify checks the published files against them. Neither can stop a
-# release: attest runs with publish, and verify and notify run after it. notify posts
-# the outcome to Slack, whatever the other jobs' results.
+# Before publishing, attest records build provenance and an SBOM for the checked
+# files, and publish runs only once attest passed. After publishing, verify checks the
+# published files against those attestations, and notify posts the outcome to Slack,
+# whatever the other jobs' results.
 name: Release
 
 on:
@@ -206,10 +206,10 @@ jobs:
             echo "$delimiter"
           } >>"$GITHUB_OUTPUT"
 
-  # Attests the checked files and an SBOM of the binaries. It runs beside publish and
-  # holds no signing secret, so a failure here does not stop the release: verify
-  # runs only once attest passed, and notify reports either outcome. It checks the
-  # files against the checked checksums first, as publish does.
+  # Attests the checked files and an SBOM of the binaries. It holds no signing secret.
+  # publish needs it, so a release whose files could not be attested is not published,
+  # and notify reports the failure. It checks the files against the checked checksums
+  # first, as publish does.
   attest:
     name: Attest the release files
     needs: artifacts
@@ -280,7 +280,7 @@ jobs:
   # run wrote.
   publish:
     name: Publish
-    needs: artifacts
+    needs: [artifacts, attest]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment: release
@@ -325,7 +325,7 @@ jobs:
         run: gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false
 
   # Downloads the published files and checks them against the checked checksums, then
-  # checks each zip's and the manifest's attestation. It runs only when attest passed.
+  # checks each zip's and the manifest's attestation.
   verify:
     name: Verify the published release
     needs: [artifacts, publish, attest]

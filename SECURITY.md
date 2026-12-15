@@ -35,10 +35,10 @@ Security fixes go into the latest release only. To get them, upgrade to the late
 
 ## Verifying a release
 
-The `SHA256SUMS` file of each release is signed with GPG. When `terraform init` installs the
-provider from the Terraform Registry, it checks that signature against the keys that the registry
-lists for the `permitio` namespace. OpenTofu's registry lists no signing key for this provider,
-so `tofu init` doesn't check the signature.
+The `SHA256SUMS` file of each release is signed with GPG. When `terraform init` or `tofu init`
+installs the provider, it checks that signature against the keys that the Terraform Registry or
+the OpenTofu Registry lists for the `permitio` namespace. Both registries list the two keys
+below.
 
 Since v0.0.26, releases are signed with this key:
 
@@ -48,7 +48,7 @@ Permit.io Terraform Provider <support@permit.io>
 ```
 
 Releases up to v0.0.25 are signed with the key
-`2B15 774F 2440 B7C8 D20C  8EF6 CC8A 88C4 80E1 7D9B`, which the registry also lists for the
+`2B15 774F 2440 B7C8 D20C  8EF6 CC8A 88C4 80E1 7D9B`, which both registries also list for the
 namespace.
 
 To check a release you downloaded from GitHub, such as 1.0.1 for `linux_amd64`:
