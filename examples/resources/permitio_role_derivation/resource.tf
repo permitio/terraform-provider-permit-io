@@ -51,4 +51,14 @@ resource "permitio_role_derivation" "folder_managers_edit_files" {
   to_role     = permitio_role.file_editor.key
   resource    = permitio_resource.file.key
   linked_by   = permitio_relation.parent.key
+
+  # The when block sets the conditions for this one derivation. Here, a manager
+  # who is assigned a role directly on a file keeps that role instead of also
+  # getting editor through the folder. Leave the block out to take Permit's
+  # default, which grants the role whether or not a direct role exists. To set
+  # this once for every derivation that grants file_editor, rather than for this
+  # one, use permitio_role_derivation_conditions.
+  when = {
+    no_direct_roles_on_object = true
+  }
 }

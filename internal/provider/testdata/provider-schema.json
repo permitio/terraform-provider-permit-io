@@ -1814,6 +1814,19 @@
           "validators": [
             "common.keyNotIDValidator: value must be the key of a permitio_role, not its ID"
           ]
+        },
+        "when": {
+          "type": "single_nested",
+          "optional": true,
+          "description": "The conditions under which this derivation applies. Leave it out for Permit's defaults. Changing it replaces the derivation. To set the conditions once for every derivation that grants `to_role`, rather than for this one, use `permitio_role_derivation_conditions`.",
+          "plan_modifiers": [
+            "objectplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
+          ]
+        },
+        "when.no_direct_roles_on_object": {
+          "type": "bool",
+          "required": true,
+          "description": "When `true`, a user who has a role assigned directly on a `resource` instance does not also get `to_role` on that instance through this derivation: the direct assignment takes precedence. When the block is left out, Permit's default applies and the derivation grants `to_role` whether or not the user has a direct role on the instance."
         }
       }
     },

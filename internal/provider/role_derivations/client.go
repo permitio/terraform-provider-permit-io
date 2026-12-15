@@ -20,6 +20,13 @@ func (c *apiClient) Create(ctx context.Context, plan roleDerivationModel) (roleD
 		LinkedByRelation: plan.LinkedByRelation.ValueString(),
 	}
 
+	// Leave When nil when the block is unset, so the API applies its default.
+	if plan.When != nil {
+		derivedRuleCreate.When = &models.PermitBackendSchemasSchemaDerivedRoleRuleDerivationSettings{
+			NoDirectRolesOnObject: plan.When.NoDirectRolesOnObject.ValueBoolPointer(),
+		}
+	}
+
 	createdGrant, err := c.client.Api.ImplicitGrants.Create(
 		ctx,
 		plan.Resource.ValueString(),
