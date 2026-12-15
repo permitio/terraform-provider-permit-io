@@ -589,98 +589,164 @@ func TestBadInputIsAnnotated(t *testing.T) {
 	assertContains(t, found[0], "did not complete", "-mode")
 }
 
-func TestSlackMessageForEachVerdict(t *testing.T) {
+// readJSONReport runs vulnscan with -json and returns its exit code and the report.
+func readJSONReport(t *testing.T, scanner *fakeScanner, args ...string) (int, jsonReport) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "report.json")
+	code, _, _ := runSplit(t, scanner, append([]string{"-json", path}, args...)...)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read JSON report: %v", err)
+	}
+	var report jsonReport
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&report); err != nil {
+		t.Fatalf("decode JSON report: %v\n%s", err, data)
+	}
+	return code, report
+}
+
+func TestJSONReportForEachVerdict(t *testing.T) {
 	bins := binaries(t, 1)
 	tests := map[string]struct {
-		args    []string
-		results map[string]result
-		want    string
-		exit    int
+		args     []string
+		results  map[string]result
+		exit     int
+		result   string
+		toFix    int
+		problems int
 	}{
 		"passed": {
 			args:    []string{"-mode", "source", "./..."},
 			results: map[string]result{"./...": {stdout: fixture(t, "source-clean.json")}},
-			want:    "Source: passed, 0 accepted.",
 			exit:    exitClean,
+			result:  "pass",
 		},
 		"findings": {
 			args:    []string{"-mode", "binary", "-binaries", "1", bins[0]},
 			results: map[string]result{bins[0]: {stdout: fixture(t, "binary-called.json")}},
-			want:    "Release binaries: 2 to fix, 0 accepted, 0 stale accept entries.\n  GO-2024-2611 ",
 			exit:    exitFindings,
+			result:  "fail",
+			toFix:   2,
 		},
 		"did not complete": {
-			args:    []string{"-mode", "source", "./..."},
-			results: map[string]result{"./...": {stderr: "loading packages: boom", code: 1}},
-			want:    "Source: did not complete.\n  ./...: govulncheck exit 1: loading packages: boom",
-			exit:    exitDidNotRun,
+			args:     []string{"-mode", "source", "./..."},
+			results:  map[string]result{"./...": {stderr: "loading packages: boom", code: 1}},
+			exit:     exitDidNotRun,
+			result:   "did-not-complete",
+			problems: 1,
 		},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			slack := filepath.Join(t.TempDir(), "slack.txt")
-			args := append([]string{"-slack", slack}, tt.args...)
-			code, _, _ := runSplit(t, &fakeScanner{results: tt.results}, args...)
-			if code != tt.exit {
-				t.Fatalf("exit %d, want %d", code, tt.exit)
+			code, report := readJSONReport(t, &fakeScanner{results: tt.results}, tt.args...)
+			if code != tt.exit || report.ExitCode != tt.exit {
+				t.Fatalf("exit %d, report's exit_code %d, want %d", code, report.ExitCode, tt.exit)
 			}
-			data, err := os.ReadFile(slack)
-			if err != nil {
-				t.Fatalf("read slack message: %v", err)
+			if report.Result != tt.result || len(report.ToFix) != tt.toFix ||
+				len(report.Problems) != tt.problems {
+				t.Errorf("report %+v, want result %s, %d to fix, %d problems",
+					report, tt.result, tt.toFix, tt.problems)
 			}
-			assertContains(t, string(data), tt.want)
+			if report.ToFix == nil || report.Accepted == nil || report.Stale == nil ||
+				report.Problems == nil {
+				t.Errorf("report %+v has a null list; every list is [] when empty", report)
+			}
 		})
 	}
 }
 
-func TestSlackMessageLinksAndCapsFindings(t *testing.T) {
-	r := &report{
-		opts: options{mode: modeSource, targets: []string{"./..."}},
-		code: exitFindings,
+func TestJSONReportHoldsEachFindingAndTheAcceptReason(t *testing.T) {
+	bins := binaries(t, 1)
+	scanner := &fakeScanner{results: map[string]result{
+		bins[0]: {stdout: fixture(t, "binary-called.json")},
+	}}
+	code, report := readJSONReport(t, scanner, "-mode", "binary", "-binaries", "1", bins[0])
+	if code != exitFindings {
+		t.Fatalf("exit %d, want %d", code, exitFindings)
 	}
-	for i := range 16 {
-		r.unaccepted = append(r.unaccepted, &vuln{
-			id: "GO-2026-" + strings.Repeat("0", 3) + string(rune('A'+i)), module: "m", version: "v1",
-		})
+	first := report.ToFix[0]
+	if first.ID != "GO-2024-2611" || first.Level != "called" || first.Module == "" ||
+		first.Version == "" || first.Summary == "" || first.Reason != "" {
+		t.Errorf("first finding %+v, want GO-2024-2611, called, with its module, version "+
+			"and summary, and no reason", first)
 	}
-	slack := r.slack()
-	assertContains(t, slack, "https://pkg.go.dev/vuln/GO-2026-000A|GO-2026-000A", "and 1 more")
-	if strings.Contains(slack, "GO-2026-000P") {
-		t.Errorf("the message lists the sixteenth finding; it lists %d at most", slackMaxFindings)
-	}
-}
-
-func TestSlackMessageEscapesVulnerabilityText(t *testing.T) {
-	r := &report{
-		opts: options{mode: modeSource, targets: []string{"./..."}},
-		code: exitFindings,
-		unaccepted: []*vuln{{
-			id:      "GO-2026-0001",
-			module:  "example.com/m&n",
-			version: "v1.0.0",
-			fixed:   "v1.0.1<",
-			summary: "<!channel> a & b <https://example.invalid|pkg.go.dev>",
-		}},
-		stale:    []string{"GO-2026-<0002>"},
-		problems: []string{"govulncheck: <!here> & failed"},
-	}
-	slack := r.slack()
-	assertContains(t, slack,
-		"example.com/m&amp;n v1.0.0, fixed in v1.0.1&lt;: "+
-			"&lt;!channel&gt; a &amp; b &lt;https://example.invalid|pkg.go.dev&gt; "+
-			"<https://pkg.go.dev/vuln/GO-2026-0001|GO-2026-0001>",
-		"stale accept entry: GO-2026-&lt;0002&gt;",
-		"govulncheck: &lt;!here&gt; &amp; failed")
-	if strings.Contains(slack, "<!") {
-		t.Errorf("the Slack message has an unescaped mention:\n%s", slack)
+	if report.Mode != modeBinary || report.ScansComplete != 1 || report.ScansTotal != 1 {
+		t.Errorf("report %+v, want binary mode and 1 of 1 scans complete", report)
 	}
 }
 
-// TestMessageFileNotWritableExits2 gives -slack and then -comment a file in a
+func TestJSONReportListsAcceptedAndStaleEntries(t *testing.T) {
+	r := &report{
+		opts: options{
+			mode:    modeSource,
+			targets: []string{"./..."},
+			accepted: map[string]acceptEntry{
+				"GO-2026-0001": {id: "GO-2026-0001", mode: modeSource, reason: "not reachable"},
+			},
+		},
+		scanned:  1,
+		code:     exitFindings,
+		accepted: []*vuln{{id: "GO-2026-0001", module: "m", version: "v1", level: levelImported}},
+		stale:    []string{"GO-2026-0002"},
+	}
+	text, err := r.json()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var report jsonReport
+	if err := json.Unmarshal([]byte(text), &report); err != nil {
+		t.Fatal(err)
+	}
+	want := jsonVuln{ID: "GO-2026-0001", Module: "m", Version: "v1", Level: "imported",
+		Reason: "not reachable"}
+	if len(report.Accepted) != 1 || report.Accepted[0] != want {
+		t.Errorf("accepted %+v, want [%+v]", report.Accepted, want)
+	}
+	if !slices.Equal(report.Stale, []string{"GO-2026-0002"}) {
+		t.Errorf("stale %v, want [GO-2026-0002]", report.Stale)
+	}
+}
+
+func TestJSONReportKeepsTheDatabaseTextAsItIs(t *testing.T) {
+	summary := "<!channel> a & b <https://example.invalid|pkg.go.dev>"
+	r := &report{
+		opts:       options{mode: modeSource, targets: []string{"./..."}},
+		code:       exitFindings,
+		unaccepted: []*vuln{{id: "GO-2026-0001", module: "m", version: "v1", summary: summary}},
+	}
+	text, err := r.json()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var report jsonReport
+	if err := json.Unmarshal([]byte(text), &report); err != nil {
+		t.Fatal(err)
+	}
+	if report.ToFix[0].Summary != summary {
+		t.Errorf("summary %q, want %q as it is: the reader escapes it", report.ToFix[0].Summary,
+			summary)
+	}
+}
+
+func TestJSONReportSaysWhenGovulncheckFoundVulnerabilitiesWithoutAList(t *testing.T) {
+	r := &report{opts: options{mode: modeSource, targets: []string{"./..."}}, code: exitFindings,
+		exit3: true}
+	text, err := r.json()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(text, `"unlisted": true`) {
+		t.Errorf("report does not say the findings are unlisted:\n%s", text)
+	}
+}
+
+// TestMessageFileNotWritableExits2 gives -json and then -comment a file in a
 // directory that does not exist, and checks that the scan exits 2 and names the
 // message it could not write.
 func TestMessageFileNotWritableExits2(t *testing.T) {
-	messages := map[string]string{"-slack": "slack message", "-comment": "comment message"}
+	messages := map[string]string{"-json": "JSON report", "-comment": "comment message"}
 	for flag, message := range messages {
 		t.Run(flag, func(t *testing.T) {
 			scanner := &fakeScanner{results: map[string]result{
@@ -781,7 +847,7 @@ func TestCommentMessageCapsFindings(t *testing.T) {
 	comment := r.comment()
 	assertContains(t, comment, "- and 1 more; see the job summary.")
 	if strings.Contains(comment, "GO-2026-000P") {
-		t.Errorf("the comment lists the sixteenth finding; it lists %d at most", slackMaxFindings)
+		t.Errorf("the comment lists the sixteenth finding; it lists %d at most", commentMaxFindings)
 	}
 }
 
@@ -806,4 +872,54 @@ func TestCommentMessageKeepsEachProblemOnOneLine(t *testing.T) {
 		problems: []string{"./...: govulncheck exit 1: loading packages:\nboom\r\nagain"},
 	}
 	assertContains(t, r.comment(), "- ./...: govulncheck exit 1: loading packages: boom again\n")
+}
+
+// TestJSONReportMatchesTheSecurityMessageTestData checks that vulnscan still writes the
+// reports .github/scripts/security-slack.test.ts reads. UPDATE_TESTDATA=1 rewrites them.
+func TestJSONReportMatchesTheSecurityMessageTestData(t *testing.T) {
+	dir := filepath.Join("..", "..", "..", ".github", "scripts", "testdata", "security-slack")
+	bins := binaries(t, 1)
+	cases := map[string]struct {
+		results map[string]result
+		args    []string
+	}{
+		"release-to-fix.json": {
+			results: map[string]result{bins[0]: {stdout: fixture(t, "binary-called.json")}},
+			args:    []string{"-mode", "binary", "-binaries", "1", bins[0]},
+		},
+		"source-accepted.json": {
+			results: map[string]result{"./...": {stdout: fixture(t, "source-uncalled.json")}},
+			args: []string{"-mode", "source", "-accept",
+				acceptFile(t, "GO-2026-5932 source openpgp is not imported by any package"), "./..."},
+		},
+		"source-clean.json": {
+			results: map[string]result{"./...": {stdout: fixture(t, "source-clean.json")}},
+			args:    []string{"-mode", "source", "./..."},
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), name)
+			args := append([]string{"-json", path}, tc.args...)
+			runSplit(t, &fakeScanner{results: tc.results}, args...)
+			got, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatalf("read JSON report: %v", err)
+			}
+			want := filepath.Join(dir, name)
+			if os.Getenv("UPDATE_TESTDATA") == "1" {
+				if err := os.WriteFile(want, got, 0o600); err != nil {
+					t.Fatalf("update test data: %v", err)
+				}
+			}
+			data, err := os.ReadFile(want)
+			if err != nil {
+				t.Fatalf("read test data: %v (UPDATE_TESTDATA=1 writes it)", err)
+			}
+			if !bytes.Equal(got, data) {
+				t.Errorf("%s is out of date; UPDATE_TESTDATA=1 go test ./internal/acctest/vulnscan "+
+					"rewrites it. vulnscan writes:\n%s", want, got)
+			}
+		})
+	}
 }

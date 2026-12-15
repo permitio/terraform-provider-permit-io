@@ -15,16 +15,14 @@ import (
 // triggers pins the events that start each workflow, by file name. A workflow that is
 // not listed fails, so a new trigger is a deliberate change here.
 var triggers = map[string][]string{
-	"acc-sweeper.yml":        {"schedule", "workflow_dispatch"},
-	"coverage.yml":           {"schedule", "workflow_dispatch"},
-	"mutation.yml":           {"pull_request", "schedule", "workflow_dispatch"},
-	"checks.yml":             {"workflow_call"},
-	"release.yml":            {"push"},
-	"secret-scan-weekly.yml": {"schedule", "workflow_dispatch"},
-	"security-digest.yml":    {"schedule", "workflow_dispatch"},
-	"skill.yml":              {"workflow_call"},
-	"test.yml":               {"pull_request", "push", "workflow_dispatch"},
-	"vuln-weekly.yml":        {"schedule", "workflow_dispatch"},
+	"acc-sweeper.yml": {"schedule", "workflow_dispatch"},
+	"coverage.yml":    {"schedule", "workflow_dispatch"},
+	"mutation.yml":    {"pull_request", "schedule", "workflow_dispatch"},
+	"checks.yml":      {"workflow_call"},
+	"release.yml":     {"push"},
+	"security.yml":    {"schedule", "workflow_dispatch"},
+	"skill.yml":       {"workflow_call"},
+	"test.yml":        {"pull_request", "push", "workflow_dispatch"},
 }
 
 // maxShortRun is the most lines a run block can have before it must be a script under
@@ -36,7 +34,20 @@ const maxShortRun = 5
 // go test step, a step that checks the whole repository with one tool, or release logic
 // with no script test yet (the tag, checksum and artifact steps of release.yml). Move a
 // block into a script under .github/scripts with a Go test, then remove its entry here.
+// The Slack steps are the exception the other way round: each notify job's "Post that
+// the run failed" is the Slack baseline's bash byte for byte, so that it needs nothing
+// from the checkout (run-failed-step.test.ts runs it from each workflow), and the simple
+// notice is one fixed sentence with no script, as the repo standard words it.
 var acceptedLongRuns = map[string]bool{
+	"security.yml source Scan the source":                                          true,
+	"security.yml release Download the latest release":                             true,
+	"security.yml release Scan the latest release":                                 true,
+	"security.yml notify Read the open Dependabot alerts":                          true,
+	"security.yml notify Read the open code scanning alerts":                       true,
+	"security.yml notify Post that the run failed":                                 true,
+	"coverage.yml notify Post that the run failed":                                 true,
+	"release.yml notify Post that the run failed":                                  true,
+	"test.yml ci Post that the checks failed on main":                              true,
 	"coverage.yml drift Check the live spec":                                       true,
 	"mutation.yml mutation Install Terraform":                                      true,
 	"mutation.yml mutation Install gremlins":                                       true,
@@ -55,9 +66,6 @@ var acceptedLongRuns = map[string]bool{
 	"checks.yml prek Run hooks":                                                    true,
 	"checks.yml coverage Check the API coverage":                                   true,
 	"checks.yml goreleaser Check whether the release files or the Go code changed": true,
-	"vuln-weekly.yml scan Scan the source":                                         true,
-	"vuln-weekly.yml scan Download the latest release":                             true,
-	"vuln-weekly.yml scan Scan the latest release":                                 true,
 }
 
 // pinnedWorkflow is the part of a workflow file the pins read.

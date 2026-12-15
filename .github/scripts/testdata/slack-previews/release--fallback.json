@@ -1,0 +1,37 @@
+{
+  "message": "release",
+  "case": "fallback",
+  "channel": "rnd",
+  "when": "The message did not succeed, here because the checkout failed after the release was published, so the job's last step posts this with bash, jq and curl.",
+  "payload": {
+    "text": ":x: Release alert: the release workflow failed",
+    "blocks": [
+      {
+        "type": "header",
+        "text": {
+          "type": "plain_text",
+          "text": ":x: Release alert: the release workflow failed",
+          "emoji": true
+        }
+      },
+      {
+        "type": "section",
+        "text": {
+          "type": "mrkdwn",
+          "text": "The release workflow for v1.2.0 could not post its result. The Publish job passed."
+        }
+      },
+      {
+        "type": "context",
+        "elements": [
+          {
+            "type": "mrkdwn",
+            "text": "<https://github.com/permitio/terraform-provider-permit-io/actions/runs/42|View the run>"
+          }
+        ]
+      }
+    ],
+    "unfurl_links": false,
+    "unfurl_media": false
+  }
+}

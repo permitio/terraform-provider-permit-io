@@ -1,0 +1,50 @@
+{
+  "message": "release",
+  "case": "hostile-tag",
+  "channel": "rnd",
+  "when": "The tag job refused a tag that is not a version; the alert shows it as written.",
+  "payload": {
+    "text": ":x: Release failed: terraform-provider-permit-io v&lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀. Check the tag failed.",
+    "blocks": [
+      {
+        "type": "header",
+        "text": {
+          "type": "plain_text",
+          "text": ":x: Release failed: terraform-provider-permit-io v<!channel> @here & *bold* _it_ ~s~ `code` |pipe| <https://evil.example|click> rtl next line 🚀",
+          "emoji": true
+        }
+      },
+      {
+        "type": "section",
+        "text": {
+          "type": "mrkdwn",
+          "text": "*terraform-provider-permit-io v&lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀 was not published*: Check the tag failed. The run's log says why."
+        }
+      },
+      {
+        "type": "section",
+        "fields": [
+          {
+            "type": "mrkdwn",
+            "text": "*Tag*\n`v&lt;!channel&gt; @​here &amp; *bold* _it_ ~s~ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀`"
+          },
+          {
+            "type": "mrkdwn",
+            "text": "*Jobs*\n:x: Check the tag failed\n:x: Tests did not run\n:x: Build did not run\n:x: Scan the binaries did not run\n:x: Check the release files did not run\n:x: Attest the release files did not run\n:x: Publish did not run\n:x: Verify the published release did not run"
+          }
+        ]
+      },
+      {
+        "type": "context",
+        "elements": [
+          {
+            "type": "mrkdwn",
+            "text": "Branch `v&lt;!channel&gt; @​here &amp; *bold* _it_ ~s~ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀` · Commit <https://github.com/permitio/terraform-provider-permit-io/commit/0123456789abcdef0123456789abcdef01234567|0123456> · <https://github.com/permitio/terraform-provider-permit-io/actions/runs/42|View the run>"
+          }
+        ]
+      }
+    ],
+    "unfurl_links": false,
+    "unfurl_media": false
+  }
+}

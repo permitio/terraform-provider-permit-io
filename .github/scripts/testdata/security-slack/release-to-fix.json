@@ -1,0 +1,29 @@
+{
+  "mode": "binary",
+  "result": "fail",
+  "exit_code": 1,
+  "scans_complete": 1,
+  "scans_total": 1,
+  "to_fix": [
+    {
+      "id": "GO-2024-2611",
+      "module": "google.golang.org/protobuf",
+      "version": "v1.31.0",
+      "fixed": "v1.33.0",
+      "summary": "Infinite loop in JSON unmarshaling in google.golang.org/protobuf",
+      "level": "called"
+    },
+    {
+      "id": "GO-2025-3488",
+      "module": "golang.org/x/oauth2",
+      "version": "v0.14.0",
+      "fixed": "v0.27.0",
+      "summary": "Unexpected memory consumption during token parsing in golang.org/x/oauth2",
+      "level": "called"
+    }
+  ],
+  "accepted": [],
+  "stale": [],
+  "problems": [],
+  "unlisted": false
+}

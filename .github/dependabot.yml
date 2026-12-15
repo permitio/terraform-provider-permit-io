@@ -105,3 +105,25 @@ updates:
         applies-to: security-updates
         patterns:
           - "*"
+
+  # The Slack scripts' dev packages (.github/scripts/package.json): TypeScript, the Node
+  # types, oxlint and oxfmt. pnpm-workspace.yaml holds versions under 7 days old back too.
+  - package-ecosystem: "npm"
+    directory: "/.github/scripts"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "deps"
+    groups:
+      slack-scripts:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
+      slack-scripts-security:
+        applies-to: security-updates
+        patterns:
+          - "*"
