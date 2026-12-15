@@ -2,11 +2,11 @@ package users
 
 import (
 	"context"
-	"fmt"
+
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/datasource/schema"
-	"github.com/permitio/permit-golang/pkg/permit"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/providerdata"
 )
 
 var (
@@ -23,18 +23,11 @@ type UserDataSource struct {
 }
 
 func (d *UserDataSource) Configure(ctx context.Context, request datasource.ConfigureRequest, response *datasource.ConfigureResponse) {
-	if request.ProviderData == nil {
+	data := providerdata.ConfigureDataSource(ctx, request, response)
+	if data == nil {
 		return
 	}
-	client, ok := request.ProviderData.(*permit.Client)
-	if !ok {
-		response.Diagnostics.AddError(
-			"Unexpected Data Source Configure Type",
-			fmt.Sprintf("Expected *permit.Client, got: %T.", request.ProviderData),
-		)
-		return
-	}
-	d.client = userClient{client: client}
+	d.client = userClient{client: data.Client}
 }
 
 func (d *UserDataSource) Metadata(_ context.Context, req datasource.MetadataRequest, resp *datasource.MetadataResponse) {

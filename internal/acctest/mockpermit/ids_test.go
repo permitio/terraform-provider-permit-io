@@ -22,7 +22,8 @@ func dashedID(id string) string {
 func TestIDsHaveTheAPIForm(t *testing.T) {
 	for name, id := range map[string]string{
 		"OrganizationID": OrganizationID, "ProjectID": ProjectID,
-		"EnvironmentID": EnvironmentID, "UserResourceID": UserResourceID,
+		"EnvironmentID": EnvironmentID, "OtherProjectID": OtherProjectID,
+		"OtherEnvironmentID": OtherEnvironmentID, "UserResourceID": UserResourceID,
 		"ObjectID(1)": ObjectID(1), "ObjectID(999999999999)": ObjectID(999999999999),
 	} {
 		if !apiIDForm.MatchString(id) {

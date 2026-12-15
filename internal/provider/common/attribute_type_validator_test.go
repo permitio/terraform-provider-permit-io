@@ -12,16 +12,21 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-go/tftypes"
-	"github.com/permitio/permit-golang/pkg/models"
 )
+
+// permitAttributeTypes are the attribute types Permit has, written out so that a
+// type dropped from AttributeTypes fails the tests.
+var permitAttributeTypes = []string{
+	"bool", "number", "string", "time", "array", "json", "object", "object_array",
+}
 
 // TestAttributeTypeValidatorDescription checks that the description lists every
 // type Permit has, so the schema golden file records the rule.
 func TestAttributeTypeValidatorDescription(t *testing.T) {
 	v := AttributeTypeValidator{}
 	description := v.Description(t.Context())
-	for _, allowed := range models.AllowedAttributeTypeEnumValues {
-		if !strings.Contains(description, strconv.Quote(string(allowed))) {
+	for _, allowed := range permitAttributeTypes {
+		if !strings.Contains(description, strconv.Quote(allowed)) {
 			t.Errorf("description %q does not list %q", description, allowed)
 		}
 	}
@@ -30,13 +35,29 @@ func TestAttributeTypeValidatorDescription(t *testing.T) {
 	}
 }
 
+// TestAttributeTypeDescription checks that the description of a type argument
+// names every type Permit has, in the sentence the schemas used before it was made
+// from AttributeTypes, so the schema snapshot stays the same.
+func TestAttributeTypeDescription(t *testing.T) {
+	for _, allowed := range permitAttributeTypes {
+		if !strings.Contains(AttributeTypeDescription, "`"+allowed+"`") {
+			t.Errorf("description %q does not list %q", AttributeTypeDescription, allowed)
+		}
+	}
+	want := "The type of the attribute: `bool`, `number`, `string`, `time`, `array`, " +
+		"`json`, `object` or `object_array`."
+	if AttributeTypeDescription != want {
+		t.Errorf("AttributeTypeDescription =\n%q, want\n%q", AttributeTypeDescription, want)
+	}
+}
+
 // TestAttributeTypeValidatorAccepts checks that every type Permit has passes, and
 // that a null or unknown type passes: the framework reports a required type that
 // is null, and Terraform validates before a value from a variable is known.
 func TestAttributeTypeValidatorAccepts(t *testing.T) {
 	values := []types.String{types.StringNull(), types.StringUnknown()}
-	for _, allowed := range models.AllowedAttributeTypeEnumValues {
-		values = append(values, types.StringValue(string(allowed)))
+	for _, allowed := range permitAttributeTypes {
+		values = append(values, types.StringValue(allowed))
 	}
 	for _, value := range values {
 		for _, attributePath := range []path.Path{
@@ -125,8 +146,8 @@ func TestAttributeTypeValidatorRejects(t *testing.T) {
 			if !strings.Contains(got.Detail(), tc.wantDetail) {
 				t.Errorf("detail %q does not contain %q", got.Detail(), tc.wantDetail)
 			}
-			for _, allowed := range models.AllowedAttributeTypeEnumValues {
-				if !strings.Contains(got.Detail(), strconv.Quote(string(allowed))) {
+			for _, allowed := range permitAttributeTypes {
+				if !strings.Contains(got.Detail(), strconv.Quote(allowed)) {
 					t.Errorf("detail %q does not list %q", got.Detail(), allowed)
 				}
 			}

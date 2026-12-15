@@ -4,9 +4,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"regexp"
+	"slices"
 	"strings"
-
-	"github.com/permitio/terraform-provider-permit-io/internal/provider/config"
+	"sync"
 )
 
 // The rules of RedactCredentials are those that the SDK applies to the text and
@@ -71,30 +71,83 @@ func isCredentialName(name string) bool {
 // any other document, and any text after the documents, keeps its bytes. Text
 // with objects or arrays nested more than 1000 deep is replaced as a whole.
 func RedactCredentials(text, apiKey string) string {
+	return redactCredentials(text, []string{apiKey})
+}
+
+// redactCredentials is RedactCredentials with each of apiKeys in place of apiKey.
+func redactCredentials(text string, apiKeys []string) string {
 	if nestedDeeperThan(text, maxJSONDepth) {
 		return redactedMarker
 	}
-	redacted, ok := redactJSONDocuments(redactKeys(text, apiKey), apiKey)
+	redacted, ok := redactJSONDocuments(redactKeys(text, apiKeys), apiKeys)
 	if !ok {
 		return redactedMarker
 	}
 	return redacted
 }
 
-// providerAPIKey returns the API key of the provider's configuration, or "" before
-// the provider is configured.
-func providerAPIKey() string {
-	if api := config.GetAPI(); api != nil {
-		return api.Key
-	}
-	return ""
+// redactedAPIKeys are the API keys of every provider configuration in this
+// process, which APIErrorDetail redacts from the errors of every resource, such as
+// the SDK's errors that carry no request. Terraform runs each provider
+// configuration in its own plugin process, except when the provider is
+// reattached, as in the offline tests and in debugging, where one process
+// configures the provider several times. A key is never removed, so an error is
+// redacted of its own configuration's key whichever configuration came last.
+var redactedAPIKeys struct {
+	sync.Mutex
+	keys []string
 }
 
-// redactKeys returns text with apiKey, when it has at least minAPIKeyLength
-// characters, and every permit_key_ value replaced by redactedMarker.
-func redactKeys(text, apiKey string) string {
-	if len(apiKey) >= minAPIKeyLength {
-		text = strings.ReplaceAll(text, apiKey, redactedMarker)
+// AddRedactedAPIKey adds apiKey to the keys that APIErrorDetail redacts. The
+// provider's Configure calls it with the provider's API key.
+func AddRedactedAPIKey(apiKey string) {
+	redactedAPIKeys.Lock()
+	defer redactedAPIKeys.Unlock()
+	redactedAPIKeys.keys = withKey(redactedAPIKeys.keys, apiKey)
+}
+
+// withKey returns keys with apiKey appended, unless apiKey is empty or already in
+// keys.
+func withKey(keys []string, apiKey string) []string {
+	if apiKey == "" || slices.Contains(keys, apiKey) {
+		return keys
+	}
+	return append(keys, apiKey)
+}
+
+// ReplaceRedactedAPIKeys makes apiKeys the only keys that APIErrorDetail redacts
+// besides permit_key_ values, and returns a function that puts back the keys it
+// replaced. A test that stands in for the provider's Configure calls it, and calls
+// the function when it ends, so that no later test depends on its keys.
+func ReplaceRedactedAPIKeys(apiKeys ...string) (restore func()) {
+	redactedAPIKeys.Lock()
+	defer redactedAPIKeys.Unlock()
+	previous := redactedAPIKeys.keys
+	redactedAPIKeys.keys = nil
+	for _, apiKey := range apiKeys {
+		redactedAPIKeys.keys = withKey(redactedAPIKeys.keys, apiKey)
+	}
+	return func() {
+		redactedAPIKeys.Lock()
+		defer redactedAPIKeys.Unlock()
+		redactedAPIKeys.keys = previous
+	}
+}
+
+// providerAPIKeys returns the keys that AddRedactedAPIKey added.
+func providerAPIKeys() []string {
+	redactedAPIKeys.Lock()
+	defer redactedAPIKeys.Unlock()
+	return slices.Clone(redactedAPIKeys.keys)
+}
+
+// redactKeys returns text with each of apiKeys that has at least minAPIKeyLength
+// characters, and every permit_key_ value, replaced by redactedMarker.
+func redactKeys(text string, apiKeys []string) string {
+	for _, apiKey := range apiKeys {
+		if len(apiKey) >= minAPIKeyLength {
+			text = strings.ReplaceAll(text, apiKey, redactedMarker)
+		}
 	}
 	return permitKeyPattern.ReplaceAllLiteralString(text, redactedMarker)
 }
@@ -129,7 +182,7 @@ func nestedDeeperThan(text string, limit int) bool {
 // RedactCredentials describes, and the rest of text, from the first part that is
 // not a JSON document, unchanged. It returns false when a redacted document cannot
 // be encoded again.
-func redactJSONDocuments(text, apiKey string) (string, bool) {
+func redactJSONDocuments(text string, apiKeys []string) (string, bool) {
 	decoder := json.NewDecoder(strings.NewReader(text))
 	decoder.UseNumber()
 	var redacted strings.Builder
@@ -142,7 +195,7 @@ func redactJSONDocuments(text, apiKey string) (string, bool) {
 		end := int(decoder.InputOffset())
 		segment := text[start:end]
 		start = end
-		document, encodeAgain := redactJSON(document, false, apiKey)
+		document, encodeAgain := redactJSON(document, false, apiKeys)
 		if !encodeAgain {
 			redacted.WriteString(segment)
 			continue
@@ -173,7 +226,7 @@ func encodeJSON(document any) (string, error) {
 }
 
 // redactJSON replaces in value the non-empty strings and the numbers that are under
-// a key naming a credential, and apiKey and permit_key_ values in the other
+// a key naming a credential, and apiKeys and permit_key_ values in the other
 // strings and in object keys: redactKeys could not find those in the bytes when
 // they were written with JSON escapes, which the decoder has removed.
 // underCredential is true when value itself is under a key naming a credential. It
@@ -181,15 +234,15 @@ func encodeJSON(document any) (string, error) {
 // value has a key that names a credential even if its value is kept, because the
 // bytes can hold an earlier duplicate of that key, with a credential, that the
 // decoder dropped.
-func redactJSON(value any, underCredential bool, apiKey string) (any, bool) {
+func redactJSON(value any, underCredential bool, apiKeys []string) (any, bool) {
 	switch typed := value.(type) {
 	case map[string]any:
 		redacted := make(map[string]any, len(typed))
 		encodeAgain := false
 		for name, item := range typed {
 			credential := isCredentialName(name)
-			item, itemEncodeAgain := redactJSON(item, underCredential || credential, apiKey)
-			redactedName := redactKeys(name, apiKey)
+			item, itemEncodeAgain := redactJSON(item, underCredential || credential, apiKeys)
+			redactedName := redactKeys(name, apiKeys)
 			redacted[redactedName] = item
 			encodeAgain = encodeAgain || itemEncodeAgain || credential || redactedName != name
 		}
@@ -197,7 +250,7 @@ func redactJSON(value any, underCredential bool, apiKey string) (any, bool) {
 	case []any:
 		encodeAgain := false
 		for i, item := range typed {
-			redacted, itemEncodeAgain := redactJSON(item, underCredential, apiKey)
+			redacted, itemEncodeAgain := redactJSON(item, underCredential, apiKeys)
 			typed[i] = redacted
 			encodeAgain = encodeAgain || itemEncodeAgain
 		}
@@ -206,7 +259,7 @@ func redactJSON(value any, underCredential bool, apiKey string) (any, bool) {
 		if underCredential && typed != "" {
 			return redactedMarker, true
 		}
-		redacted := redactKeys(typed, apiKey)
+		redacted := redactKeys(typed, apiKeys)
 		return redacted, redacted != typed
 	case json.Number:
 		if underCredential {

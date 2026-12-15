@@ -2,16 +2,15 @@ package resources
 
 import (
 	"context"
-	"fmt"
 
+	"github.com/hashicorp/terraform-plugin-framework-jsontypes/jsontypes"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
-	"github.com/hashicorp/terraform-plugin-log/tflog"
-	"github.com/permitio/permit-golang/pkg/permit"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/providerdata"
 )
 
 // Ensure the implementation satisfies the expected interfaces.
@@ -32,18 +31,12 @@ type ResourceResource struct {
 }
 
 func (r *ResourceResource) Configure(ctx context.Context, request resource.ConfigureRequest, response *resource.ConfigureResponse) {
-	if request.ProviderData == nil {
+	data := providerdata.Configure(ctx, request, response)
+	if data == nil {
 		return
 	}
-	client, ok := request.ProviderData.(*permit.Client)
-	if !ok {
-		response.Diagnostics.AddError(
-			"Unexpected Resource Configure Type",
-			fmt.Sprintf("Expected *permit.Client, got: %T. Please report this issue to the provider developers.", request.ProviderData),
-		)
-		return
-	}
-	r.client = client
+	r.client = data.Client
+	r.api = data.API
 }
 
 // Metadata returns the resource type name.
@@ -145,8 +138,30 @@ func (r *ResourceResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 							MarkdownDescription: "The name of the action.",
 						},
 						"description": schema.StringAttribute{
-							Optional:            true,
-							MarkdownDescription: "A description of the action.",
+							Optional: true,
+							MarkdownDescription: "A description of the action. Removing " +
+								"it clears the description in Permit.",
+						},
+						"attributes": schema.StringAttribute{
+							Optional:   true,
+							Computed:   true,
+							CustomType: jsontypes.NormalizedType{},
+							MarkdownDescription: "Arbitrary attributes of the action in " +
+								"JSON format. A JSON object, such as `jsonencode({ " +
+								"risk = \"high\" })`. Differences in whitespace and key " +
+								"order from the object Permit returns do not show as " +
+								"changes. Leaving the argument out keeps the " +
+								"attributes the action has in Permit, including ones " +
+								"set outside Terraform; set it to `jsonencode({})` to " +
+								"clear them.",
+							PlanModifiers: []planmodifier.String{
+								stringplanmodifier.UseStateForUnknown(),
+							},
+							Validators: []validator.String{common.JSONObject(
+								"Invalid action attributes",
+								"attributes must be a JSON object, such as jsonencode({ "+
+									"risk = \"high\" }) returns, not %s. Set "+
+									"jsonencode({}) to clear the action's attributes.")},
 						},
 					},
 				},
@@ -161,16 +176,16 @@ func (r *ResourceResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 				NestedObject: schema.NestedAttributeObject{
 					Attributes: map[string]schema.Attribute{
 						"type": schema.StringAttribute{
-							Required: true,
-							MarkdownDescription: "The type of the attribute: `bool`, " +
-								"`number`, `string`, `time`, `array` or `json`.",
+							Required:            true,
+							MarkdownDescription: common.AttributeTypeDescription,
 							Validators: []validator.String{
 								common.AttributeTypeValidator{},
 							},
 						},
 						"description": schema.StringAttribute{
-							Optional:            true,
-							MarkdownDescription: "A description of the attribute.",
+							Optional: true,
+							MarkdownDescription: "A description of the attribute. Removing " +
+								"it clears the description in Permit.",
 						},
 					},
 				},
@@ -199,12 +214,7 @@ func (r *ResourceResource) Create(ctx context.Context, req resource.CreateReques
 		return
 	}
 
-	// Set state to fully populated data
-	diags = resp.State.Set(ctx, resourcePlan)
-	resp.Diagnostics.Append(diags...)
-	if resp.Diagnostics.HasError() {
-		return
-	}
+	resp.Diagnostics.Append(resp.State.Set(ctx, resourcePlan)...)
 }
 
 // Read refreshes the Terraform state with the latest data.
@@ -248,9 +258,7 @@ func (r *ResourceResource) Update(ctx context.Context, req resource.UpdateReques
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	tflog.Info(ctx, fmt.Sprintf("update %v", resourcePlan.Actions))
-
-	if err := r.ResourceUpdate(ctx, &resourcePlan, prior.Attributes); err != nil {
+	if err := r.ResourceUpdate(ctx, &resourcePlan, prior); err != nil {
 		resp.Diagnostics.AddError(
 			"Unable to update resource",
 			common.APIErrorDetail("update", "resource", resourcePlan.Key.ValueString(), err),

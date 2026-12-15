@@ -15,7 +15,11 @@ import (
 // Terraform's validate walk, which plan runs too, holds both as unknown values.
 const proxyConfigFromVariables = `
 variable "billing_secret" {
-  type      = object({ bearer = optional(string), basic = optional(string) })
+  type = object({
+    bearer  = optional(string)
+    basic   = optional(string)
+    headers = optional(map(string))
+  })
   sensitive = true
 }
 
@@ -49,41 +53,67 @@ resource "permitio_proxy_config" "billing" {
 `
 
 // TestProxyConfigFromUnknownValues validates, plans and applies a proxy config
-// whose auth_secret and mapping_rules are unknown when Terraform validates it, and
-// checks what the create sends.
+// whose auth_secret and mapping_rules are unknown when Terraform validates it, for
+// a Bearer and a Headers secret, and checks what the create sends.
 func TestProxyConfigFromUnknownValues(t *testing.T) {
-	m := mockpermit.New(t, mockpermit.Resources, mockpermit.ProxyConfigs)
-	const address = "permitio_proxy_config.billing"
-
-	resource.UnitTest(t, resource.TestCase{
-		ProtoV6ProviderFactories: providerFactories,
-		CheckDestroy:             m.CheckEmpty,
-		Steps: []resource.TestStep{
-			{
-				Config: proxyConfigFromVariables,
-				ConfigVariables: config.Variables{
-					"auth_mechanism": config.StringVariable("Bearer"),
-					"billing_secret": config.ObjectVariable(map[string]config.Variable{
-						"bearer": config.StringVariable("example-bearer-token"),
-					}),
-				},
-				Check: resource.ComposeAggregateTestCheckFunc(
-					resource.TestCheckResourceAttr(address, "mapping_rules.#", "2"),
-					resource.TestCheckResourceAttr(address, "mapping_rules.0.action", "create"),
-					resource.TestCheckResourceAttr(address, "mapping_rules.1.action", "read"),
-					m.CheckRequests(http.MethodPost, proxyConfigsPath, `{
-						"key": "billing", "name": "Billing API", "auth_mechanism": "Bearer",
-						"secret": "example-bearer-token",
-						"mapping_rules": [
-							{"url": "https://billing.example.com/v1/invoices/create",
-							 "http_method": "post", "resource": "invoice", "action": "create"},
-							{"url": "https://billing.example.com/v1/invoices/read",
-							 "http_method": "post", "resource": "invoice", "action": "read"}]
-					}`),
-				),
-			},
+	tests := map[string]struct {
+		secret config.Variable
+		// sent is the JSON of the secret the create sends.
+		sent string
+	}{
+		"Bearer": {
+			secret: config.ObjectVariable(map[string]config.Variable{
+				"bearer": config.StringVariable("example-bearer-token"),
+			}),
+			sent: `"example-bearer-token"`,
 		},
-	})
+		"Headers": {
+			secret: config.ObjectVariable(map[string]config.Variable{
+				"headers": config.MapVariable(map[string]config.Variable{
+					"x-api-key": config.StringVariable("example-api-key"),
+				}),
+			}),
+			sent: `{"x-api-key": "example-api-key"}`,
+		},
+	}
+	for mechanism, tt := range tests {
+		t.Run(mechanism, func(t *testing.T) {
+			m := mockpermit.New(t, mockpermit.Resources, mockpermit.ProxyConfigs)
+			const address = "permitio_proxy_config.billing"
+
+			resource.UnitTest(t, resource.TestCase{
+				ProtoV6ProviderFactories: providerFactories,
+				CheckDestroy:             m.CheckEmpty,
+				Steps: []resource.TestStep{
+					{
+						Config: proxyConfigFromVariables,
+						ConfigVariables: config.Variables{
+							"auth_mechanism": config.StringVariable(mechanism),
+							"billing_secret": tt.secret,
+						},
+						Check: resource.ComposeAggregateTestCheckFunc(
+							resource.TestCheckResourceAttr(address, "mapping_rules.#", "2"),
+							resource.TestCheckResourceAttr(address, "mapping_rules.0.action",
+								"create"),
+							resource.TestCheckResourceAttr(address, "mapping_rules.1.action",
+								"read"),
+							m.CheckRequests(http.MethodPost, proxyConfigsPath, `{
+								"key": "billing", "name": "Billing API",
+								"auth_mechanism": "`+mechanism+`", "secret": `+tt.sent+`,
+								"mapping_rules": [
+									{"url": "https://billing.example.com/v1/invoices/create",
+									 "http_method": "post", "resource": "invoice",
+									 "action": "create"},
+									{"url": "https://billing.example.com/v1/invoices/read",
+									 "http_method": "post", "resource": "invoice",
+									 "action": "read"}]
+							}`),
+						),
+					},
+				},
+			})
+		})
+	}
 }
 
 // TestProxyConfigChecksTheSecretOnceKnown checks that a plan still fails when the
@@ -101,6 +131,10 @@ func TestProxyConfigChecksTheSecretOnceKnown(t *testing.T) {
 		"Bearer": {
 			field: "basic",
 			want:  "auth_mechanism was set to `bearer` but auth_secret.bearer is not set",
+		},
+		"Headers": {
+			field: "bearer",
+			want:  "auth_mechanism was set to `headers` but auth_secret.headers is not set",
 		},
 	}
 	for mechanism, tt := range tests {

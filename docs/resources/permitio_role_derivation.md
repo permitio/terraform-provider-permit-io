@@ -3,12 +3,12 @@
 page_title: "permitio_role_derivation Resource - terraform-provider-permit-io"
 subcategory: ""
 description: |-
-  Grants to_role on resource to every user who has role on an on_resource instance linked by the linked_by relation. For example, role = "manager", on_resource = "folder", to_role = "editor", resource = "file" and linked_by = "parent" make folder managers editors of the files in their folders. Every argument forces replacement: changing one removes the derivation and creates a new one. See the documentation https://api.permit.io/v2/redoc#tag/Implicit-Grants/operation/create_implicit_grant for more information on role derivations.
+  Grants to_role on resource to every user who has role on an on_resource instance linked by the linked_by relation. For example, role = "manager", on_resource = "folder", to_role = "editor", resource = "file" and linked_by = "parent" make folder managers editors of the files in their folders. Every argument forces replacement: changing one removes the derivation and creates a new one. To set the conditions under which the derivations that grant a role apply, use permitio_role_derivation_conditions. See the documentation https://api.permit.io/v2/redoc#tag/Implicit-Grants/operation/create_implicit_grant for more information on role derivations.
 ---
 
 # permitio_role_derivation (Resource)
 
-Grants `to_role` on `resource` to every user who has `role` on an `on_resource` instance linked by the `linked_by` relation. For example, `role = "manager"`, `on_resource = "folder"`, `to_role = "editor"`, `resource = "file"` and `linked_by = "parent"` make folder managers editors of the files in their folders. Every argument forces replacement: changing one removes the derivation and creates a new one. See [the documentation](https://api.permit.io/v2/redoc#tag/Implicit-Grants/operation/create_implicit_grant) for more information on role derivations.
+Grants `to_role` on `resource` to every user who has `role` on an `on_resource` instance linked by the `linked_by` relation. For example, `role = "manager"`, `on_resource = "folder"`, `to_role = "editor"`, `resource = "file"` and `linked_by = "parent"` make folder managers editors of the files in their folders. Every argument forces replacement: changing one removes the derivation and creates a new one. To set the conditions under which the derivations that grant a role apply, use `permitio_role_derivation_conditions`. See [the documentation](https://api.permit.io/v2/redoc#tag/Implicit-Grants/operation/create_implicit_grant) for more information on role derivations.
 
 ## Example Usage
 

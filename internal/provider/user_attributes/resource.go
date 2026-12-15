@@ -9,6 +9,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/providerdata"
 )
 
 // Ensure the implementation satisfies the expected interfaces.
@@ -31,8 +32,11 @@ func (c *UserAttributeResource) Metadata(_ context.Context, request resource.Met
 }
 
 func (c *UserAttributeResource) Configure(ctx context.Context, request resource.ConfigureRequest, response *resource.ConfigureResponse) {
-	permitClient := common.Configure(ctx, request, response)
-	c.client = userAttributesClient{client: permitClient}
+	data := providerdata.Configure(ctx, request, response)
+	if data == nil {
+		return
+	}
+	c.client = userAttributesClient{client: data.Client, api: data.API}
 }
 
 // Schema defines the schema for the user attribute resource.
@@ -58,9 +62,8 @@ func (c *UserAttributeResource) Schema(_ context.Context, _ resource.SchemaReque
 		},
 	}
 	attributes["type"] = schema.StringAttribute{
-		Required: true,
-		MarkdownDescription: "The type of the attribute: `bool`, `number`, `string`, " +
-			"`time`, `array` or `json`.",
+		Required:            true,
+		MarkdownDescription: common.AttributeTypeDescription,
 		Validators: []validator.String{
 			common.AttributeTypeValidator{},
 		},

@@ -19,6 +19,10 @@ const (
 		"non-null value, the value of this attribute in state will not change."
 )
 
+// flagPlan is the entry of a custom plan modifier that forces replacement.
+const flagPlan = "things.flagPlan: Defaults to false. Changing the value forces " +
+	"replacement."
+
 // baseFixture is the base snapshot every diff case starts from.
 func baseFixture() Snapshot {
 	return Snapshot{
@@ -40,7 +44,8 @@ func baseFixture() Snapshot {
 					"tags":  {Type: "set(string)", Optional: true, Computed: true},
 					"level": {Type: "number", Optional: true, Default: "value defaults to 1"},
 					"mode": {Type: "string", Optional: true, Computed: true,
-						Default: `value defaults to "a"`, PlanModifiers: []string{requiresReplace}},
+						Default: `value defaults to "a"`, PlanModifiers: []string{requiresReplace},
+						Validators: []string{`value must be one of: ["a" "b"]`}},
 					"rules":     {Type: "list_nested", Optional: true},
 					"rules.url": {Type: "string", Required: true},
 					"steps.run": {Type: "string", Optional: true},
@@ -254,6 +259,55 @@ func TestDiff(t *testing.T) {
 			want: []string{"non-breaking  " + subject + `attribute "color" added (optional)`},
 		},
 		{
+			name: "computed attribute added with a replacement trigger",
+			change: func(s *Snapshot) {
+				thing(s).Attributes["region"] = Attribute{Type: "string", Computed: true,
+					PlanModifiers: []string{requiresReplace}}
+			},
+			want: []string{"BREAKING      " + subject + `attribute "region" added ` +
+				"(computed) with a replacement trigger: existing objects, whose state " +
+				"lacks it, are replaced when it plans anything but null"},
+		},
+		{
+			name: "optional+computed attribute added with a custom modifier that replaces",
+			change: func(s *Snapshot) {
+				thing(s).Attributes["flag"] = Attribute{Type: "bool", Optional: true,
+					Computed: true, PlanModifiers: []string{flagPlan}}
+			},
+			want: []string{"BREAKING      " + subject + `attribute "flag" added ` +
+				"(optional+computed) with a replacement trigger: existing objects, whose " +
+				"state lacks it, are replaced when it plans anything but null"},
+		},
+		{
+			name: "computed attribute added with UseStateForUnknown",
+			change: func(s *Snapshot) {
+				thing(s).Attributes["created_at"] = Attribute{Type: "string", Computed: true,
+					PlanModifiers: []string{useStateForUnknown}}
+			},
+			want: []string{"non-breaking  " + subject + `attribute "created_at" added (computed)`},
+		},
+		{
+			name: "optional attribute added with a custom plan modifier",
+			change: func(s *Snapshot) {
+				thing(s).Attributes["color"] = Attribute{Type: "string", Optional: true,
+					PlanModifiers: []string{requiresReplace,
+						"things.lowerCase: Plans the value in lower case."}}
+			},
+			want: []string{"BREAKING      " + subject + `attribute "color" added ` +
+				"(optional) with a custom plan modifier, which may fail the plan or replace " +
+				"existing objects: things.lowerCase: Plans the value in lower case."},
+		},
+		{
+			name: "optional attribute added with a custom modifier that says it replaces",
+			change: func(s *Snapshot) {
+				thing(s).Attributes["color"] = Attribute{Type: "string", Optional: true,
+					PlanModifiers: []string{"things.replaceOnChange: Replaces the object."}}
+			},
+			want: []string{"BREAKING      " + subject + `attribute "color" added ` +
+				"(optional) with a custom plan modifier, which may fail the plan or replace " +
+				"existing objects: things.replaceOnChange: Replaces the object."},
+		},
+		{
 			name: "computed attribute added",
 			change: func(s *Snapshot) {
 				thing(s).Attributes["created_at"] = Attribute{Type: "string", Computed: true}
@@ -434,6 +488,44 @@ func TestDiff(t *testing.T) {
 			},
 		},
 		{
+			name: "one-of validator widened",
+			change: func(s *Snapshot) {
+				setAttribute(s, "mode", func(a *Attribute) {
+					a.Validators = []string{`value must be one of: ["a" "b" "c"]`}
+				})
+			},
+			want: []string{"non-breaking  " + subject + `attribute "mode" validator widened ` +
+				`from: value must be one of: ["a" "b"] to: value must be one of: ["a" "b" "c"]`},
+		},
+		{
+			name: "one-of validator narrowed",
+			change: func(s *Snapshot) {
+				setAttribute(s, "mode", func(a *Attribute) {
+					a.Validators = []string{`value must be one of: ["a"]`}
+				})
+			},
+			want: []string{
+				"BREAKING      " + subject + `attribute "mode" validator added: value must ` +
+					`be one of: ["a"]`,
+				"non-breaking  " + subject + `attribute "mode" validator removed: value ` +
+					`must be one of: ["a" "b"]`,
+			},
+		},
+		{
+			name: "one-of validator replaced by one that says something else",
+			change: func(s *Snapshot) {
+				setAttribute(s, "mode", func(a *Attribute) {
+					a.Validators = []string{`value must not be one of: ["a" "b" "c"]`}
+				})
+			},
+			want: []string{
+				"BREAKING      " + subject + `attribute "mode" validator added: value must ` +
+					`not be one of: ["a" "b" "c"]`,
+				"non-breaking  " + subject + `attribute "mode" validator removed: value ` +
+					`must be one of: ["a" "b"]`,
+			},
+		},
+		{
 			name: "block validator added",
 			change: func(s *Snapshot) {
 				setBlock(s, "steps", func(b *Block) {
@@ -567,6 +659,42 @@ func TestDiff(t *testing.T) {
 			},
 		},
 		{
+			name: "attribute with a replacement trigger added with a state upgrader",
+			change: func(s *Snapshot) {
+				other := s.Resources["example_other"]
+				other.Version = 1
+				other.StateUpgraders = []int64{0}
+				other.Attributes["flag"] = Attribute{Type: "bool", Optional: true,
+					Computed: true, PlanModifiers: []string{flagPlan}}
+				s.Resources["example_other"] = other
+			},
+			want: []string{
+				"non-breaking  resource example_other: schema version changed from 0 to 1, " +
+					"with a state upgrader from version 0",
+				"non-breaking  resource example_other: state upgrader from version 0 added",
+				`non-breaking  resource example_other: attribute "flag" added ` +
+					"(optional+computed) with a replacement trigger; the state upgrader from " +
+					"version 0 writes it into existing state",
+			},
+		},
+		{
+			name: "attribute with a replacement trigger added with an upgrader from another version",
+			change: func(s *Snapshot) {
+				thing := s.Resources["example_thing"]
+				thing.Version = 2
+				thing.Attributes["flag"] = Attribute{Type: "bool", Optional: true,
+					Computed: true, PlanModifiers: []string{flagPlan}}
+				s.Resources["example_thing"] = thing
+			},
+			want: []string{
+				"BREAKING      " + subject + "schema version changed from 1 to 2 with no " +
+					"state upgrader from version 1: existing state fails to upgrade",
+				"BREAKING      " + subject + `attribute "flag" added (optional+computed) ` +
+					"with a replacement trigger: existing objects, whose state lacks it, are " +
+					"replaced when it plans anything but null",
+			},
+		},
+		{
 			name: "schema version raised with a state upgrader from another version only",
 			change: func(s *Snapshot) {
 				thing := s.Resources["example_thing"]
@@ -679,4 +807,166 @@ func oneFieldChanged[T any](t *testing.T, value T) map[string]T {
 		variants[fields.Field(i).Name] = changed
 	}
 	return variants
+}
+
+// TestDiffNoneOfValidatorGrown checks that a none-of validator that lists one
+// more value, and so rejects more configurations, is reported as BREAKING rather
+// than as a widened validator.
+func TestDiffNoneOfValidatorGrown(t *testing.T) {
+	base := baseFixture()
+	thing := base.Resources["example_thing"]
+	thing.Attributes["path"] = Attribute{Type: "string", Optional: true,
+		Validators: []string{`value must be none of: ["." ".."]`}}
+	head := clone(t, base)
+	head.Resources["example_thing"].Attributes["path"] = Attribute{Type: "string",
+		Optional: true, Validators: []string{`value must be none of: ["." ".." "/"]`}}
+
+	var got []string
+	for _, change := range Diff(base, head) {
+		got = append(got, change.String())
+	}
+	const subject = "resource example_thing: "
+	want := []string{
+		"BREAKING      " + subject + `attribute "path" validator added: value must ` +
+			`be none of: ["." ".." "/"]`,
+		"non-breaking  " + subject + `attribute "path" validator removed: value ` +
+			`must be none of: ["." ".."]`,
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("Diff() =\n\t%s\nwant\n\t%s", strings.Join(got, "\n\t"),
+			strings.Join(want, "\n\t"))
+	}
+}
+
+// TestWidens checks which validator descriptions widens takes for a one-of
+// validator that accepts every value of the base's: only the same text before the
+// list, and a list that holds every value of the base's list.
+func TestWidens(t *testing.T) {
+	const base = `value must be one of: ["a" "b"]`
+	tests := []struct {
+		name, base, head string
+		want             bool
+	}{
+		{"a value added", base, `value must be one of: ["a" "b" "c"]`, true},
+		{"the same values in another order", base, `value must be one of: ["b" "a"]`, true},
+		{"a value removed", base, `value must be one of: ["a" "c"]`, false},
+		{"other text before the list", base, `name must be one of: ["a" "b" "c"]`, false},
+		{"the base lists nothing", "value must not be empty", `value must be one of: ["a"]`,
+			false},
+		{"the head lists nothing", base, "value must not be empty", false},
+		{"a base list without brackets", `value must be one of: "a"`,
+			`value must be one of: ["a"]`, false},
+		{"a head list without its end", base, `value must be one of: ["a" "b" "c"`, false},
+		{"a head list with an unquoted value", base, `value must be one of: ["a" "b" c]`,
+			false},
+		{"empty lists", `value must be one of: []`, `value must be one of: []`, true},
+		{"a value added to a none-of list", `value must be none of: ["a" "b"]`,
+			`value must be none of: ["a" "b" "c"]`, false},
+		{"a value added to a must-not-be-one-of list", `value must not be one of: ["a" "b"]`,
+			`value must not be one of: ["a" "b" "c"]`, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := widens(tt.base, tt.head); got != tt.want {
+				t.Errorf("widens(%q, %q) = %v, want %v", tt.base, tt.head, got, tt.want)
+			}
+		})
+	}
+}
+
+// TestDiffValidatorsWithoutGoTypes compares head validators, recorded with their Go
+// type, with a base snapshot written before validators had one, as the snapshot
+// of the base branch is when the recording changes. baseFixture's validators have
+// no Go type.
+func TestDiffValidatorsWithoutGoTypes(t *testing.T) {
+	const subject = "resource example_thing: "
+	tests := []struct {
+		name       string
+		path       string
+		base, head []string
+		want       []string
+	}{
+		{
+			name: "the same validator",
+			path: "name",
+			base: []string{"string length must be at least 1"},
+			head: []string{"stringvalidator.lengthAtLeastValidator: string length must be " +
+				"at least 1"},
+		},
+		{
+			name: "the same validator, with dots in its description",
+			path: "name",
+			base: []string{"must be an SSH URL, such as git@github.com:acme/policies.git"},
+			head: []string{"common.sshURL: must be an SSH URL, such as " +
+				"git@github.com:acme/policies.git"},
+		},
+		{
+			name: "the same validator, with a word and a colon before its description",
+			path: "name",
+			base: []string{"Note: names must be unique"},
+			head: []string{"common.unique: Note: names must be unique"},
+		},
+		{
+			name: "the same nested object validator",
+			path: "rules",
+			base: []string{"nested object: value must be a JSON object"},
+			head: []string{"nested object: common.jsonObject: value must be a JSON object"},
+		},
+		{
+			name: "a one-of validator widened",
+			path: "mode",
+			base: []string{`value must be one of: ["a" "b"]`},
+			head: []string{`stringvalidator.oneOfValidator: value must be one of: ["a" "b" "c"]`},
+			want: []string{"non-breaking  " + subject + `attribute "mode" validator widened ` +
+				`from: value must be one of: ["a" "b"] to: value must be one of: ["a" "b" "c"]`},
+		},
+		{
+			name: "a one-of validator narrowed",
+			path: "mode",
+			base: []string{`value must be one of: ["a" "b"]`},
+			head: []string{`stringvalidator.oneOfValidator: value must be one of: ["a"]`},
+			want: []string{
+				"BREAKING      " + subject + `attribute "mode" validator added: value must ` +
+					`be one of: ["a"]`,
+				"non-breaking  " + subject + `attribute "mode" validator removed: value ` +
+					`must be one of: ["a" "b"]`,
+			},
+		},
+		{
+			name: "a validator added where the base has none",
+			path: "tags",
+			head: []string{"setvalidator.sizeAtLeastValidator: set must contain at least 1 " +
+				"elements"},
+			want: []string{"BREAKING      " + subject + `attribute "tags" validator added: ` +
+				"setvalidator.sizeAtLeastValidator: set must contain at least 1 elements"},
+		},
+		{
+			name: "a base validator recorded as its Go type alone",
+			path: "name",
+			base: []string{"common.undescribed"},
+			head: []string{"common.undescribed", "stringvalidator.lengthAtLeastValidator: " +
+				"string length must be at least 1"},
+			want: []string{"BREAKING      " + subject + `attribute "name" validator added: ` +
+				"stringvalidator.lengthAtLeastValidator: string length must be at least 1"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			base := baseFixture()
+			attribute := base.Resources["example_thing"].Attributes[tt.path]
+			attribute.Validators = tt.base
+			base.Resources["example_thing"].Attributes[tt.path] = attribute
+			head := clone(t, base)
+			attribute.Validators = tt.head
+			head.Resources["example_thing"].Attributes[tt.path] = attribute
+			var got []string
+			for _, change := range Diff(base, head) {
+				got = append(got, change.String())
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("Diff() =\n\t%s\nwant\n\t%s", strings.Join(got, "\n\t"),
+					strings.Join(tt.want, "\n\t"))
+			}
+		})
+	}
 }

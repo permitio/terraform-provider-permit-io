@@ -22,6 +22,19 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/permitio/permit-golang/pkg/openapi"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/api_keys"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/apiclient"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/conditionsets"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/elements_configs"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/group_resource_instance_role_assignments"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/policy_repos"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/proxy_configs"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/relationship_tuples"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/resource_action_groups"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/resources"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/role_derivations"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/roles"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/user_attributes"
 	"golang.org/x/tools/go/packages"
 	"golang.org/x/tools/go/types/typeutil"
 )
@@ -29,6 +42,7 @@ import (
 const (
 	modulePath    = "github.com/permitio/terraform-provider-permit-io"
 	providerPath  = modulePath + "/internal/provider"
+	apiClientPath = providerPath + "/apiclient"
 	mockPath      = modulePath + "/internal/acctest/mockpermit"
 	sdkModule     = "github.com/permitio/permit-golang"
 	sdkAPIPath    = sdkModule + "/pkg/api"
@@ -39,7 +53,7 @@ const (
 )
 
 // httpSuffix ends the name of a call that sends a request the provider builds
-// itself with net/http, as mockpermit names it.
+// itself, through apiclient or with net/http, as mockpermit names it.
 const httpSuffix = " (HTTP)"
 
 // providerSurface is the surface name of the provider block, whose configuration
@@ -71,9 +85,10 @@ type facts struct {
 	// clientOperations is the number of operations indexed from the SDK's
 	// generated client.
 	clientOperations int
-	// models maps a route key to the Go type the SDK's generated client decodes
-	// the route's response into, for responses decoded into a model.
-	models map[string]reflect.Type
+	// models maps a route key to the Go types the provider decodes the route's
+	// response into: the SDK's model for each call through the SDK, and for each
+	// request the provider builds itself, the type providerModels gives its call.
+	models map[string][]reflect.Type
 	// surfaces maps a provider package's directory to the Terraform resources and
 	// data sources it registers ("data." before a data source), and "." to the
 	// provider block.
@@ -132,12 +147,16 @@ func gatherFacts(root string) (facts, error) {
 	if err != nil {
 		return facts{}, err
 	}
-	f := facts{clientOperations: len(clientRoutes), models: clientModels(clientRoutes)}
+	f := facts{clientOperations: len(clientRoutes)}
 	resolver := newSDKResolver(sdkPkgs)
 	if err := resolver.knowsLazyContextLoad(); err != nil {
 		return facts{}, err
 	}
 	for _, pkg := range providerPkgs {
+		// apiclient's requests are counted where the provider calls it.
+		if pkg.PkgPath == apiClientPath {
+			continue
+		}
 		sites, problems := walkPackage(pkg, root, resolver, clientRoutes)
 		f.sites = append(f.sites, sites...)
 		f.problems = append(f.problems, problems...)
@@ -146,6 +165,9 @@ func gatherFacts(root string) (facts, error) {
 	slices.SortFunc(f.sites, func(a, b callSite) int {
 		return strings.Compare(a.position, b.position)
 	})
+	models, problems := responseModels(f.sites, clientModels(clientRoutes), providerModels)
+	f.models = models
+	f.problems = append(f.problems, problems...)
 
 	if err := providerSurfaces(provider.New("apicoverage")(), &f); err != nil {
 		return facts{}, err
@@ -259,6 +281,121 @@ func clientModels(clientRoutes map[string]route) map[string]reflect.Type {
 		}
 	}
 	return models
+}
+
+// providerModels are the types the provider decodes the answers to the requests it
+// builds itself into, by call name, where those are not the SDK's models. A call
+// that is not listed decodes its answer into the SDK's model of its route; a nil
+// type is a call whose answer the provider does not decode.
+var providerModels = map[string]reflect.Type{
+	"api_keys.create (HTTP)":             reflect.TypeFor[*api_keys.APIKeyRead](),
+	"api_keys.read (HTTP)":               reflect.TypeFor[*api_keys.APIKeyRead](),
+	"api_keys.readEnvironment (HTTP)":    reflect.TypeFor[*api_keys.ScopeObject](),
+	"api_keys.readEnvironmentKey (HTTP)": reflect.TypeFor[*api_keys.APIKeyRead](),
+	"api_keys.readProject (HTTP)":        reflect.TypeFor[*api_keys.ScopeObject](),
+
+	"conditionsets.Create (HTTP)": reflect.TypeFor[*conditionsets.ConditionSetRead](),
+	"conditionsets.Update (HTTP)": reflect.TypeFor[*conditionsets.ConditionSetRead](),
+	"conditionsets.get (HTTP)":    reflect.TypeFor[*conditionsets.ConditionSetRead](),
+
+	"elements_configs.create (HTTP)": nil,
+	"elements_configs.read (HTTP)":   reflect.TypeFor[*elements_configs.ConfigRead](),
+	"elements_configs.update (HTTP)": nil,
+
+	"group_resource_instance_role_assignments.findRole (HTTP)":    reflect.TypeFor[*groupRolePage](),
+	"group_resource_instance_role_assignments.groupTenant (HTTP)": reflect.TypeFor[*groupTenantRead](),
+
+	"policy_repos.create (HTTP)":      reflect.TypeFor[*policy_repos.PolicyRepoRead](),
+	"policy_repos.read (HTTP)":        reflect.TypeFor[*policy_repos.PolicyRepoRead](),
+	"policy_repos.readActive (HTTP)":  reflect.TypeFor[*policy_repos.PolicyRepoRead](),
+	"policy_repos.readProject (HTTP)": nil,
+
+	"proxy_configs.create (HTTP)": reflect.TypeFor[*proxy_configs.ProxyConfigRead](),
+	"proxy_configs.get (HTTP)":    reflect.TypeFor[*proxy_configs.ProxyConfigRead](),
+	"proxy_configs.update (HTTP)": reflect.TypeFor[*proxy_configs.ProxyConfigRead](),
+
+	"relationship_tuples.create (HTTP)": reflect.TypeFor[*relationship_tuples.TupleRead](),
+	"relationship_tuples.find (HTTP)":   reflect.TypeFor[*tuplePage](),
+
+	"resource_action_groups.create (HTTP)": reflect.TypeFor[*resource_action_groups.ActionGroupRead](),
+	"resource_action_groups.delete (HTTP)": nil,
+	"resource_action_groups.read (HTTP)":   reflect.TypeFor[*resource_action_groups.ActionGroupRead](),
+	"resource_action_groups.update (HTTP)": reflect.TypeFor[*resource_action_groups.ActionGroupRead](),
+
+	"resources.ResourceCreate (HTTP)": reflect.TypeFor[*resources.ResourceRead](),
+	"resources.ResourceRead (HTTP)":   reflect.TypeFor[*resources.ResourceRead](),
+	"resources.ResourceUpdate (HTTP)": reflect.TypeFor[*resources.ResourceRead](),
+
+	"role_derivations.putConditions (HTTP)":  reflect.TypeFor[*role_derivations.DerivationSettings](),
+	"role_derivations.readConditions (HTTP)": reflect.TypeFor[*role_derivations.DerivedRoleRead](),
+
+	"roles.assignResourceRolePermissions (HTTP)": nil,
+	"roles.assignRolePermissions (HTTP)":         nil,
+	"roles.createResourceRole (HTTP)":            reflect.TypeFor[*roles.RoleRead](),
+	"roles.createRole (HTTP)":                    reflect.TypeFor[*roles.RoleRead](),
+	"roles.readResourceRole (HTTP)":              reflect.TypeFor[*roles.RoleRead](),
+	"roles.readRole (HTTP)":                      reflect.TypeFor[*roles.RoleRead](),
+	"roles.removeResourceRolePermissions (HTTP)": nil,
+	"roles.removeRolePermissions (HTTP)":         nil,
+	"roles.updateResourceRole (HTTP)":            nil,
+	"roles.updateRole (HTTP)":                    nil,
+
+	"user_attributes.Create (HTTP)": reflect.TypeFor[*user_attributes.AttributeRead](),
+	"user_attributes.Read (HTTP)":   reflect.TypeFor[*user_attributes.AttributeRead](),
+	"user_attributes.Update (HTTP)": reflect.TypeFor[*user_attributes.AttributeRead](),
+}
+
+// tuplePage is a page of the relationship tuple list as the provider reads it.
+type tuplePage = apiclient.Page[relationship_tuples.TupleRead]
+
+// groupRolePage is a page of a group's role list as the provider reads it.
+type groupRolePage = apiclient.Page[group_resource_instance_role_assignments.GroupRoleRead]
+
+// groupTenantRead is the answer to the provider's direct read of a group.
+type groupTenantRead = group_resource_instance_role_assignments.GroupTenantRead
+
+// responseModels returns the types that the calls sending each route decode its
+// answer into, by route key, in the order of sites. A call through the SDK decodes
+// into the SDK's model of the route. A request the provider builds itself decodes
+// into the type registered for its call, and a nil type is a call whose answer the
+// provider does not decode, which adds nothing to the route. A call that is not
+// registered is taken to decode into the SDK's model of its route. It also returns
+// a finding for a registered call that no call site of the provider makes, or that
+// goes through the SDK.
+func responseModels(sites []callSite, sdkModels map[string]reflect.Type,
+	registered map[string]reflect.Type,
+) (map[string][]reflect.Type, []string) {
+	models := map[string][]reflect.Type{}
+	for _, site := range sites {
+		for _, r := range site.routes {
+			model := sdkModels[r.key()]
+			if provided, listed := registered[site.call]; listed && !site.sdk {
+				model = provided
+			}
+			if model != nil && !slices.Contains(models[r.key()], model) {
+				models[r.key()] = append(models[r.key()], model)
+			}
+		}
+	}
+	var problems []string
+	for _, call := range slices.Sorted(maps.Keys(registered)) {
+		found := false
+		for _, site := range sites {
+			if site.call != call {
+				continue
+			}
+			found = true
+			if site.sdk {
+				problems = append(problems, fmt.Sprintf("%s: providerModels lists %s, which "+
+					"goes through the SDK and decodes into the SDK's model", site.position, call))
+			}
+		}
+		if !found {
+			problems = append(problems, fmt.Sprintf("providerModels lists %s, which no call "+
+				"site of the provider sends; remove it", call))
+		}
+	}
+	return models, problems
 }
 
 // lazyContextLoad is the SDK function that sends the API key scope request when a
@@ -489,6 +626,22 @@ func methodReceiver(fn *types.Func) string {
 var httpRequestFuncs = []string{"NewRequest", "NewRequestWithContext", "Get", "Head", "Post",
 	"PostForm"}
 
+// isAPIClientRequest reports whether fn is a function of apiclient that sends a
+// request: Client.Do, and WalkPages, which sends its requests through Client.Do.
+func isAPIClientRequest(fn *types.Func) bool {
+	if fn.Pkg().Path() != apiClientPath {
+		return false
+	}
+	switch receiver := methodReceiver(fn); receiver {
+	case "Client":
+		return fn.Name() == "Do"
+	case "":
+		return fn.Origin().Name() == "WalkPages"
+	default:
+		return false
+	}
+}
+
 // isAPIMethod reports whether fn is a method of the SDK's Api, such as
 // Tenants.Create.
 func isAPIMethod(fn *types.Func) bool {
@@ -550,8 +703,8 @@ func walkPackage(pkg *packages.Package, root string, resolver *sdkResolver,
 					site.call = sdk.name
 					site.sdk = true
 					operations = sdk.operations
-				case isHTTPRequest(callee):
-					site.call = dir + "." + function + httpSuffix
+				case isHTTPRequest(callee) || isAPIClientRequest(callee):
+					site.call = httpCallPackage(dir) + "." + function + httpSuffix
 				default:
 					return true
 				}
@@ -583,7 +736,7 @@ func walkPackage(pkg *packages.Package, root string, resolver *sdkResolver,
 			if !ok || method.Pkg() == nil {
 				return true
 			}
-			if _, sends := resolver.call(method); sends {
+			if _, sends := resolver.call(method); sends || isAPIClientRequest(method) {
 				position := relativePosition(pkg.Fset, selector.Pos(), root)
 				problems = append(problems, fmt.Sprintf("%s: %s is used but not called directly, "+
 					"so its requests cannot be told", position, selector.Sel.Name))
@@ -592,6 +745,16 @@ func walkPackage(pkg *packages.Package, root string, resolver *sdkResolver,
 		})
 	}
 	return sites, problems
+}
+
+// httpCallPackage returns the package name that starts the name of a request built
+// in the provider package in dir, as mockpermit names it: the directory, or
+// provider for internal/provider itself.
+func httpCallPackage(dir string) string {
+	if dir == "." {
+		return "provider"
+	}
+	return dir
 }
 
 // relativePosition returns file:line:column with the file relative to root.

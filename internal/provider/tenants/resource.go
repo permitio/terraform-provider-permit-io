@@ -2,11 +2,13 @@ package tenants
 
 import (
 	"context"
+
 	"github.com/hashicorp/terraform-plugin-framework-jsontypes/jsontypes"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/providerdata"
 )
 
 // Ensure the implementation satisfies the expected interfaces.
@@ -25,8 +27,11 @@ type TenantResource struct {
 }
 
 func (r *TenantResource) Configure(ctx context.Context, request resource.ConfigureRequest, response *resource.ConfigureResponse) {
-	permitClient := common.Configure(ctx, request, response)
-	r.client = tenantClient{client: permitClient}
+	data := providerdata.Configure(ctx, request, response)
+	if data == nil {
+		return
+	}
+	r.client = tenantClient{client: data.Client}
 }
 
 func (r *TenantResource) Metadata(_ context.Context, request resource.MetadataRequest, response *resource.MetadataResponse) {
@@ -35,6 +40,13 @@ func (r *TenantResource) Metadata(_ context.Context, request resource.MetadataRe
 
 func (r *TenantResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	attributes := common.CreateBaseResourceSchema()
+
+	attributes["description"] = schema.StringAttribute{
+		MarkdownDescription: "A description of the tenant. Leaving it out keeps the one in " +
+			"Permit; set it to `\"\"` to clear it.",
+		Optional: true,
+		Computed: true,
+	}
 
 	attributes["last_action_at"] = schema.StringAttribute{
 		MarkdownDescription: "Date and time when the tenant was last active (ISO_8601 format). In other words, this is the last time a permission check was done on a resource belonging to this tenant.",
@@ -87,7 +99,7 @@ func (r *TenantResource) Read(ctx context.Context, request resource.ReadRequest,
 		return
 	}
 
-	tenantRead, err := r.client.Read(ctx, model.Key.ValueString(), model.Attributes)
+	tenantRead, err := r.client.Read(ctx, model)
 
 	if err != nil {
 		if common.IsNotFoundErr(err) {

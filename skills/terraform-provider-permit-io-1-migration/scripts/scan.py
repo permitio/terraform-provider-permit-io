@@ -639,6 +639,28 @@ def allows_below(clauses: list[tuple[str, tuple[int, ...]]], floor: tuple[int, i
     return any(probe < floor and satisfies(probe, clauses) for probe in probes)
 
 
+def lowest_1x_release(clauses: list[tuple[str, tuple[int, ...]]]) -> tuple[int, int, int] | None:
+    """Returns the lowest 1.x version a constraint allows, or None when it allows none.
+
+    The lowest 1.x version a constraint allows is 1.0.0, the version of one of its
+    clauses, or the patch release after one; those are the only versions checked.
+    """
+    probes = {(1, 0, 0)}
+    for _, numbers in clauses:
+        major, minor, patch = (*numbers, 0, 0, 0)[:3]
+        if major == 1:
+            probes.update({(1, minor, patch), (1, minor, patch + 1)})
+    return min((probe for probe in probes if satisfies(probe, clauses)), default=None)
+
+
+def one_x_constraint(lowest: tuple[int, int, int]) -> str:
+    """Returns a constraint that allows every 1.x version from lowest on, and no 2.0."""
+    _, minor, patch = lowest
+    if patch == 0:
+        return f"~> 1.{minor}"
+    return f">= 1.{minor}.{patch}, < 2.0.0"
+
+
 def parse_pin(text: str) -> tuple[int, ...] | None:
     """Reads a pinned CLI version; a partial one, such as 1.4, stands for its latest patch."""
     match = PIN_RE.match(text.strip().lower())
@@ -1266,13 +1288,15 @@ class Scan:
                 REVIEW,
                 f"could not read the version constraint {version.text}",
             )
-        elif not satisfies((1, 0, 0), clauses):
+            return
+        lowest = lowest_1x_release(clauses)
+        if lowest is None:
             self.report(
                 path,
                 version.line,
                 "P1",
                 SAFE,
-                f'version "{version.text}" never selects 1.0: set version = "~> 1.0"',
+                f'version "{version.text}" never selects a 1.x release: set version = "~> 1.0"',
             )
         elif satisfies((2, 0, 0), clauses):
             self.report(
@@ -1280,7 +1304,8 @@ class Scan:
                 version.line,
                 "P1",
                 SAFE,
-                f'version "{version.text}" also allows 2.0 and later: set version = "~> 1.0"',
+                f'version "{version.text}" also allows 2.0 and later: set version = '
+                f'"{one_x_constraint(lowest)}"',
             )
 
     def _check_provider(self, path: str, block: Block) -> None:
@@ -1488,8 +1513,9 @@ class Scan:
                     value.line,
                     "K1",
                     REVIEW,
-                    f'attribute type "{value.text}" is not supported in 1.0, so the plan fails: '
-                    "manage this object outside Terraform until it is",
+                    f'attribute type "{value.text}" fails the plan in 1.0.x and works from '
+                    "1.1.0: require 1.1.0 or later, or on 1.0.x manage this object outside "
+                    "Terraform",
                 )
 
     def _check_key_only(self, path: str, kind: str, attribute: Attribute) -> None:
@@ -1567,8 +1593,9 @@ class Scan:
                     mechanism.line,
                     "S7",
                     REVIEW,
-                    'auth_mechanism "Headers" fails the plan in 1.0: use Bearer or Basic, or '
-                    "manage this proxy config outside Terraform",
+                    'auth_mechanism "Headers" fails the plan in 1.0.x and works from 1.1.0: '
+                    "require 1.1.0 or later, or on 1.0.x use Bearer or Basic, or manage this "
+                    "proxy config outside Terraform",
                 )
         rules = block.attributes.get("mapping_rules")
         value = value_of(rules.tokens) if rules else None

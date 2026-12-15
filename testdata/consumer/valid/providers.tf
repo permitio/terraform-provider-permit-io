@@ -17,3 +17,18 @@ provider "permitio" {
   api_key = var.permit_api_key
   timeout = 30
 }
+
+variable "permit_organization_api_key" {
+  description = "Organization-level API key of the Permit.io workspace."
+  type        = string
+  sensitive   = true
+}
+
+# An organization-level or project-level key works on the environment that project
+# and environment name, by key or ID.
+provider "permitio" {
+  alias       = "billing_staging"
+  api_key     = var.permit_organization_api_key
+  project     = "billing"
+  environment = "staging"
+}

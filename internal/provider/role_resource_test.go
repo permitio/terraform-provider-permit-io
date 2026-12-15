@@ -32,6 +32,154 @@ func TestAccResources(t *testing.T) {
 		parent      = "permitio_relation.parent"
 		derivation  = "permitio_role_derivation.folderFileAdmin"
 	)
+	// documentWithAdmin is the configuration of the steps that update the document
+	// and the admin role, with the HCL value of the write action's attributes.
+	documentWithAdmin := func(writeAttributes string) string {
+		return providerConfig + fmt.Sprintf(`resource "permitio_resource" "document" {
+						key		 = "%[1]s-document"
+						name	 = "%[1]s-document"
+						description = "a new document"
+						actions = {
+							"read" = {
+								"name" = "read"
+								"attributes" = jsonencode({})
+							}
+							"write" = {		
+								"name" = "write"
+								"attributes" = %[2]s
+							}
+							"delete" = {		
+								"name" = "delete"
+								"description" = "delete a document"
+								"attributes" = jsonencode({ risk = "high" })
+							}
+						}
+						attributes = {
+							"created_at" = {
+								"description" = "creation time of the document"
+							  	"type"        = "number"
+							}
+							"content" = {
+								"description" = "the content of the document"
+								"type"        = "string"
+							}
+							"author" = {
+								"description" = "who wrote the document"
+								"type"        = "object_array"
+							}
+							"history" = {
+								"type" = "object"
+							}
+						}
+					}
+					resource "permitio_role" "admin" {
+							  key         = "%[1]s-admin"
+							  name        = "admin"	
+							  description = "a new admin"	
+							  permissions = [
+								"%[1]s-document:read",
+								"%[1]s-document:write",
+								"%[1]s-document:delete",
+							  ]
+							  attributes  = jsonencode({})
+								depends_on = [
+								"permitio_resource.document"
+							  ]
+							  }`, testID, writeAttributes)
+	}
+	// filesAndFolders is the configuration of the steps with the file and folder
+	// resources, their roles and a derivation, with the HCL line of the file admin
+	// role's attributes, which may be empty.
+	filesAndFolders := func(fileAdminAttributes string) string {
+		return providerConfig + fmt.Sprintf(`resource "permitio_resource" "file" {
+				key  = "%[1]s-file"
+				name = "%[1]s-file"
+				actions = {
+				"create" = {
+				"name" = "Create"
+			}
+				"read" = {
+				"name" = "Read"
+			}
+				"update" = {
+				"name" = "Update"
+			}
+				"delete" = {
+				"name" = "Delete"
+			}
+			}
+			attributes = {
+				"created_at" = {
+					"description" = "creation time of the document"
+					"type"        = "time"
+					}
+				}
+			}
+				resource "permitio_resource" "folder" {
+				key  = "%[1]s-folder"
+				name = "%[1]s-folder"
+				actions = {
+				"create" = {
+				"name" = "Create"
+			}
+				"list" = {
+				"name" = "List"
+			}
+				"modify" = {
+				"name" = "Modify"
+			}
+				"delete" = {
+				"name" = "Delete"
+			}
+			}
+			attributes = {
+				"created_at" = {
+					"description" = "creation time of the document"
+					"type"        = "time"
+					}
+				}
+			}
+
+				resource "permitio_relation" "parent" {
+				key              = "%[1]s-parent"
+				name             = "parent of"
+				subject_resource = permitio_resource.folder.key
+				object_resource  = permitio_resource.file.key
+			}
+			
+				resource "permitio_role" "fileAdmin" {
+				key         = "%[1]s-admin"
+				name        = "Administrator"
+				description = "Administrator access to files"
+				permissions = ["read", "create", "update", "delete"]
+				extends     = []
+				%[2]s
+				resource    = permitio_resource.file.key
+				depends_on = [
+				permitio_resource.file,
+			]
+			}
+			
+				resource "permitio_role" "folderAdmin" {
+				key         = "%[1]s-admin"
+				name        = "Administrator"
+				description = "Administrator access to folders"
+				permissions = ["create", "list", "modify", "delete"]
+				extends     = []
+				resource    = permitio_resource.folder.key
+				depends_on = [
+				permitio_resource.folder,
+			]
+			}
+			
+				resource "permitio_role_derivation" "folderFileAdmin" {
+				resource    = permitio_resource.file.key
+				to_role        = permitio_role.fileAdmin.key
+				on_resource = permitio_resource.folder.key
+				role     = permitio_role.folderAdmin.key
+				linked_by   = permitio_relation.parent.key
+			}`, testID, fileAdminAttributes)
+	}
 	resource.Test(t, resource.TestCase{
 		PreCheck:                 func() { testAccPreCheck(t) },
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
@@ -46,6 +194,7 @@ func TestAccResources(t *testing.T) {
 						actions = {
 								"read" = {
 									"name" = "read"
+									"attributes" = jsonencode({ risk = "low", weight = 2 })
 								}
 								"write" = {		
 									"name" = "write"
@@ -56,6 +205,13 @@ func TestAccResources(t *testing.T) {
 								"description" = "creation time of the document"
 							  	"type"        = "time"
 							}
+							"author" = {
+								"description" = "who wrote the document"
+								"type"        = "object"
+							}
+							"history" = {
+								"type" = "object_array"
+							}
 						}
 					}
 					resource "permitio_role" "admin" {
@@ -63,6 +219,7 @@ func TestAccResources(t *testing.T) {
 						  name        = "admin"	
 						  description = "a new admin"	
 						  permissions = ["%s-document:read"]
+						  attributes  = jsonencode({ tier = "gold", level = 3 })
 							depends_on = [
 							"permitio_resource.document"
 						  ]	
@@ -88,15 +245,25 @@ func TestAccResources(t *testing.T) {
 					resource.TestCheckResourceAttr(doc, "name", documentKey),
 					resource.TestCheckResourceAttr(doc, "description", "a new document"),
 					resource.TestCheckResourceAttr(doc, "actions.read.name", "read"),
+					resource.TestCheckResourceAttr(doc, "actions.read.attributes",
+						`{"risk":"low","weight":2}`),
+					resource.TestCheckNoResourceAttr(doc, "actions.write.attributes"),
 					resource.TestCheckResourceAttr(doc, "attributes.created_at.type", "time"),
 					resource.TestCheckResourceAttr(doc, "attributes.created_at.description",
 						"creation time of the document"),
+					resource.TestCheckResourceAttr(doc, "attributes.author.type", "object"),
+					resource.TestCheckResourceAttr(doc, "attributes.author.description",
+						"who wrote the document"),
+					resource.TestCheckResourceAttr(doc, "attributes.history.type",
+						"object_array"),
 					// Admin Role tests
 					resource.TestCheckResourceAttr(admin, "key", testID+"-admin"),
 					resource.TestCheckResourceAttr(admin, "name", "admin"),
 					resource.TestCheckResourceAttr(admin, "description", "a new admin"),
 					resource.TestCheckResourceAttr(admin, "permissions.#", "1"),
 					resource.TestCheckResourceAttr(admin, "permissions.0", documentKey+":read"),
+					resource.TestCheckResourceAttr(admin, "attributes",
+						`{"level":3,"tier":"gold"}`),
 					// Writer Role tests
 					resource.TestCheckResourceAttr(writer, "key", testID+"-writer"),
 					resource.TestCheckResourceAttr(writer, "name", "writer"),
@@ -106,61 +273,50 @@ func TestAccResources(t *testing.T) {
 				),
 			},
 			{
-				Config: providerConfig + fmt.Sprintf(`resource "permitio_resource" "document" {
-						key		 = "%s-document"
-						name	 = "%s-document"
-						description = "a new document"
-						actions = {
-							"read" = {
-								"name" = "read"
-							}
-							"write" = {		
-								"name" = "write"
-							}
-							"delete" = {		
-								"name" = "delete"
-								"description" = "delete a document"
-							}
-						}
-						attributes = {
-							"created_at" = {
-								"description" = "creation time of the document"
-							  	"type"        = "number"
-							}
-							"content" = {
-								"description" = "the content of the document"	
-								"type"        = "string"
-							}
-						}
-					}
-					resource "permitio_role" "admin" {
-							  key         = "%s-admin"
-							  name        = "admin"	
-							  description = "a new admin"	
-							  permissions = [
-								"%s-document:read",
-								"%s-document:write",
-								"%s-document:delete",
-							  ]
-								depends_on = [
-								"permitio_resource.document"
-							  ]
-							  }`, testID, testID, testID, testID, testID, testID),
+				// Clears the read action's attributes, sets the write action's and
+				// creates the delete action with attributes.
+				Config: documentWithAdmin(`jsonencode({ risk = "medium" })`),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PostApplyPostRefresh: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
+				},
 				Check: resource.ComposeAggregateTestCheckFunc(
 					// Document Resource tests
 					resource.TestCheckResourceAttr(doc, "key", documentKey),
 					resource.TestCheckResourceAttr(doc, "actions.delete.name", "delete"),
 					resource.TestCheckResourceAttr(doc, "actions.delete.description",
 						"delete a document"),
+					resource.TestCheckResourceAttr(doc, "actions.read.attributes", `{}`),
+					resource.TestCheckResourceAttr(doc, "actions.write.attributes",
+						`{"risk":"medium"}`),
+					resource.TestCheckResourceAttr(doc, "actions.delete.attributes",
+						`{"risk":"high"}`),
 					resource.TestCheckResourceAttr(doc, "attributes.created_at.type", "number"),
 					resource.TestCheckResourceAttr(doc, "attributes.created_at.description",
 						"creation time of the document"),
 					resource.TestCheckResourceAttr(doc, "attributes.content.type", "string"),
 					resource.TestCheckResourceAttr(doc, "attributes.content.description",
 						"the content of the document"),
+					resource.TestCheckResourceAttr(doc, "attributes.author.type",
+						"object_array"),
+					resource.TestCheckResourceAttr(doc, "attributes.history.type", "object"),
 					// Admin Role tests
 					resource.TestCheckResourceAttr(admin, "key", testID+"-admin"),
 					resource.TestCheckResourceAttr(admin, "permissions.#", "3"),
+					// jsonencode({}) clears the attributes.
+					resource.TestCheckResourceAttr(admin, "attributes", `{}`),
+				),
+			},
+			{
+				Config: documentWithAdmin(`jsonencode({ risk = "high", audited = true })`),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PostApplyPostRefresh: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
+				},
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(doc, "actions.read.attributes", `{}`),
+					resource.TestCheckResourceAttr(doc, "actions.write.attributes",
+						`{"audited":true,"risk":"high"}`),
+					resource.TestCheckResourceAttr(doc, "actions.delete.attributes",
+						`{"risk":"high"}`),
 				),
 			},
 			{
@@ -242,93 +398,9 @@ func TestAccResources(t *testing.T) {
 					resource.TestCheckResourceAttr(proxy, "mapping_rules.#", "4"),
 				),
 			},
-			{Config: providerConfig + fmt.Sprintf(`resource "permitio_resource" "file" {
-				key  = "%s-file"
-				name = "%s-file"
-				actions = {
-				"create" = {
-				"name" = "Create"
-			}
-				"read" = {
-				"name" = "Read"
-			}
-				"update" = {
-				"name" = "Update"
-			}
-				"delete" = {
-				"name" = "Delete"
-			}
-			}
-			attributes = {
-				"created_at" = {
-					"description" = "creation time of the document"
-					"type"        = "time"
-					}
-				}
-			}
-				resource "permitio_resource" "folder" {
-				key  = "%s-folder"
-				name = "%s-folder"
-				actions = {
-				"create" = {
-				"name" = "Create"
-			}
-				"list" = {
-				"name" = "List"
-			}
-				"modify" = {
-				"name" = "Modify"
-			}
-				"delete" = {
-				"name" = "Delete"
-			}
-			}
-			attributes = {
-				"created_at" = {
-					"description" = "creation time of the document"
-					"type"        = "time"
-					}
-				}
-			}
-
-				resource "permitio_relation" "parent" {
-				key              = "%s-parent"
-				name             = "parent of"
-				subject_resource = permitio_resource.folder.key
-				object_resource  = permitio_resource.file.key
-			}
-			
-				resource "permitio_role" "fileAdmin" {
-				key         = "%s-admin"
-				name        = "Administrator"
-				description = "Administrator access to files"
-				permissions = ["read", "create", "update", "delete"]
-				extends     = []
-				resource    = permitio_resource.file.key
-				depends_on = [
-				permitio_resource.file,
-			]
-			}
-			
-				resource "permitio_role" "folderAdmin" {
-				key         = "%s-admin"
-				name        = "Administrator"
-				description = "Administrator access to folders"
-				permissions = ["create", "list", "modify", "delete"]
-				extends     = []
-				resource    = permitio_resource.folder.key
-				depends_on = [
-				permitio_resource.folder,
-			]
-			}
-			
-				resource "permitio_role_derivation" "folderFileAdmin" {
-				resource    = permitio_resource.file.key
-				to_role        = permitio_role.fileAdmin.key
-				on_resource = permitio_resource.folder.key
-				role     = permitio_role.folderAdmin.key
-				linked_by   = permitio_relation.parent.key
-			}`, testID, testID, testID, testID, testID, testID, testID),
+			{
+				Config: filesAndFolders(
+					`attributes = jsonencode({ scope = "files", reviewers = ["legal"] })`),
 				// The file and folder roles share a key, and the folder's grants the
 				// file's through the parent relation.
 				Check: resource.ComposeAggregateTestCheckFunc(
@@ -337,6 +409,9 @@ func TestAccResources(t *testing.T) {
 					resource.TestCheckResourceAttr(fileAdmin, "description",
 						"Administrator access to files"),
 					resource.TestCheckResourceAttr(fileAdmin, "permissions.#", "4"),
+					resource.TestCheckResourceAttr(fileAdmin, "attributes",
+						`{"reviewers":["legal"],"scope":"files"}`),
+					resource.TestCheckNoResourceAttr(folderAdmin, "attributes"),
 					resource.TestCheckTypeSetElemAttr(fileAdmin, "permissions.*", "read"),
 					resource.TestCheckTypeSetElemAttr(fileAdmin, "permissions.*", "create"),
 					resource.TestCheckTypeSetElemAttr(fileAdmin, "permissions.*", "update"),
@@ -363,6 +438,20 @@ func TestAccResources(t *testing.T) {
 						OnResource:       folderKey,
 						LinkedByRelation: parentKey,
 					}),
+				),
+			},
+			{
+				// jsonencode({}) clears a resource role's attributes.
+				Config: filesAndFolders(`attributes = jsonencode({})`),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectResourceAction(fileAdmin, plancheck.ResourceActionUpdate),
+					},
+					PostApplyPostRefresh: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
+				},
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(fileAdmin, "attributes", `{}`),
+					resource.TestCheckResourceAttr(fileAdmin, "permissions.#", "4"),
 				),
 			},
 		},
@@ -538,9 +627,10 @@ func testAccCheckRoleGrantedTo(
 // TestAccRoleActionGroupPermissions checks against the Permit API that roles whose
 // permissions grant an action group apply and then plan no changes: a resource role
 // lists the group by its key, and a top-level role as resource_key:group_key. The
-// groups are made through the API, since the provider has no action group resource.
-// When Permit holds another group grant on the resource role, made outside
-// Terraform, the plan updates the role and the apply removes that grant.
+// roles refer to the key of a permitio_resource_action_group, so Terraform creates
+// the group before them and deletes it after them. When Permit holds another group
+// grant on the resource role, made outside Terraform, the plan updates the role and
+// the apply removes that grant.
 func TestAccRoleActionGroupPermissions(t *testing.T) {
 	testID := acctest.RandomWithPrefix(testAccKeyPrefix)
 	documentKey := testID + "-doc"
@@ -562,18 +652,24 @@ func TestAccRoleActionGroupPermissions(t *testing.T) {
 			}
 		}`, documentKey)
 	rolesConfig := documentConfig + fmt.Sprintf(`
+		resource "permitio_resource_action_group" "editors" {
+			resource = permitio_resource.doc.key
+			key      = %[3]q
+			name     = "Editors"
+			actions  = ["read", "write"]
+		}
 		resource "permitio_role" "editor" {
 			key         = %[1]q
 			name        = "Editor"
 			resource    = permitio_resource.doc.key
-			permissions = ["read", %[3]q]
+			permissions = ["read", permitio_resource_action_group.editors.key]
 		}
 		resource "permitio_role" "manager" {
 			key  = %[2]q
 			name = "Manager"
 			permissions = [
 				"${permitio_resource.doc.key}:read",
-				"${permitio_resource.doc.key}:%[3]s",
+				"${permitio_resource.doc.key}:${permitio_resource_action_group.editors.key}",
 			]
 		}`, editorKey, managerKey, editorsKey)
 	grantReadAndEditors := resource.ComposeAggregateTestCheckFunc(
@@ -599,9 +695,6 @@ func TestAccRoleActionGroupPermissions(t *testing.T) {
 				Config: documentConfig,
 			},
 			{
-				PreConfig: func() {
-					testAccCreateActionGroup(t, documentKey, editorsKey, "read", "write")
-				},
 				Config: rolesConfig,
 				Check:  grantReadAndEditors,
 			},
@@ -634,9 +727,8 @@ func TestAccRoleActionGroupPermissions(t *testing.T) {
 }
 
 // testAccCreateActionGroup creates an action group of a resource through the API,
-// since the provider has no action group resource. The group is deleted when the
-// test ends, even when it fails; one already deleted with its resource is not an
-// error.
+// as a change made outside Terraform. The group is deleted when the test ends, even
+// when it fails; one already deleted with its resource is not an error.
 func testAccCreateActionGroup(t *testing.T, resourceKey, key string, actions ...string) {
 	t.Helper()
 	client := testAccClient(t)

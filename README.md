@@ -5,11 +5,23 @@
 Permit.io is a cloud-based authorization service that allows you to define and manage permissions for your application.
 In order to make it easier and safer to manage your objects and policies in Permit.io, we have created a Terraform provider.
 
+The provider has 26 resource types and 6 data sources. With an environment-level API key, it
+manages the policy of the key's environment (resources, action groups, roles, relations, role
+derivations, condition sets and their rules, user attributes and proxy configs), its tenants,
+users, groups, resource instances, relationship tuples, role assignments and Elements
+configurations. It also manages projects, their environments, API keys and policy
+repositories; most of these operations need a project-level or organization-level key, and each
+page says which key it needs. With a project-level or organization-level key, the `project` and
+`environment` arguments name the environment whose objects the provider manages. The
+[docs index](https://registry.terraform.io/providers/permitio/permit-io/latest/docs) lists the
+resource types and data sources by area.
+
 ## Documentation
 
 - Use our public docs site for more info - https://docs.permit.io
 - This Terraform provider has an auto-generated documentation site - https://registry.terraform.io/providers/permitio/permit-io/latest/docs
 - Report security vulnerabilities privately, as [SECURITY.md](SECURITY.md) describes.
+- To verify a release you downloaded, follow [Verifying a release](SECURITY.md#verifying-a-release): it covers the GPG signature of `SHA256SUMS` and the `gh attestation verify` command for the release's zips.
 
 ## Upgrading from 0.0.x to 1.0
 
@@ -18,11 +30,28 @@ Read the [version 1 upgrade guide](docs/guides/version-1-upgrade.md), also on th
 before you change the version constraint to `~> 1.0`. Each change it lists says who is
 affected, what to do, and what the plan shows, including any replacement.
 
+## Upgrading from 1.0.x to 1.1.0
+
+1.1.0 adds 12 resource types (`permitio_user`, `permitio_group`, `permitio_group_member`,
+`permitio_group_nesting`, `permitio_relationship_tuple`, `permitio_resource_action_group`,
+`permitio_role_derivation_conditions`, `permitio_elements_config`, `permitio_project`,
+`permitio_environment`, `permitio_api_key` and `permitio_policy_repo`), the
+`permitio_environment_api_key` data source, project-level and organization-level API keys,
+Headers proxy authentication, and the `object` and `object_array` attribute types. It adds
+`attributes` to roles and to the actions of `permitio_resource`, and `is_role` and
+`is_resource` to `permitio_condition_set_rule`. A `~> 1.0`
+constraint selects it. Read
+[Upgrading from 1.0.x to 1.1.0](docs/guides/version-1-upgrade.md#upgrading-from-10x-to-110) in
+the upgrade guide: it lists the 1.0.x known issues that 1.1.0 fixes, and the one change that
+can fail a run that passes on 1.0.x.
+
 ## Usage
 
 The [examples directory](./examples) contains a number of examples of how to use the provider.
 Each resource and data source has an example under `examples/resources/` or
-`examples/data-sources/`, which its page in `docs/` shows. The tests validate every example
+`examples/data-sources/`, which its page in `docs/` shows. `examples/groups/` puts users in
+groups with an environment-level key, and `examples/project-environments/` manages a project's
+environments and API keys with a project-level key. The tests validate every example
 under `examples/` with the provider built from this repository; the snippets below are not
 validated, so the examples are the reference.
 
@@ -43,10 +72,13 @@ terraform {
 
 ```hcl
 # Set the API key in api_key or in the PERMITIO_API_KEY environment variable.
-# api_url (default https://api.permit.io) and timeout (seconds, default 10) can
-# also be set with PERMITIO_API_URL and PERMITIO_TIMEOUT. A value set in this
-# block takes precedence over its environment variable, so leave an argument out
-# to use the environment variable.
+# With an environment-level key, the provider manages the key's environment. With
+# a project-level or organization-level key, set environment, and with an
+# organization-level key project too, to a key or ID (PERMITIO_ENVIRONMENT and
+# PERMITIO_PROJECT). api_url (default https://api.permit.io) and timeout (seconds,
+# default 10) can also be set with PERMITIO_API_URL and PERMITIO_TIMEOUT. A value
+# set in this block takes precedence over its environment variable, so leave an
+# argument out to use the environment variable.
 provider "permitio" {}
 ```
 
@@ -176,7 +208,11 @@ GOTOOLCHAIN=auto go test -count=1 -skip '^TestAcc[A-Z]' ./...
 
 To run the full test suite, acceptance tests included, set `PERMITIO_API_KEY` to the API key
 of a Permit.io environment kept for testing and run `make testacc`; the acceptance tests fail
-without it.
+without it. The `TestAccProjectKey` tests also need `PERMITIO_PROJECT_API_KEY`, a project-level
+admin key of a project kept for testing: they work in its first environment or create and delete
+an environment, API keys or a policy repository there. The `TestAccOrgKey` tests need
+`PERMITIO_ORG_API_KEY`, an organization-level key of an organization kept for testing: they
+create and delete a project there.
 
 _Note:_ Acceptance tests create and delete real objects in that Permit.io environment.
 

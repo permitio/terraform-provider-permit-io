@@ -1,0 +1,1 @@
+main.tf:12: Invalid user attributes: attributes must be a JSON object, such as jsonencode({ department = "finance" }) returns, not an array

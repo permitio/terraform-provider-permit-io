@@ -1,72 +1,50 @@
 package proxy_configs
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
 	"net/http"
-	"net/url"
 
-	"github.com/permitio/permit-golang/pkg/models"
 	"github.com/permitio/permit-golang/pkg/permit"
-	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
-	"github.com/permitio/terraform-provider-permit-io/internal/provider/config"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/apiclient"
 )
 
 type proxyConfigClient struct {
 	client *permit.Client
-	// api is the provider's connection to the Permit API, which update sends its
-	// request through, since the SDK cannot send should_delete. It is nil when the
-	// provider has not been configured.
-	api *config.API
+	// api sends the create, read and update requests. The SDK reads the secret as
+	// a string, so it cannot read the object of header values of a Headers proxy
+	// config, and it cannot send the should_delete of an update.
+	api *apiclient.Client
 }
-
-// errNotConfigured is the error of an update made before the provider was
-// configured, when there is no API URL, API key or HTTP client to send it with.
-var errNotConfigured = errors.New("the Permit.io provider is not configured, so there is " +
-	"no API URL, API key or HTTP client to send the request with")
 
 // create creates the planned proxy config and returns it as the API returned it,
 // with its mapping rules matched to the planned ones by orderMappingRules, and
 // with the planned auth_secret when the API returns the secret masked.
 func (c *proxyConfigClient) create(ctx context.Context, model proxyConfigModel) (proxyConfigModel, error) {
-	proxyConfigCreate, err := model.toProxyConfigCreate(ctx)
-
+	body, err := model.toProxyConfigCreate(ctx)
 	if err != nil {
 		return proxyConfigModel{}, err
 	}
-
-	proxyConfig, err := c.client.Api.ProxyConfigs.Create(ctx, proxyConfigCreate)
-
+	var proxyConfig ProxyConfigRead
+	err = c.api.Do(ctx, http.MethodPost, c.api.FactsURL("proxy_configs"), body, &proxyConfig)
 	if err != nil {
 		return proxyConfigModel{}, err
 	}
-
-	resultModel := proxyConfigModel{}
-	resultModel.fromProxyConfigRead(proxyConfig, model.AuthSecret)
-	resultModel.MappingRules = orderMappingRules(resultModel.MappingRules, model.MappingRules)
-
-	return resultModel, nil
+	return fromAPI(&proxyConfig, model)
 }
 
 // read returns the proxy config with its mapping rules in the order of the rules
 // in model, which the API may hold in another order, and with the auth_secret of
-// model when the API returns the secret masked.
-func (c *proxyConfigClient) read(ctx context.Context, model proxyConfigModel) (proxyConfigModel, error) {
-	proxyConfig, err := c.client.Api.ProxyConfigs.Get(ctx, ident(model))
-
+// model when the API returns the secret masked, and whether the API did.
+func (c *proxyConfigClient) read(
+	ctx context.Context, model proxyConfigModel,
+) (proxyConfigModel, bool, error) {
+	proxyConfig, err := c.get(ctx, model)
 	if err != nil {
-		return proxyConfigModel{}, err
+		return proxyConfigModel{}, false, err
 	}
-
-	resultModel := proxyConfigModel{}
-	resultModel.fromProxyConfigRead(proxyConfig, model.AuthSecret)
-	resultModel.MappingRules = orderMappingRules(resultModel.MappingRules, model.MappingRules)
-
-	return resultModel, nil
+	read, err := fromAPI(proxyConfig, model)
+	return read, proxyConfig.secretMasked(), err
 }
 
 // storedMappingRules returns the mapping rules of the proxy config in Permit, in
@@ -74,16 +52,29 @@ func (c *proxyConfigClient) read(ctx context.Context, model proxyConfigModel) (p
 func (c *proxyConfigClient) storedMappingRules(
 	ctx context.Context, model proxyConfigModel,
 ) ([]mappingRuleModel, error) {
-	proxyConfig, err := c.client.Api.ProxyConfigs.Get(ctx, ident(model))
-
+	proxyConfig, err := c.get(ctx, model)
 	if err != nil {
 		return nil, err
 	}
-
 	stored := proxyConfigModel{}
-	stored.fromProxyConfigRead(proxyConfig, nil)
-
+	if err := stored.fromProxyConfigRead(proxyConfig, nil); err != nil {
+		return nil, fmt.Errorf("reading the proxy config the API returned: %w", err)
+	}
 	return stored.MappingRules, nil
+}
+
+// get returns the proxy config that model names by key or ID, as the API returns
+// it.
+func (c *proxyConfigClient) get(
+	ctx context.Context, model proxyConfigModel,
+) (*ProxyConfigRead, error) {
+	var proxyConfig ProxyConfigRead
+	err := c.api.Do(ctx, http.MethodGet, c.api.FactsURL("proxy_configs", ident(model)), nil,
+		&proxyConfig)
+	if err != nil {
+		return nil, err
+	}
+	return &proxyConfig, nil
 }
 
 // update sends the planned proxy config to the API, with should_delete for each
@@ -93,51 +84,29 @@ func (c *proxyConfigClient) storedMappingRules(
 func (c *proxyConfigClient) update(
 	ctx context.Context, plan proxyConfigModel, stored []mappingRuleModel,
 ) (proxyConfigModel, error) {
-	if c.api == nil || c.api.HTTPClient == nil {
-		return proxyConfigModel{}, errNotConfigured
-	}
 	patch, err := plan.toProxyConfigPatch(ctx, stored)
 	if err != nil {
 		return proxyConfigModel{}, err
 	}
-	// The API rejects an update without the secret, so the body must carry it.
-	body, err := json.Marshal(patch) //nolint:gosec // G117: the secret is sent on purpose.
+	// The body always carries the secret; see proxyConfigPatch.
+	var proxyConfig ProxyConfigRead
+	err = c.api.Do(ctx, http.MethodPatch, c.api.FactsURL("proxy_configs", ident(plan)), patch,
+		&proxyConfig)
 	if err != nil {
-		return proxyConfigModel{}, fmt.Errorf("encoding the proxy config update: %w", err)
+		return proxyConfigModel{}, err
 	}
-	configURL := fmt.Sprintf("%s/v2/facts/%s/%s/proxy_configs/%s",
-		c.api.URL, url.PathEscape(c.api.ProjectID),
-		url.PathEscape(c.api.EnvironmentID), url.PathEscape(ident(plan)))
+	return fromAPI(&proxyConfig, plan)
+}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPatch, configURL, bytes.NewReader(body))
-	if err != nil {
-		return proxyConfigModel{}, fmt.Errorf("creating the proxy config update request: %w", err)
-	}
-	req.Header.Set("Authorization", "Bearer "+c.api.Key)
-	req.Header.Set("Content-Type", "application/json")
-
-	resp, err := c.api.HTTPClient.Do(req)
-	if err != nil {
-		return proxyConfigModel{}, fmt.Errorf("sending the proxy config update: %w", err)
-	}
-	defer resp.Body.Close()
-	respBody, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return proxyConfigModel{}, fmt.Errorf("reading the proxy config update response: %w", err)
-	}
-	if resp.StatusCode != http.StatusOK {
-		return proxyConfigModel{}, common.NewAPIStatusError(resp.StatusCode, respBody, c.api.Key)
-	}
-
-	// The body holds the secret, so the error does not quote it.
-	var proxyConfig models.ProxyConfigRead
-	if err := json.Unmarshal(respBody, &proxyConfig); err != nil {
-		return proxyConfigModel{}, fmt.Errorf("decoding the updated proxy config: %w", err)
-	}
+// fromAPI returns the proxy config the API returned, with its mapping rules in the
+// order of the rules in want, and with the auth_secret of want when the API
+// returns the secret masked.
+func fromAPI(proxyConfig *ProxyConfigRead, want proxyConfigModel) (proxyConfigModel, error) {
 	resultModel := proxyConfigModel{}
-	resultModel.fromProxyConfigRead(&proxyConfig, plan.AuthSecret)
-	resultModel.MappingRules = orderMappingRules(resultModel.MappingRules, plan.MappingRules)
-
+	if err := resultModel.fromProxyConfigRead(proxyConfig, want.AuthSecret); err != nil {
+		return proxyConfigModel{}, fmt.Errorf("reading the proxy config the API returned: %w", err)
+	}
+	resultModel.MappingRules = orderMappingRules(resultModel.MappingRules, want.MappingRules)
 	return resultModel, nil
 }
 

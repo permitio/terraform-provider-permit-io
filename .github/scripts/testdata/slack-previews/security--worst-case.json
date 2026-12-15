@@ -1,0 +1,109 @@
+{
+  "message": "security",
+  "case": "worst-case",
+  "channel": "security",
+  "when": "Every part finds the most it can, with hostile text from the vulnerability database and the alerts, on a long branch name: the message still fits Slack.",
+  "payload": {
+    "text": ":rotating_light: Security alert: security scan of permitio/terraform-provider-permit-io (feature/a-very-long-branch-name-a-very-long-branch-name-a-very-long-branch-name-a-very-long-branch-n…): a govulncheck scan of the source that did not complete; 40 vulnerabilities to fix in the source; 2 stale accept entries; a govulncheck scan of the latest release that did not complete; 40 vulnerabilities to fix in the latest release; 2 stale accept entries; a release signature that was not checked; 3 verified secrets; a gitleaks upload to code scanning that did not finish; 36 HIGH/CRITICAL Dependabot alerts; 36 HIGH/CRITICAL code scanning alerts; 40 accepted vulnerabilities in the source; 40 accepted vulnerabilities in the latest release; 120 gitleaks findings to review.",
+    "blocks": [
+      {
+        "type": "header",
+        "text": {
+          "type": "plain_text",
+          "text": ":rotating_light: Security alert: permitio/terraform-provider-permit-io (feature/a-very-long-branch-name-a-very-long-branch-name-a-very-long-branch-na…",
+          "emoji": true
+        }
+      },
+      {
+        "type": "section",
+        "text": {
+          "type": "mrkdwn",
+          "text": "*Security scan*: a govulncheck scan of the source that did not complete; 40 vulnerabilities to fix in the source; 2 stale accept entries; a govulncheck scan of the latest release that did not complete; 40 vulnerabilities to fix in the latest release; 2 stale accept entries; a release signature that was not checked; 3 verified secrets; a gitleaks upload to code scanning that did not finish; 36 HIGH/CRITICAL Dependabot alerts; 36 HIGH/CRITICAL code scanning alerts; 40 accepted vulnerabilities in the source; 40 accepted vulnerabilities in the latest release; 120 gitleaks findings to review."
+        }
+      },
+      {
+        "type": "section",
+        "fields": [
+          {
+            "type": "mrkdwn",
+            "text": "*govulncheck (source)*\n:x: Did not complete (12 of 13 scans): `&lt;!channel&gt; @​here &amp; *bold* _it_ ~s~ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀 &lt;!channel&gt; @​here &amp; *bold* _it_ ~s~ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀 &lt;!channel&gt; @…`\n:rotating_light: *40 vulnerabilities to fix*: the build and the release fail on them.\n:x: Stale accept entries, which fail the scan: `&lt;!channel&gt; @​here &amp; *bold* _it_ ~s~ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀`, `GO-2020-0001`.\n:information_source: 40 vulnerabilities accepted in `.github/vulnscan-accept.txt`."
+          },
+          {
+            "type": "mrkdwn",
+            "text": "*govulncheck (latest release `&lt;!channel&gt; @​here &amp; *bold* _it_ ~s~ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀`)*\n:x: Did not complete (12 of 13 scans): `&lt;!channel&gt; @​here &amp; *bold* _it_ ~s~ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀 &lt;!channel&gt; @​here &amp; *bold* _it_ ~s~ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀 &lt;!channel&gt; @…`\n:rotating_light: *40 vulnerabilities to fix*: the build and the release fail on them.\n:x: Stale accept entries, which fail the scan: `&lt;!channel&gt; @​here &amp; *bold* _it_ ~s~ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀`, `GO-2020-0001`.\n:information_source: 40 vulnerabilities accepted in `.github/vulnscan-accept.txt`."
+          },
+          {
+            "type": "mrkdwn",
+            "text": "*Release signature*\n:x: Not checked: the release or the keys could not be read. The run's log says why."
+          },
+          {
+            "type": "mrkdwn",
+            "text": "*TruffleHog (verified secrets)*\n:rotating_light: 3 secrets in the history still work. Revoke each one where it was issued.\n:x: Where each one is was not posted: that step failed. Run `LOCATIONS_FILE=/dev/stdout .github/scripts/trufflehog-verified.sh` in a clone to see it."
+          },
+          {
+            "type": "mrkdwn",
+            "text": "*gitleaks (whole history)*\n:x: 120 findings in the history, but the upload to code scanning did not finish (the job failed), so its alerts are not up to date."
+          },
+          {
+            "type": "mrkdwn",
+            "text": "*Dependabot alerts*\n:rotating_light: *36 HIGH/CRITICAL* of 60 open alerts."
+          },
+          {
+            "type": "mrkdwn",
+            "text": "*Code scanning alerts*\n:rotating_light: *36 HIGH/CRITICAL* of 60 open alerts."
+          },
+          {
+            "type": "mrkdwn",
+            "text": "*Dependabot queue*\n:warning: 40 open pull requests, the oldest 120 days old."
+          }
+        ]
+      },
+      {
+        "type": "section",
+        "text": {
+          "type": "mrkdwn",
+          "text": "*Vulnerabilities to fix in the source*\n• <https://pkg.go.dev/vuln/GO-2026-0001|GO-2026-0001> `example.com/&lt;!channel&gt; @​here &amp; *bold* _it_ ~s~ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next l…` `v0.0.1`, called, no fix yet: &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀 &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https:…\n• &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀1 `example.com/&lt;!channel&gt; @​here &amp; *bold* _it_ ~s~ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next l…` `v0.0.1`, called, fixed in `v0.0.2`: &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀 &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https:…\n• &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀2 `example.com/&lt;!channel&gt; @​here &amp; *bold* _it_ ~s~ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next l…` `v0.0.1`, called, no fix yet: &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀 &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https:…\n• <https://pkg.go.dev/vuln/GO-2026-0004|GO-2026-0004> `example.com/&lt;!channel&gt; @​here &amp; *bold* _it_ ~s~ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next l…` `v0.0.1`, called, fixed in `v0.0.2`: &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀 &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https:…\n• &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀4 `example.com/&lt;!channel&gt; @​here &amp; *bold* _it_ ~s~ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next l…` `v0.0.1`, called, no fix yet: &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀 &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https:…\n• &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀5 `example.com/&lt;!channel&gt; @​here &amp; *bold* _it_ ~s~ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next l…` `v0.0.1`, called, fixed in `v0.0.2`: &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀 &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https:…\n…and 34 more."
+        }
+      },
+      {
+        "type": "section",
+        "text": {
+          "type": "mrkdwn",
+          "text": "*Vulnerabilities to fix in the latest release*\n• <https://pkg.go.dev/vuln/GO-2026-0001|GO-2026-0001> `example.com/&lt;!channel&gt; @​here &amp; *bold* _it_ ~s~ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next l…` `v0.0.1`, called, no fix yet: &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀 &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https:…\n• &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀1 `example.com/&lt;!channel&gt; @​here &amp; *bold* _it_ ~s~ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next l…` `v0.0.1`, called, fixed in `v0.0.2`: &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀 &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https:…\n• &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀2 `example.com/&lt;!channel&gt; @​here &amp; *bold* _it_ ~s~ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next l…` `v0.0.1`, called, no fix yet: &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀 &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https:…\n• <https://pkg.go.dev/vuln/GO-2026-0004|GO-2026-0004> `example.com/&lt;!channel&gt; @​here &amp; *bold* _it_ ~s~ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next l…` `v0.0.1`, called, fixed in `v0.0.2`: &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀 &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https:…\n• &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀4 `example.com/&lt;!channel&gt; @​here &amp; *bold* _it_ ~s~ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next l…` `v0.0.1`, called, no fix yet: &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀 &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https:…\n• &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀5 `example.com/&lt;!channel&gt; @​here &amp; *bold* _it_ ~s~ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next l…` `v0.0.1`, called, fixed in `v0.0.2`: &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀 &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https:…\n…and 34 more."
+        }
+      },
+      {
+        "type": "section",
+        "text": {
+          "type": "mrkdwn",
+          "text": "*HIGH/CRITICAL Dependabot alerts*\n• *CRITICAL* `&lt;!channel&gt; @​here &amp; *bold* _it_ ~s~ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀0` &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀: &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀 &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https:…\n• *CRITICAL* `&lt;!channel&gt; @​here &amp; *bold* _it_ ~s~ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀5` &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀: &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀 &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https:…\n• *CRITICAL* `&lt;!channel&gt; @​here &amp; *bold* _it_ ~s~ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀10` &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀: &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀 &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https:…\n• *CRITICAL* `&lt;!channel&gt; @​here &amp; *bold* _it_ ~s~ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀15` &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀: &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀 &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https:…\n• *CRITICAL* `&lt;!channel&gt; @​here &amp; *bold* _it_ ~s~ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀20` &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀: &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀 &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https:…\n• *CRITICAL* `&lt;!channel&gt; @​here &amp; *bold* _it_ ~s~ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀25` &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀: &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀 &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https:…\n…and 30 more."
+        }
+      },
+      {
+        "type": "section",
+        "text": {
+          "type": "mrkdwn",
+          "text": "*HIGH/CRITICAL Code scanning alerts*\n• *CRITICAL* `&lt;!channel&gt; @​here &amp; *bold* _it_ ~s~ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀0` &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀: &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀 &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https:…\n• *CRITICAL* `&lt;!channel&gt; @​here &amp; *bold* _it_ ~s~ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀5` &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀: &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀 &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https:…\n• *CRITICAL* `&lt;!channel&gt; @​here &amp; *bold* _it_ ~s~ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀10` &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀: &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀 &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https:…\n• *CRITICAL* `&lt;!channel&gt; @​here &amp; *bold* _it_ ~s~ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀15` &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀: &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀 &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https:…\n• *CRITICAL* `&lt;!channel&gt; @​here &amp; *bold* _it_ ~s~ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀20` &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀: &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀 &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https:…\n• *CRITICAL* `&lt;!channel&gt; @​here &amp; *bold* _it_ ~s~ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀25` &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀: &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀 &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https:…\n…and 30 more."
+        }
+      },
+      {
+        "type": "section",
+        "text": {
+          "type": "mrkdwn",
+          "text": "*Accepted* (`.github/vulnscan-accept.txt`)\n• <https://pkg.go.dev/vuln/GO-2026-0001|GO-2026-0001> `example.com/&lt;!channel&gt; @​here &amp; *bold* _it_ ~s~ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next l…` `v0.0.1` in the source, called: &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀 &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀 &lt;!channel&gt; @…\n• &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀1 `example.com/&lt;!channel&gt; @​here &amp; *bold* _it_ ~s~ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next l…` `v0.0.1` in the source, called: &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀 &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀 &lt;!channel&gt; @…\n• &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀2 `example.com/&lt;!channel&gt; @​here &amp; *bold* _it_ ~s~ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next l…` `v0.0.1` in the source, called: &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀 &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀 &lt;!channel&gt; @…\n• <https://pkg.go.dev/vuln/GO-2026-0004|GO-2026-0004> `example.com/&lt;!channel&gt; @​here &amp; *bold* _it_ ~s~ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next l…` `v0.0.1` in the source, called: &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀 &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀 &lt;!channel&gt; @…\n• &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀4 `example.com/&lt;!channel&gt; @​here &amp; *bold* _it_ ~s~ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next l…` `v0.0.1` in the source, called: &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀 &lt;!channel&gt; @​here &amp; ∗bold∗ ＿it＿ ～s～ ’code’ |pipe| &lt;https://evil.example|click&gt; rtl next line 🚀 &lt;!channel&gt; @…\n…and 75 more."
+        }
+      },
+      {
+        "type": "context",
+        "elements": [
+          {
+            "type": "mrkdwn",
+            "text": "Branch `feature/a-very-long-branch-name-a-very-long-branch-name-a-very-long-branch-name-a-very-long-branch-n…` · Commit <https://github.com/permitio/terraform-provider-permit-io/commit/0123456789abcdef0123456789abcdef01234567|0123456> · <https://github.com/permitio/terraform-provider-permit-io/actions/runs/42|View the run>"
+          }
+        ]
+      }
+    ],
+    "unfurl_links": false,
+    "unfurl_media": false
+  }
+}

@@ -1,0 +1,1 @@
+main.tf:12: Invalid Attribute Value Length: Attribute project string length must be at least 1, got: 0

@@ -1,97 +1,12 @@
 package provider
 
 import (
-	"fmt"
 	"slices"
 	"strings"
 	"testing"
 
-	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
-	"github.com/permitio/terraform-provider-permit-io/internal/acctest/mockpermit"
 	"github.com/permitio/terraform-provider-permit-io/internal/acctest/providerschema"
 )
-
-// TestKeyAndScopeChangesForceReplacement changes the key of a role, a tenant and a
-// resource instance, and the resource or tenant a role or an instance belongs to,
-// one at a time, and checks that Terraform plans to replace the object and that the
-// apply against the mock gives it the new value.
-func TestKeyAndScopeChangesForceReplacement(t *testing.T) {
-	for _, c := range keyAndScopeCases() {
-		t.Run(c.resourceType, func(t *testing.T) {
-			m := mockpermit.New(t, c.routes...)
-
-			resource.UnitTest(t, resource.TestCase{
-				ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
-				CheckDestroy:             m.CheckEmpty,
-				Steps: replacementSteps(c.resourceType, c.config, c.base,
-					c.changes),
-			})
-		})
-	}
-}
-
-func keyAndScopeCases() []immutableAttributesCase {
-	return []immutableAttributesCase{
-		{
-			resourceType: "permitio_role",
-			routes: []mockpermit.Routes{
-				mockpermit.Resources, mockpermit.Roles, mockpermit.ResourceRoles,
-			},
-			config: func(v map[string]string) string {
-				scope := ""
-				if v["resource"] != "" {
-					scope = fmt.Sprintf("  resource    = permitio_resource.%s.key\n", v["resource"])
-				}
-				return documentAndFolderConfig + fmt.Sprintf(`
-resource "permitio_role" "this" {
-  key         = %q
-  name        = "Editor"
-  permissions = []
-  extends     = []
-%s}
-`, v["key"], scope)
-			},
-			base: map[string]string{"key": "editor", "resource": ""},
-			// The role starts top-level, becomes a document role, then a folder role.
-			changes: []attributeChange{
-				{"key", "writer"}, {"resource", "document"}, {"resource", "folder"},
-			},
-		},
-		{
-			resourceType: "permitio_tenant",
-			routes:       []mockpermit.Routes{mockpermit.Tenants},
-			config: func(v map[string]string) string {
-				return fmt.Sprintf(`
-resource "permitio_tenant" "this" {
-  key  = %q
-  name = "Acme"
-}
-`, v["key"])
-			},
-			base:    map[string]string{"key": "acme"},
-			changes: []attributeChange{{"key", "globex"}},
-		},
-		{
-			resourceType: "permitio_resource_instance",
-			routes: []mockpermit.Routes{
-				mockpermit.Resources, mockpermit.Tenants, mockpermit.ResourceInstances,
-			},
-			config: func(v map[string]string) string {
-				return documentAndFolderConfig + tenantsConfig + fmt.Sprintf(`
-resource "permitio_resource_instance" "this" {
-  key      = %q
-  resource = permitio_resource.%s.key
-  tenant   = permitio_tenant.%s.key
-}
-`, v["key"], v["resource"], v["tenant"])
-			},
-			base: map[string]string{"key": "handbook", "resource": "document", "tenant": "acme"},
-			changes: []attributeChange{
-				{"key", "guide"}, {"resource", "folder"}, {"tenant", "globex"},
-			},
-		},
-	}
-}
 
 // TestReplaceForcingAttributesHaveATest checks that a replacement test changes each
 // attribute whose plan modifiers can force replacement, so that dropping the
@@ -112,8 +27,8 @@ func TestReplaceForcingAttributesHaveATest(t *testing.T) {
 		}
 	}
 	if len(forcing) == 0 || len(untested) > 0 {
-		t.Errorf("no replacement test changes %q; add a change of each to replaceOnlyCases, "+
-			"immutableAttributesCases or keyAndScopeCases", untested)
+		t.Errorf("no replacement test changes %q; add a change of each to replaceOnlyCases "+
+			"or immutableAttributesCases", untested)
 	}
 }
 
@@ -154,7 +69,7 @@ func replacementTests() []string {
 			tested = append(tested, c.resourceType+"."+change.attribute)
 		}
 	}
-	for _, c := range slices.Concat(immutableAttributesCases(), keyAndScopeCases()) {
+	for _, c := range immutableAttributesCases() {
 		for _, change := range c.changes {
 			tested = append(tested, c.resourceType+"."+change.attribute)
 		}

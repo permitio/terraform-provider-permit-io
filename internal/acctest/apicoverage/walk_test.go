@@ -19,6 +19,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	resourceschema "github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/permitio/permit-golang/pkg/models"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/proxy_configs"
 	"golang.org/x/tools/go/packages"
 )
 
@@ -52,12 +53,28 @@ func TestGatherFacts(t *testing.T) {
 			routes: []route{{"PATCH", "/v2/facts/{proj_id}/{env_id}/tenants/{tenant_id}"}},
 		},
 		{
-			call: "ProxyConfigs.Create", pkg: "proxy_configs", sdk: true,
-			routes: []route{{"POST", "/v2/facts/{proj_id}/{env_id}/proxy_configs"}},
+			call: "ProxyConfigs.Delete", pkg: "proxy_configs", sdk: true,
+			routes: []route{
+				{"DELETE", "/v2/facts/{proj_id}/{env_id}/proxy_configs/{proxy_config_id}"},
+			},
 		},
 		{
 			call: "APIKeysApiService.GetApiKeyScope", pkg: ".", sdk: true,
 			routes: []route{{"GET", "/v2/api-key/scope"}},
+		},
+		{
+			call: "proxy_configs.create (HTTP)", pkg: "proxy_configs",
+			routes: []route{{"POST", "/v2/facts/{proj_id}/{env_id}/proxy_configs"}},
+		},
+		{
+			call: "proxy_configs.get (HTTP)", pkg: "proxy_configs",
+			routes: []route{
+				{"GET", "/v2/facts/{proj_id}/{env_id}/proxy_configs/{proxy_config_id}"},
+			},
+		},
+		{
+			call: "provider.readProject (HTTP)", pkg: ".",
+			routes: []route{{"GET", "/v2/projects/{project}"}},
 		},
 		{
 			call: "proxy_configs.update (HTTP)", pkg: "proxy_configs",
@@ -82,8 +99,19 @@ func TestGatherFacts(t *testing.T) {
 	}
 
 	tenant := route{"GET", "/v2/facts/{proj_id}/{env_id}/tenants/{tenant_id}"}.key()
-	if got, want := f.models[tenant], reflect.TypeFor[*models.TenantRead](); got != want {
-		t.Errorf("the tenant read decodes into %v, want %v", got, want)
+	wantTenant := []reflect.Type{reflect.TypeFor[*models.TenantRead]()}
+	if got := f.models[tenant]; !slices.Equal(got, wantTenant) {
+		t.Errorf("the tenant read decodes into %v, want %v", got, wantTenant)
+	}
+	proxyConfig := route{"GET", "/v2/facts/{proj_id}/{env_id}/proxy_configs/{proxy_config_id}"}
+	wantProxyConfig := []reflect.Type{reflect.TypeFor[*proxy_configs.ProxyConfigRead]()}
+	if got := f.models[proxyConfig.key()]; !slices.Equal(got, wantProxyConfig) {
+		t.Errorf("the proxy config read decodes into %v, want the provider's %v", got,
+			wantProxyConfig)
+	}
+	elementsCreate := route{"POST", "/v2/elements/{proj_id}/{env_id}/config"}
+	if got := f.models[elementsCreate.key()]; len(got) > 0 {
+		t.Errorf("the Elements config create decodes into %v, want no model", got)
 	}
 	if want := []string{"permitio_tenant"}; !slices.Equal(f.surfaces["tenants"], want) {
 		t.Errorf("the tenants package registers %q, want %q", f.surfaces["tenants"], want)
@@ -102,6 +130,84 @@ func TestGatherFacts(t *testing.T) {
 				f.attributes[surface], attribute)
 		}
 	}
+}
+
+// TestResponseModels checks that a request the provider builds itself has its
+// answer decoded into the type providerModels gives its call, that calls that
+// send one route each keep their own type, and that a listed call that goes
+// through the SDK, or that no call site makes, is a finding.
+func TestResponseModels(t *testing.T) {
+	type sdkThing struct{}
+	type providerThing struct{}
+	type otherThing struct{}
+	get := route{"GET", "/v2/things/{id}"}
+	create := route{"POST", "/v2/things"}
+	update := route{"PATCH", "/v2/things/{id}"}
+	list := route{"GET", "/v2/things"}
+	sdkType := reflect.TypeFor[*sdkThing]()
+	providerType := reflect.TypeFor[*providerThing]()
+	otherType := reflect.TypeFor[*otherThing]()
+	sdkModels := map[string]reflect.Type{
+		get.key(): sdkType, create.key(): sdkType, update.key(): sdkType, list.key(): sdkType,
+	}
+	sites := []callSite{
+		{position: "things/client.go:10:2", call: "Things.Create", sdk: true,
+			routes: []route{create}},
+		{position: "things/client.go:20:2", call: "things.get (HTTP)", routes: []route{get}},
+		{position: "things/client.go:30:2", call: "things.check (HTTP)", routes: []route{get}},
+		{position: "things/client.go:40:2", call: "things.update (HTTP)",
+			routes: []route{update}},
+		{position: "things/client.go:50:2", call: "things.list (HTTP)", routes: []route{list}},
+		{position: "things/client.go:60:2", call: "Things.List", sdk: true,
+			routes: []route{list}},
+		{position: "things/client.go:70:2", call: "things.other (HTTP)", routes: []route{list}},
+	}
+
+	models, problems := responseModels(sites, sdkModels, map[string]reflect.Type{
+		"things.get (HTTP)":     providerType,
+		"things.check (HTTP)":   nil,
+		"things.update (HTTP)":  nil,
+		"things.list (HTTP)":    providerType,
+		"things.other (HTTP)":   otherType,
+		"Things.Create":         providerType,
+		"things.removed (HTTP)": providerType,
+	})
+
+	for _, tt := range []struct {
+		route route
+		want  []reflect.Type
+		why   string
+	}{
+		{get, []reflect.Type{providerType}, "a call that decodes nothing keeps the type of " +
+			"another call of its route"},
+		{create, []reflect.Type{sdkType}, "an SDK call decodes into the SDK's model"},
+		{update, nil, "a call that decodes nothing replaces the SDK's model"},
+		{list, []reflect.Type{providerType, sdkType, otherType}, "each call keeps its own " +
+			"type, once"},
+	} {
+		if got := models[tt.route.key()]; !slices.Equal(got, tt.want) {
+			t.Errorf("the models of %s = %v, want %v: %s", tt.route, got, tt.want, tt.why)
+		}
+	}
+	want := []string{
+		"things/client.go:10:2: providerModels lists Things.Create, which goes through the " +
+			"SDK and decodes into the SDK's model",
+		"providerModels lists things.removed (HTTP), which no call site of the provider " +
+			"sends; remove it",
+	}
+	if !slices.Equal(problems, want) {
+		t.Errorf("problems = %q, want %q", problems, want)
+	}
+
+	t.Run("a call that is not listed decodes into the SDK's model", func(t *testing.T) {
+		models, problems := responseModels(sites[1:2], sdkModels, nil)
+		if got := models[get.key()]; !slices.Equal(got, []reflect.Type{sdkType}) {
+			t.Errorf("the models of %s = %v, want the SDK's %v", get, got, sdkType)
+		}
+		if len(problems) > 0 {
+			t.Errorf("problems = %q, want none", problems)
+		}
+	})
 }
 
 // loadWalkTestdata loads testdata/walk, and the SDK's packages when withSDK is
@@ -151,26 +257,31 @@ func TestWalkPackage(t *testing.T) {
 
 	noSource := ", so the requests it sends cannot be told"
 	want := []string{
-		"testdata/walk/walk.go:21:12: found no request that Tenants.Get sends in the SDK's source",
-		"testdata/walk/walk.go:35:12: apicoverage did not load the source of " +
+		"testdata/walk/walk.go:23:12: found no request that Tenants.Get sends in the SDK's source",
+		"testdata/walk/walk.go:37:12: apicoverage did not load the source of " +
 			"permit.Client.SyncUser" + noSource,
-		"testdata/walk/walk.go:40:12: permit.PermitInterface.SyncUser is called through an " +
+		"testdata/walk/walk.go:42:12: permit.PermitInterface.SyncUser is called through an " +
 			"interface" + noSource,
-		"testdata/walk/walk.go:45:9: apicoverage did not load the source of " +
+		"testdata/walk/walk.go:47:9: apicoverage did not load the source of " +
 			"permit.Client.Check" + noSource,
-		"testdata/walk/walk.go:54:12: apicoverage did not load the source of " +
+		"testdata/walk/walk.go:56:12: apicoverage did not load the source of " +
 			"config.PermitContextFactory" + noSource,
-		"testdata/walk/walk.go:26:20: Delete is used but not called directly, so its requests " +
+		"testdata/walk/walk.go:28:20: Delete is used but not called directly, so its requests " +
+			"cannot be told",
+		"testdata/walk/walk.go:71:9: Do is used but not called directly, so its requests " +
 			"cannot be told",
 	}
 	if !slices.Equal(problems, want) {
 		t.Errorf("problems = %q, want %q", problems, want)
 	}
-	if len(sites) != 2 || !strings.HasSuffix(sites[0].call, "/walk.send (HTTP)") ||
+	if len(sites) != 4 || !strings.HasSuffix(sites[0].call, "/walk.send (HTTP)") ||
 		sites[0].sdk || sites[1].call != "APIKeysApiService.GetApiKeyScope" ||
-		!slices.Equal(sites[1].routes, []route{scope}) {
-		t.Errorf("sites = %+v, want the net/http request in send and the scope operation, "+
-			"once for the operation and its request's Execute", sites)
+		!slices.Equal(sites[1].routes, []route{scope}) ||
+		!strings.HasSuffix(sites[2].call, "/walk.listThings (HTTP)") ||
+		sites[3].call != sites[2].call || sites[2].sdk || sites[3].sdk {
+		t.Errorf("sites = %+v, want the net/http request in send, the scope operation, "+
+			"once for the operation and its request's Execute, and the two requests "+
+			"listThings sends through apiclient", sites)
 	}
 }
 
@@ -197,12 +308,14 @@ func TestWalkPackageWithSDK(t *testing.T) {
 	sites, problems := walkPackage(pkg, ".", resolver, clientRoutes)
 
 	want := []string{
-		"testdata/walk/walk.go:40:12: permit.PermitInterface.SyncUser is called through an " +
+		"testdata/walk/walk.go:42:12: permit.PermitInterface.SyncUser is called through an " +
 			"interface, so the requests it sends cannot be told",
-		"testdata/walk/walk.go:45:9: permit.Client.Check sends requests of its own with " +
+		"testdata/walk/walk.go:47:9: permit.Client.Check sends requests of its own with " +
 			"net/http, which are no operations of the SDK's generated client, so they cannot " +
 			"be told",
-		"testdata/walk/walk.go:26:20: Delete is used but not called directly, so its requests " +
+		"testdata/walk/walk.go:28:20: Delete is used but not called directly, so its requests " +
+			"cannot be told",
+		"testdata/walk/walk.go:71:9: Do is used but not called directly, so its requests " +
 			"cannot be told",
 	}
 	if !slices.Equal(problems, want) {
@@ -224,9 +337,9 @@ func TestWalkPackageWithSDK(t *testing.T) {
 			got[site.call] = site.routes
 		}
 	}
-	if !reflect.DeepEqual(got, wantRoutes) || len(sites) != len(wantRoutes)+1 {
-		t.Errorf("SDK call sites %v of %d sites, want %v and the net/http request", got,
-			len(sites), wantRoutes)
+	if !reflect.DeepEqual(got, wantRoutes) || len(sites) != len(wantRoutes)+3 {
+		t.Errorf("SDK call sites %v of %d sites, want %v, the net/http request and the "+
+			"two apiclient requests", got, len(sites), wantRoutes)
 	}
 }
 

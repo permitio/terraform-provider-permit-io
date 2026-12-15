@@ -1,0 +1,1 @@
+main.tf:13: Invalid Attribute Value Length: Attribute environment string length must be at least 1, got: 0

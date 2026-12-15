@@ -50,27 +50,49 @@ var attributeTypes = []string{
 }
 
 // Resources serves the resource operations permitio_resource calls: create, and
-// get, update and delete by key or ID. The fake keeps a resource's actions and
-// action groups in the resource and its attributes as resource attributes, and
-// returns them all in the resource the way the API does. The provider manages no
-// action groups, so a test adds them with AddActionGroup. A delete takes with it
-// the resource's attributes and roles, the relations and derivations that name it,
-// and the permissions of top-level roles on it, as the API does, so a resource
-// created again with the same key starts without them.
+// get, update and delete by key or ID. The fake keeps a resource's actions in the
+// resource, its attributes as resource attributes and its action groups as
+// ResourceActionGroups stores them, and returns them all in the resource the way
+// the API does. A delete takes with it the resource's attributes, action groups and
+// roles, the relations and derivations that name it, and the permissions of
+// top-level roles on it, as the API does, so a resource created again with the same
+// key starts without them. The patterns of the create, get and update are written
+// out whole: the provider package resources sends these requests itself, through
+// apiclient.
 var Resources = Routes{
-	{"POST " + resourcesPattern, "Resources.Create", (*Server).createResource},
-	{"GET " + resourcePattern, "Resources.Get", (*Server).getResource},
-	{"PATCH " + resourcePattern, "Resources.Update", (*Server).updateResource},
+	{
+		"POST /v2/schema/{proj_id}/{env_id}/resources",
+		"resources.ResourceCreate (HTTP)", (*Server).createResource,
+	},
+	{
+		"GET /v2/schema/{proj_id}/{env_id}/resources/{resource_id}",
+		"resources.ResourceRead (HTTP)", (*Server).getResource,
+	},
+	{
+		"PATCH /v2/schema/{proj_id}/{env_id}/resources/{resource_id}",
+		"resources.ResourceUpdate (HTTP)", (*Server).updateResource,
+	},
 	{"DELETE " + resourcePattern, "Resources.Delete", (*Server).deleteResource},
 }
 
 // ResourceAttributes serves the attribute operations permitio_user_attribute
 // calls: create, and get, update and delete by key or ID. It serves them for any
-// resource; permitio_user_attribute uses the built-in __user resource.
+// resource; permitio_user_attribute uses the built-in __user resource. The patterns
+// of the create, get and update are written out whole: the provider package
+// user_attributes sends these requests itself, through apiclient.
 var ResourceAttributes = Routes{
-	{"POST " + attributesPattern, "ResourceAttributes.Create", (*Server).createAttribute},
-	{"GET " + attributePattern, "ResourceAttributes.Get", (*Server).getAttribute},
-	{"PATCH " + attributePattern, "ResourceAttributes.Update", (*Server).updateAttribute},
+	{
+		"POST /v2/schema/{proj_id}/{env_id}/resources/{resource_id}/attributes",
+		"user_attributes.Create (HTTP)", (*Server).createAttribute,
+	},
+	{
+		"GET /v2/schema/{proj_id}/{env_id}/resources/{resource_id}/attributes/{attribute_id}",
+		"user_attributes.Read (HTTP)", (*Server).getAttribute,
+	},
+	{
+		"PATCH /v2/schema/{proj_id}/{env_id}/resources/{resource_id}/attributes/{attribute_id}",
+		"user_attributes.Update (HTTP)", (*Server).updateAttribute,
+	},
 	{"DELETE " + attributePattern, "ResourceAttributes.Delete", (*Server).deleteAttribute},
 }
 
@@ -88,9 +110,9 @@ func (s *Server) createResource(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, http.StatusUnprocessableEntity, "UNPROCESSABLE_ENTITY", err.Error())
 		return
 	}
-	if key == "" || str(body, "name") == "" || actions == nil {
+	if !apiKeyForm.MatchString(key) || str(body, "name") == "" || actions == nil {
 		s.writeError(w, http.StatusUnprocessableEntity, "UNPROCESSABLE_ENTITY",
-			"key, name and actions are required")
+			"key, name and actions are required, and key holds only letters, digits, - and _")
 		return
 	}
 	s.mu.Lock()
@@ -120,8 +142,8 @@ func (s *Server) getResource(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, http.StatusOK, s.resourceRead(resource))
 }
 
-// updateResource overwrites each field the body provides, as the API documents
-// for this PATCH, keeping the IDs of the actions and attributes whose keys stay.
+// updateResource overwrites each field the body provides, as the API's reference
+// describes this PATCH, keeping the IDs of the actions and attributes whose keys stay.
 // Like the API, it keeps the actions or attributes when the body leaves them out,
 // keeps the attributes when the body nulls them, answers a null actions with a
 // 422, and deletes every attribute for an empty attributes object. The API also
@@ -198,12 +220,14 @@ func (s *Server) deleteResource(w http.ResponseWriter, r *http.Request) {
 }
 
 // deleteResourceData deletes a resource with what the API deletes with it: its
-// actions, attributes and roles, the relations and derivations that name it, and
+// actions, attributes, action groups and roles, the relations and derivations that
+// name it, and
 // the permissions of top-level roles on its actions and action groups. A resource
 // created again with the same key has none of them. The caller holds s.mu.
 func (s *Server) deleteResourceData(resource map[string]any) {
 	key := str(resource, "key")
 	s.deleteAttributes(resource)
+	s.deleteActionGroups(key)
 	maps.DeleteFunc(s.collection(resourceRoleCollection),
 		func(_ string, role map[string]any) bool { return role["resource"] == key })
 	maps.DeleteFunc(s.collection(relationCollection),
@@ -231,9 +255,9 @@ func (s *Server) createAttribute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	key := str(body, "key")
-	if key == "" || body["type"] == nil {
+	if !apiKeyForm.MatchString(key) || body["type"] == nil {
 		s.writeError(w, http.StatusUnprocessableEntity, "UNPROCESSABLE_ENTITY",
-			"key and type are required")
+			"key and type are required, and key holds only letters, digits, - and _")
 		return
 	}
 	if err := checkAttributeType(body["type"]); err != nil {
@@ -329,13 +353,13 @@ func (s *Server) parentResource(w http.ResponseWriter, keyOrID string) (map[stri
 }
 
 // AddActionGroup stores an action group of the resource with key resourceKey, made
-// of the resource's actions in actions, the way the API creates one. The provider
-// manages no action groups, so a test of a role that grants one adds it this way,
-// as a change made outside Terraform. The resource then lists the group in its
-// action_groups, and a resource role that grants it lists it after its actions, as
-// the API does. AddActionGroup fails the test when the resource does not exist,
-// when an action or another group of the resource has the key, or when actions
-// names an action the resource does not have.
+// of the resource's actions in actions, the way the API creates one, with its key
+// as its name. A test of a role that grants a group made outside Terraform adds it
+// this way. The resource then lists the group in its action_groups, a resource role
+// that grants it lists it after its actions, as the API does, and
+// ResourceActionGroups serves it. AddActionGroup fails the test when the resource
+// does not exist, when an action or another group of the resource has the key, or
+// when actions names an action the resource does not have.
 func (s *Server) AddActionGroup(resourceKey, key string, actions ...string) {
 	s.t.Helper()
 	s.mu.Lock()
@@ -346,38 +370,39 @@ func (s *Server) AddActionGroup(resourceKey, key string, actions ...string) {
 		return
 	}
 	resourceActions, _ := resource["actions"].(blocks)
-	groups, _ := resource["action_groups"].(map[string]any)
 	_, isAction := resourceActions[key]
-	_, isGroup := groups[key]
+	_, isGroup := s.actionGroupsOf(resourceKey)[key]
 	if key == "" || isAction || isGroup {
 		s.t.Errorf("mockpermit: AddActionGroup: %q is empty, or an action or group of %s "+
 			"already has it as its key", key, resourceKey)
 		return
 	}
-	members := []any{}
 	for _, action := range actions {
 		if _, ok := resourceActions[action]; !ok {
 			s.t.Errorf("mockpermit: AddActionGroup: %s has no action %s", resourceKey, action)
 			return
 		}
+	}
+	members := []any{}
+	for _, action := range slices.Sorted(slices.Values(actions)) {
 		members = append(members, action)
 	}
-	if groups == nil {
-		groups = map[string]any{}
-		resource["action_groups"] = groups
-	}
-	groups[key] = members
+	group := s.newObject()
+	group["resource_id"] = resource["id"]
+	group["key"] = key
+	group["name"] = key
+	group["description"] = nil
+	group["attributes"] = nil
+	group["actions"] = members
+	s.collection(actionGroupCollection)[childKey(resourceKey, key)] = group
 }
 
 // resourceRead returns a resource as the API returns it, with its attributes and
-// its action groups, which are none unless a test added some with AddActionGroup.
-// The caller holds s.mu.
+// its action groups. The caller holds s.mu.
 func (s *Server) resourceRead(resource map[string]any) map[string]any {
 	read := maps.Clone(resource)
 	read["attributes"] = s.attributeBlocks(resource)
-	if _, ok := read["action_groups"]; !ok {
-		read["action_groups"] = map[string]any{}
-	}
+	read["action_groups"] = s.actionGroupBlocks(str(resource, "key"))
 	return read
 }
 
@@ -430,8 +455,9 @@ func (s *Server) deleteAttributes(resource map[string]any) {
 
 // readBlocks reads a resource's actions or attributes from a request body: an
 // object of objects by key, each with only the fields of its request model in
-// blockFields, and for an attribute a type of the API's. It returns nil for a
-// field that is missing or null.
+// blockFields, for an action attributes that are an object or null, and for an
+// attribute a type of the API's. It returns nil for a field that is missing or
+// null.
 func readBlocks(field string, value any) (blocks, error) {
 	if value == nil {
 		return nil, nil
@@ -456,6 +482,10 @@ func readBlocks(field string, value any) (blocks, error) {
 				return nil, fmt.Errorf("%s.%s: %w", field, key, err)
 			}
 		}
+		if _, isObject := block["attributes"].(map[string]any); field == "actions" &&
+			block["attributes"] != nil && !isObject {
+			return nil, fmt.Errorf("%s.%s.attributes is neither an object nor null", field, key)
+		}
 		result[key] = block
 	}
 	return result, nil
@@ -471,10 +501,11 @@ func checkAttributeType(value any) error {
 }
 
 // leftOut lists what a PATCH that provides a resource's actions or attributes
-// leaves out: a stored block, or a field of a stored block. The API deletes a
-// block left out of a PATCH, together with the role permissions and resource sets
-// that use it, which the fake does not model, and what it does with a field left
-// out of a block is unconfirmed, so the fake refuses both rather than guess.
+// leaves out: a stored block, or a field of a stored block that is not null. The
+// API deletes a block left out of a PATCH, together with the role permissions and
+// resource sets that use it, which the fake does not model, and what it does with
+// a field left out of a block is unconfirmed, so the fake refuses both rather than
+// guess. A null field stays null either way.
 func leftOut(field string, stored, patch blocks) []string {
 	var missing []string
 	for key, block := range stored {
@@ -484,7 +515,8 @@ func leftOut(field string, stored, patch blocks) []string {
 			continue
 		}
 		for name := range block {
-			if _, ok := patchBlock[name]; !ok && name != "id" && name != "key" {
+			if _, ok := patchBlock[name]; !ok && name != "id" && name != "key" &&
+				block[name] != nil {
 				missing = append(missing, field+"."+key+"."+name)
 			}
 		}

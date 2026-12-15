@@ -19,7 +19,8 @@ import (
 type replaceOnlyCase struct {
 	resourceType string
 	routes       []mockpermit.Routes
-	// setup adds the objects the provider cannot create, such as users.
+	// setup adds the objects the configuration does not create, such as the users
+	// of role assignments.
 	setup func(m *mockpermit.Server)
 	// kept are the objects setup added, which are left after destroy.
 	kept []string
@@ -220,13 +221,13 @@ resource "permitio_resource_instance_role_assignment" "this" {
 			resourceType: "permitio_group_resource_instance_role_assignment",
 			routes: []mockpermit.Routes{
 				mockpermit.Resources, mockpermit.ResourceRoles, mockpermit.Tenants,
-				mockpermit.TenantList, mockpermit.ResourceInstances, mockpermit.GroupRoles,
+				mockpermit.ResourceInstances, mockpermit.GroupRoles,
 			},
 			setup: func(m *mockpermit.Server) {
 				m.AddGroup("developers", "acme")
 				m.AddGroup("testers", "acme")
 			},
-			kept: []string{"groups/developers", "groups/testers"},
+			kept: []string{"groups/group:developers", "groups/group:testers"},
 			config: func(v map[string]string) string {
 				return instancesConfig(v["tenant"]) + fmt.Sprintf(`
 resource "permitio_group_resource_instance_role_assignment" "this" {
@@ -269,29 +270,52 @@ resource "permitio_group_resource_instance_role_assignment" "this" {
 		{
 			resourceType: "permitio_condition_set_rule",
 			routes: []mockpermit.Routes{
-				mockpermit.Resources, mockpermit.ConditionSets, mockpermit.ConditionSetRules,
+				mockpermit.Resources, mockpermit.Roles, mockpermit.ConditionSets,
+				mockpermit.ConditionSetRules,
 			},
 			setup: noSetup,
+			// The role editors has the key of the user set editors, and the resource
+			// set document the key of the resource document, so that each change of a
+			// flag changes only the flag: the same key then names the role or the
+			// resource instead of the set.
 			config: func(v map[string]string) string {
 				return conditionSetsConfig + fmt.Sprintf(`
+resource "permitio_role" "editors" {
+  key  = "editors"
+  name = "Editors"
+}
+
+resource "permitio_resource_set" "document" {
+  key      = "document"
+  name     = "Every document"
+  resource = permitio_resource.document.key
+  conditions = jsonencode({
+    allOf = [{ allOf = [{ "resource.status" = { equals = "any" } }] }]
+  })
+}
+
 resource "permitio_condition_set_rule" "this" {
   user_set     = %q
   permission   = %q
   resource_set = %q
+  is_role      = %s
+  is_resource  = %s
 
   depends_on = [
-    permitio_user_set.reviewers, permitio_user_set.editors,
+    permitio_user_set.reviewers, permitio_user_set.editors, permitio_role.editors,
     permitio_resource_set.drafts, permitio_resource_set.published,
+    permitio_resource_set.document,
   ]
 }
-`, v["user_set"], v["permission"], v["resource_set"])
+`, v["user_set"], v["permission"], v["resource_set"], v["is_role"], v["is_resource"])
 			},
 			base: map[string]string{
 				"user_set": "reviewers", "permission": "document:read", "resource_set": "drafts",
+				"is_role": "false", "is_resource": "false",
 			},
 			changes: []attributeChange{
-				{"user_set", "editors"}, {"permission", "document:write"},
-				{"resource_set", "published"},
+				{"user_set", "editors"}, {"is_role", "true"}, {"permission", "document:write"},
+				{"resource_set", "document"}, {"is_resource", "true"},
 			},
 		},
 		{
@@ -320,8 +344,167 @@ resource "permitio_relation" "this" {
 				{"subject_resource", "drive"}, {"object_resource", "file"},
 			},
 		},
+		{
+			resourceType: "permitio_relationship_tuple",
+			routes: []mockpermit.Routes{
+				mockpermit.Resources, mockpermit.ResourceRoles, mockpermit.Tenants,
+				mockpermit.ResourceRelations, mockpermit.ResourceInstances,
+				mockpermit.RelationshipTuples,
+			},
+			setup: noSetup,
+			config: func(v map[string]string) string {
+				config := instancesConfig(v["tenant"])
+				for _, relationKey := range []string{"parent", "archive"} {
+					config += fmt.Sprintf(`
+resource "permitio_relation" "%[1]s" {
+  key              = %[1]q
+  name             = %[1]q
+  subject_resource = permitio_resource.folder.key
+  object_resource  = permitio_resource.document.key
+}
+`, relationKey)
+				}
+				return config + fmt.Sprintf(`
+resource "permitio_relationship_tuple" "this" {
+  subject  = %q
+  relation = %q
+  object   = %q
+  tenant   = permitio_tenant.%s.key
+
+  depends_on = [permitio_relation.parent, permitio_relation.archive, %s]
+}
+`, v["subject"], v["relation"], v["object"], v["tenant"], instancesDependencies)
+			},
+			base: map[string]string{
+				"subject": "folder:handbook", "relation": "parent", "object": "document:handbook",
+				"tenant": "acme",
+			},
+			changes: []attributeChange{
+				{"subject", "folder:guide"}, {"relation", "archive"}, {"object", "document:guide"},
+				{"tenant", "globex"},
+			},
+		},
+		{
+			resourceType: "permitio_group",
+			routes: []mockpermit.Routes{
+				mockpermit.Resources, mockpermit.ResourceRoles, mockpermit.Tenants,
+				mockpermit.Groups,
+			},
+			setup: noSetup,
+			config: func(v map[string]string) string {
+				return tenantsConfig + groupTypesConfig + fmt.Sprintf(`
+resource "permitio_group" "this" {
+  key           = %q
+  tenant        = permitio_tenant.%s.key
+  resource_type = permitio_resource.%s.key
+}
+`, v["key"], v["tenant"], v["resource_type"])
+			},
+			base: map[string]string{
+				"key": "engineering", "tenant": "acme", "resource_type": "group",
+			},
+			changes: []attributeChange{
+				{"key", "design"}, {"tenant", "globex"}, {"resource_type", "team"},
+			},
+		},
+		{
+			resourceType: "permitio_group_member",
+			routes: []mockpermit.Routes{
+				mockpermit.Resources, mockpermit.ResourceRoles, mockpermit.Tenants,
+				mockpermit.Groups, mockpermit.Users, mockpermit.GroupMembers,
+			},
+			setup: noSetup,
+			config: func(v map[string]string) string {
+				return threeGroupsConfig + `
+resource "permitio_user" "alice" {
+  key = "alice"
+}
+
+resource "permitio_user" "bob" {
+  key = "bob"
+}
+` + fmt.Sprintf(`
+resource "permitio_group_member" "this" {
+  group = permitio_group.%s.key
+  user  = permitio_user.%s.key
+}
+`, v["group"], v["user"])
+			},
+			base:    map[string]string{"group": "engineering", "user": "alice"},
+			changes: []attributeChange{{"group", "design"}, {"user", "bob"}},
+		},
+		{
+			resourceType: "permitio_group_nesting",
+			routes: []mockpermit.Routes{
+				mockpermit.Resources, mockpermit.ResourceRoles, mockpermit.Tenants,
+				mockpermit.Groups, mockpermit.GroupNesting,
+			},
+			setup: noSetup,
+			config: func(v map[string]string) string {
+				return threeGroupsConfig + fmt.Sprintf(`
+resource "permitio_group_nesting" "this" {
+  parent_group = permitio_group.%s.key
+  child_group  = permitio_group.%s.key
+}
+`, v["parent_group"], v["child_group"])
+			},
+			base: map[string]string{"parent_group": "engineering", "child_group": "platform"},
+			changes: []attributeChange{
+				{"parent_group", "design"}, {"child_group", "engineering"},
+			},
+		},
 	}
 }
+
+// threeGroupsConfig is the engineering, design and platform groups of acme, of the
+// resource type group.
+const threeGroupsConfig = tenantsConfig + `
+resource "permitio_resource" "group" {
+  key  = "group"
+  name = "Group"
+  actions = {
+    join = { name = "Join" }
+  }
+}
+
+resource "permitio_group" "engineering" {
+  key           = "engineering"
+  tenant        = permitio_tenant.acme.key
+  resource_type = permitio_resource.group.key
+}
+
+resource "permitio_group" "design" {
+  key           = "design"
+  tenant        = permitio_tenant.acme.key
+  resource_type = permitio_resource.group.key
+}
+
+resource "permitio_group" "platform" {
+  key           = "platform"
+  tenant        = permitio_tenant.acme.key
+  resource_type = permitio_resource.group.key
+}
+`
+
+// groupTypesConfig is two resource types of groups, group and team. Permit adds
+// the member role that a group's members hold.
+const groupTypesConfig = `
+resource "permitio_resource" "group" {
+  key  = "group"
+  name = "Group"
+  actions = {
+    join = { name = "Join" }
+  }
+}
+
+resource "permitio_resource" "team" {
+  key  = "team"
+  name = "Team"
+  actions = {
+    join = { name = "Join" }
+  }
+}
+`
 
 // fileAndDriveConfig is two more resources that relations refer to, beside those
 // of documentAndFolderConfig.

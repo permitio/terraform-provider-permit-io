@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -171,5 +172,98 @@ schemadiff: 1 changes, 1 breaking
 `
 	if output.String() != want {
 		t.Errorf("attribute removed: output:\n%s\nwant:\n%s", output.String(), want)
+	}
+}
+
+// TestRunOnNewFlagsOfConditionSetRules compares the provider's golden file with a
+// base without is_role and is_resource of permitio_condition_set_rule, at schema
+// version 0 with no state upgrader, as 1.0.x had. The state upgrader from version 0
+// writes the flags, so they are not breaking; without that upgrader, they are.
+func TestRunOnNewFlagsOfConditionSetRules(t *testing.T) {
+	data, err := os.ReadFile(providerGolden)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const typeName = "permitio_condition_set_rule"
+	write := func(name string, change func(*providerschema.Schema)) string {
+		snapshot, err := providerschema.Decode(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rule := snapshot.Resources[typeName]
+		change(&rule)
+		snapshot.Resources[typeName] = rule
+		encoded, err := providerschema.Encode(snapshot)
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(t.TempDir(), name)
+		if err := os.WriteFile(path, encoded, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	base := write("base.json", func(rule *providerschema.Schema) {
+		if rule.Version != 1 || !slices.Equal(rule.StateUpgraders, []int64{0}) {
+			t.Fatalf("the golden file has %s at version %d with state upgraders %v, "+
+				"want version 1 with an upgrader from 0", typeName, rule.Version,
+				rule.StateUpgraders)
+		}
+		rule.Version = 0
+		rule.StateUpgraders = nil
+		delete(rule.Attributes, "is_resource")
+		delete(rule.Attributes, "is_role")
+	})
+	withoutUpgrader := write("head.json", func(rule *providerschema.Schema) {
+		rule.Version = 0
+		rule.StateUpgraders = nil
+	})
+
+	tests := []struct {
+		name     string
+		head     string
+		wantExit int
+		want     string
+	}{
+		{
+			name:     "state upgrader writes the flags",
+			head:     providerGolden,
+			wantExit: exitNoBreaking,
+			want: `non-breaking  resource permitio_condition_set_rule: schema version changed ` +
+				`from 0 to 1, with a state upgrader from version 0
+non-breaking  resource permitio_condition_set_rule: state upgrader from version 0 added
+non-breaking  resource permitio_condition_set_rule: attribute "is_resource" ` +
+				`added (optional+computed) with a replacement trigger; the state upgrader ` +
+				`from version 0 writes it into existing state
+non-breaking  resource permitio_condition_set_rule: attribute "is_role" ` +
+				`added (optional+computed) with a replacement trigger; the state upgrader ` +
+				`from version 0 writes it into existing state
+schemadiff: 4 changes, 0 breaking
+`,
+		},
+		{
+			name:     "no state upgrader",
+			head:     withoutUpgrader,
+			wantExit: exitBreaking,
+			want: `BREAKING      resource permitio_condition_set_rule: attribute "is_resource" ` +
+				`added (optional+computed) with a replacement trigger: existing objects, ` +
+				`whose state lacks it, are replaced when it plans anything but null
+BREAKING      resource permitio_condition_set_rule: attribute "is_role" ` +
+				`added (optional+computed) with a replacement trigger: existing objects, ` +
+				`whose state lacks it, are replaced when it plans anything but null
+schemadiff: 2 changes, 2 breaking
+`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var output strings.Builder
+			if exit := run([]string{base, tt.head}, &output); exit != tt.wantExit {
+				t.Errorf("exit = %d, want %d", exit, tt.wantExit)
+			}
+			if output.String() != tt.want {
+				t.Errorf("output:\n%s\nwant:\n%s", output.String(), tt.want)
+			}
+		})
 	}
 }

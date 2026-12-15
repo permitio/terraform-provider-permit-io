@@ -25,17 +25,22 @@ defaults:
   run:
     shell: bash --noprofile --norc -euo pipefail {0}
 
+# The same block as test.yml: a new push to a pull request cancels the older run, and a
+# scheduled or manual run gets a group of its own.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref ||
+    github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   mutation:
     name: >-
-      Mutation tests (${{ github.event_name == 'pull_request' && 'changed lines' || 'whole module' }})
+      Mutation tests (${{ github.event_name == 'pull_request' && 'changed lines' ||
+      'whole module' }})
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ github.event_name == 'pull_request' && 60 || 120 }}
     permissions:
       contents: read
-    concurrency:
-      group: ${{ github.workflow }}-${{ github.ref }}
-      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     steps:
       # On a pull request, the merge commit and its first parent, the base branch,
       # which the gate diffs against as HEAD^1.
@@ -47,11 +52,11 @@ jobs:
         with:
           go-version-file: 'go.mod'
       - run: go mod download
-      # The offline tests run Terraform: the version test.yml pins, with its
-      # checksum, read from test.yml so that the two cannot differ.
+      # The offline tests run Terraform: the version checks.yml pins, with its
+      # checksum, read from checks.yml so that the two cannot differ.
       - name: Install Terraform
         env:
-          WORKFLOW: .github/workflows/test.yml
+          WORKFLOW: .github/workflows/checks.yml
         run: |
           version=$(yq '.env.TERRAFORM_VERSION' "$WORKFLOW")
           sha256=$(yq '.env.TERRAFORM_SHA256' "$WORKFLOW")
@@ -98,12 +103,12 @@ jobs:
       # The gate stops the run when a test process without a mutant takes more than
       # half of -cap, so that a mutant cannot reach the cap, and count as killed,
       # only because its package's tests are slow. internal/provider's are the
-      # slowest: 69 to 82 seconds in the gate's coverage run on this runner, over 90
-      # seconds in two runs of December 2026, and 64 to 105 seconds in test.yml's
-      # Linux offline legs. Half of 5 minutes, 150 seconds, leaves room for that
-      # spread and for the suite to grow. A mutant reaches the cap only when it
-      # stops a retry loop from ending, 0 to 2 per run so far, so the longer cap
-      # adds at most a few minutes to a run that takes about 17 of its 60.
+      # slowest: its offline run took 120 to 162 seconds across checks.yml's
+      # offline matrix, and its coverage run takes at least as long. Half of
+      # 10 minutes, 300 seconds, leaves room for that spread and for the suite to
+      # grow. A mutant reaches the cap only when it stops a retry loop from ending,
+      # 0 to 2 per run so far, so the longer cap adds at most a few minutes to a
+      # run that takes about 17 of its 60.
       - name: Run the mutation tests
         env:
           EVENT: ${{ github.event_name }}
@@ -116,4 +121,4 @@ jobs:
             scope=(-all -threshold 0 -coverage-threshold 0)
           fi
           "$RUNNER_TEMP/mutationgate" "${scope[@]}" -gremlins "$RUNNER_TEMP/gremlins/gremlins" \
-            -workers 2 -timeout-coefficient 5 -cap 5m -memory-mib 4096
+            -workers 2 -timeout-coefficient 5 -cap 10m -memory-mib 4096

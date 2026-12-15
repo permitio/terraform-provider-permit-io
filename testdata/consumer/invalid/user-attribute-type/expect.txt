@@ -1,1 +1,1 @@
-main.tf:12: Invalid user attribute type: User attribute "department" has type "text"
+main.tf:12: Invalid user attribute type: User attribute "department" has type "text"; the type must be one of: ["bool" "number" "string" "time" "array" "json" "object" "object_array"].

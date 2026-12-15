@@ -32,7 +32,7 @@ const (
 	maxWorkers         = 4
 	defaultCoefficient = 5
 	maxCoefficient     = 5
-	defaultCap         = 5 * time.Minute
+	defaultCap         = 10 * time.Minute
 	maxCap             = 30 * time.Minute
 	defaultMemoryMiB   = 4096
 	maxMemoryMiB       = 8192

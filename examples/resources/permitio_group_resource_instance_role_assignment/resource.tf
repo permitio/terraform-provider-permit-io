@@ -32,10 +32,16 @@ resource "permitio_resource_instance" "quarterly_report" {
   tenant   = permitio_tenant.acme.key
 }
 
-# Every member of the finance group can view this one document. The provider does
-# not manage groups: group is the key of a group in Permit.
+resource "permitio_group" "finance" {
+  key    = "finance"
+  tenant = permitio_tenant.acme.key
+}
+
+# Every member of the finance group can view this one document. Setting group from
+# the group's key makes Terraform create the group before the assignment and
+# remove the assignment before it destroys the group.
 resource "permitio_group_resource_instance_role_assignment" "finance_views_quarterly_report" {
-  group             = "finance"
+  group             = permitio_group.finance.key
   role              = permitio_role.document_viewer.key
   resource          = permitio_resource.document.key
   resource_instance = permitio_resource_instance.quarterly_report.key

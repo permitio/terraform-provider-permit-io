@@ -1,0 +1,50 @@
+{
+  "message": "release",
+  "case": "checks-failed",
+  "channel": "rnd",
+  "when": "Publish passed but a later job did not, so the release is out but not fully checked.",
+  "payload": {
+    "text": ":rotating_light: terraform-provider-permit-io 1.2.0 was published, but its checks did not all pass: Verify the published release failed.",
+    "blocks": [
+      {
+        "type": "header",
+        "text": {
+          "type": "plain_text",
+          "text": ":rotating_light: Published, but checks failed: terraform-provider-permit-io 1.2.0",
+          "emoji": true
+        }
+      },
+      {
+        "type": "section",
+        "text": {
+          "type": "mrkdwn",
+          "text": "*terraform-provider-permit-io 1.2.0 is published, but its checks did not all pass*: Verify the published release failed. Check the release before anyone uses it; the run's log says what failed."
+        }
+      },
+      {
+        "type": "section",
+        "fields": [
+          {
+            "type": "mrkdwn",
+            "text": "*Release*\n<https://github.com/permitio/terraform-provider-permit-io/releases/tag/v1.2.0|1.2.0>"
+          },
+          {
+            "type": "mrkdwn",
+            "text": "*Jobs*\n:white_check_mark: Check the tag\n:white_check_mark: Tests\n:white_check_mark: Build\n:white_check_mark: Scan the binaries\n:white_check_mark: Check the release files\n:white_check_mark: Attest the release files\n:white_check_mark: Publish\n:x: Verify the published release failed"
+          }
+        ]
+      },
+      {
+        "type": "context",
+        "elements": [
+          {
+            "type": "mrkdwn",
+            "text": "Branch `main` · Commit <https://github.com/permitio/terraform-provider-permit-io/commit/0123456789abcdef0123456789abcdef01234567|0123456> · <https://github.com/permitio/terraform-provider-permit-io/actions/runs/42|View the run>"
+          }
+        ]
+      }
+    ],
+    "unfurl_links": false,
+    "unfurl_media": false
+  }
+}

@@ -1,0 +1,2 @@
+main.tf:15: Invalid Attribute Value Length: Attribute credentials.private_key string length must be at least 1, got: 0
+main.tf:10: Invalid Attribute Value Length: Attribute credentials.private_key string length must be at least 1, got: 0

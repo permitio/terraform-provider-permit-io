@@ -65,6 +65,7 @@ resource "permitio_role" "document_admin" {
 
 Optional:
 
+- `attributes` (String) The attributes of the action as a JSON object, or null when it has none.
 - `description` (String) The description of the action, or null.
 - `name` (String) The name of the action.
 
@@ -78,7 +79,7 @@ Read-Only:
 
 Required:
 
-- `type` (String) The type of the attribute: `bool`, `number`, `string`, `time`, `array` or `json`.
+- `type` (String) The type of the attribute: `bool`, `number`, `string`, `time`, `array`, `json`, `object` or `object_array`.
 
 Optional:
 

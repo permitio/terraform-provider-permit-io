@@ -14,21 +14,33 @@ const (
 )
 
 // ConditionSets serves the condition set operations permitio_user_set and
-// permitio_resource_set call: create, and get, update and delete by key or ID.
-// A resource set's resource_id may name its resource by key or ID; the fake
-// stores the ID and returns the resource in the set, as the API does. Names are
-// unique in an environment, like keys. A parent_id must be the ID of another set
-// of the same type and resource. Whether the API also takes a parent key, a parent
-// of another kind, a null parent_id, a user set with a resource_id or a resource
-// set on the built-in __user resource is unconfirmed, so the fake fails the test
-// on them. It also fails the test on a get, update or delete of a resource set
-// whose resource was deleted: the API deletes a resource with its related data,
-// and whether that includes the set is unconfirmed. So is what happens to a set
-// whose parent is deleted, so the fake fails the test on that delete too.
+// permitio_resource_set call: create, and get, update and delete by key or ID. A
+// resource set's resource_id may name its resource by key or ID; the fake stores the
+// ID and returns the resource in the set, as the API does. Names are unique in an
+// environment, like keys. A parent_id must be the ID of another set of the same type
+// and resource, and an update with a null parent_id detaches the set from its
+// parent, as the API does. Whether the API also takes a parent key, a parent of
+// another kind, a user set with a resource_id or a resource set on the built-in
+// __user resource is unconfirmed, so the fake fails the test on them. It also fails
+// the test on a get, update or delete of a resource set whose resource was deleted:
+// the API deletes a resource with its related data, and whether that includes the
+// set is unconfirmed. So is what happens to a set whose parent is deleted, so the
+// fake fails the test on that delete too. The patterns of the create, get and update
+// are written out whole: the provider package conditionsets sends these requests
+// itself, through apiclient.
 var ConditionSets = Routes{
-	{"POST " + conditionSetsPattern, "ConditionSets.Create", (*Server).createConditionSet},
-	{"GET " + conditionSetPattern, "ConditionSets.Get", (*Server).getConditionSet},
-	{"PATCH " + conditionSetPattern, "ConditionSets.Update", (*Server).updateConditionSet},
+	{
+		"POST /v2/schema/{proj_id}/{env_id}/condition_sets",
+		"conditionsets.Create (HTTP)", (*Server).createConditionSet,
+	},
+	{
+		"GET /v2/schema/{proj_id}/{env_id}/condition_sets/{condition_set_id}",
+		"conditionsets.get (HTTP)", (*Server).getConditionSet,
+	},
+	{
+		"PATCH /v2/schema/{proj_id}/{env_id}/condition_sets/{condition_set_id}",
+		"conditionsets.Update (HTTP)", (*Server).updateConditionSet,
+	},
 	{"DELETE " + conditionSetPattern, "ConditionSets.Delete", (*Server).deleteConditionSet},
 }
 
@@ -42,9 +54,9 @@ func (s *Server) createConditionSet(w http.ResponseWriter, r *http.Request) {
 	if _, given := body["type"]; !given {
 		setType = userSetType
 	}
-	if key == "" || name == "" {
+	if !apiKeyForm.MatchString(key) || name == "" {
 		s.writeError(w, http.StatusUnprocessableEntity, "UNPROCESSABLE_ENTITY",
-			"key and name are required")
+			"key and name are required, and key holds only letters, digits, - and _")
 		return
 	}
 	if setType != userSetType && setType != resourceSetType {
@@ -108,8 +120,8 @@ func (s *Server) getConditionSet(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// updateConditionSet overwrites each field the body provides, as the API documents
-// for this PATCH. A refused PATCH leaves the set as it was.
+// updateConditionSet overwrites each field the body provides, as the API's
+// reference describes this PATCH. A refused PATCH leaves the set as it was.
 func (s *Server) updateConditionSet(w http.ResponseWriter, r *http.Request) {
 	body, ok := s.decodeObject(w, r)
 	if !ok || !s.knownFieldsOnly(w, body, "name", "description", "conditions", "parent_id") {
@@ -195,15 +207,15 @@ func (s *Server) resourceDeleted(object map[string]any) bool {
 }
 
 // setParent sets the parent_id of set to the ID in value, in the form the fake
-// sends IDs, or writes an error and returns false. The parent must be another set
-// of the same type and, for a resource set, on the same resource. The caller holds
-// s.mu.
+// sends IDs, or writes an error and returns false. A nil value, a null parent_id,
+// detaches the set from its parent. The parent must be another set of the same
+// type and, for a resource set, on the same resource. The caller holds s.mu.
 func (s *Server) setParent(w http.ResponseWriter, r *http.Request, set map[string]any,
 	value any,
 ) bool {
 	if value == nil {
-		s.refuseUnconfirmed(w, r, "the body sets parent_id to null")
-		return false
+		set["parent_id"] = nil
+		return true
 	}
 	parentID, ok := value.(string)
 	if !ok {

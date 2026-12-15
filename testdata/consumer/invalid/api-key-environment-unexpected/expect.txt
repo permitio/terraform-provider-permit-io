@@ -1,0 +1,1 @@
+main.tf:13: Unexpected environment: An API key with object_type "project" belongs to a project, which takes no environment: remove environment, or set object_type to the type of key to create.

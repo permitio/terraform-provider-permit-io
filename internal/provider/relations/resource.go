@@ -11,6 +11,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/providerdata"
 )
 
 // Ensure the implementation satisfies the expected interfaces.
@@ -33,8 +34,11 @@ func (c *RelationResource) Metadata(_ context.Context, request resource.Metadata
 }
 
 func (c *RelationResource) Configure(ctx context.Context, request resource.ConfigureRequest, response *resource.ConfigureResponse) {
-	permitClient := common.Configure(ctx, request, response)
-	c.client = relationClient{client: permitClient}
+	data := providerdata.Configure(ctx, request, response)
+	if data == nil {
+		return
+	}
+	c.client = relationClient{client: data.Client}
 }
 
 func (c *RelationResource) Schema(_ context.Context, _ resource.SchemaRequest, response *resource.SchemaResponse) {

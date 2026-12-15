@@ -14,10 +14,12 @@ const (
 // ResourceInstances serves the resource instance operations
 // permitio_resource_instance calls: create, and get, update and delete by
 // resource:key or ID. A create body names the resource and the tenant by key, and
-// the fake returns the keys and IDs of both, as the API does. An instance without
+// the fake returns the keys and IDs of both, as the API does. A create refuses a
+// key that does not match the spec's pattern. An instance without
 // attributes has the spec's default of none. A PATCH with attributes replaces them
 // whole, so attributes {} clear them, and one without keeps them, as the API does.
-// The fake fails the test on a get, update or delete of an instance whose resource
+// A delete takes the instance's relationship tuples with it, as the API does. The
+// fake fails the test on a get, update or delete of an instance whose resource
 // or tenant was deleted: the API deletes a resource or tenant with its related data,
 // and whether that includes the instance is unconfirmed.
 var ResourceInstances = Routes{
@@ -43,9 +45,10 @@ func (s *Server) createResourceInstance(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	key, resourceKey, tenantKey := str(body, "key"), str(body, "resource"), str(body, "tenant")
-	if key == "" || resourceKey == "" || tenantKey == "" {
+	if !apiKeyForm.MatchString(key) || resourceKey == "" || tenantKey == "" {
 		s.writeError(w, http.StatusUnprocessableEntity, "UNPROCESSABLE_ENTITY",
-			"key, resource and tenant are required")
+			"key, resource and tenant are required, and key holds only letters, digits, - "+
+				"and _")
 		return
 	}
 	s.mu.Lock()
@@ -100,10 +103,17 @@ func (s *Server) deleteResourceInstance(w http.ResponseWriter, r *http.Request) 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if instance, ok := s.pathInstance(w, r); ok {
-		delete(s.collection(resourceInstanceCollection),
-			childKey(str(instance, "resource"), str(instance, "key")))
+		s.deleteInstance(instance)
 		w.WriteHeader(http.StatusNoContent)
 	}
+}
+
+// deleteInstance deletes a resource instance with its relationship tuples, as the
+// API does. The caller holds s.mu.
+func (s *Server) deleteInstance(instance map[string]any) {
+	storedKey := childKey(str(instance, "resource"), str(instance, "key"))
+	delete(s.collection(resourceInstanceCollection), storedKey)
+	s.deleteTuplesOf(storedKey)
 }
 
 // pathInstance returns the resource instance the request path names. It writes a

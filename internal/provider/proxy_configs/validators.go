@@ -8,46 +8,6 @@ import (
 	"github.com/permitio/permit-golang/pkg/models"
 )
 
-type authMechanismValidator struct{}
-
-func (v authMechanismValidator) Description(_ context.Context) string {
-	return "auth_mechanism must be Bearer or Basic; Headers is not supported yet"
-}
-
-func (v authMechanismValidator) MarkdownDescription(ctx context.Context) string {
-	return v.Description(ctx)
-}
-
-func (v authMechanismValidator) ValidateString(ctx context.Context, request validator.StringRequest, response *validator.StringResponse) {
-	if request.ConfigValue.IsUnknown() || request.ConfigValue.IsNull() {
-		return
-	}
-
-	value := request.ConfigValue.ValueString()
-
-	// The API takes a Headers secret as an object of header values or its JSON
-	// text, which the provider could send, but returns it as an object, and the
-	// SDK reads the secret as a string. So the provider could never read a
-	// Headers proxy config back, not even the one a create returns.
-	if models.AuthMechanism(value) == models.HEADERS {
-		response.Diagnostics.AddAttributeError(
-			request.Path,
-			"Unsupported auth_mechanism",
-			"Headers authentication is not supported yet; use Bearer or Basic.",
-		)
-		return
-	}
-
-	if !models.AuthMechanism(value).IsValid() {
-		response.Diagnostics.AddAttributeError(
-			request.Path,
-			"Invalid auth_mechanism",
-			fmt.Sprintf("%s, got %s", v.Description(ctx), value),
-		)
-		return
-	}
-}
-
 // uniqueMappingRulesValidator rejects two mapping rules with the same url and
 // http_method, which the API takes as one rule: a create stores both, but an
 // update keeps one, so the state could never match the API. It skips a rule whose

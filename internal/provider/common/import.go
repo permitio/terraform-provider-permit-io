@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 )
@@ -19,22 +20,33 @@ import (
 func ImportState(ctx context.Context, format string, request resource.ImportStateRequest,
 	response *resource.ImportStateResponse,
 ) {
-	attributes := strings.Split(format, ":")
-	parts := []string{request.ID}
-	if len(attributes) > 1 {
-		parts = strings.Split(request.ID, ":")
-	}
-	if len(parts) != len(attributes) || slices.Contains(parts, "") {
-		detail := fmt.Sprintf("Expected an import ID in the format %q, got %q.", format, request.ID)
-		if len(attributes) > 1 {
-			detail += " Each part must be non-empty and cannot contain \":\", so an " +
-				"object whose key contains \":\" cannot be imported."
-		}
-		response.Diagnostics.AddError("Invalid import ID", detail)
+	parts, ok := ImportIDParts(format, request.ID, &response.Diagnostics)
+	if !ok {
 		return
 	}
-	for i, attribute := range attributes {
+	for i, attribute := range strings.Split(format, ":") {
 		response.Diagnostics.Append(
 			response.State.SetAttribute(ctx, path.Root(attribute), parts[i])...)
 	}
+}
+
+// ImportIDParts splits an import ID in format, whose parts are separated by ":",
+// as ImportState does, for a resource that sets its attributes from the parts
+// itself. On a malformed ID it adds ImportState's error to diags and returns false.
+func ImportIDParts(format, id string, diags *diag.Diagnostics) ([]string, bool) {
+	names := strings.Split(format, ":")
+	parts := []string{id}
+	if len(names) > 1 {
+		parts = strings.Split(id, ":")
+	}
+	if len(parts) != len(names) || slices.Contains(parts, "") {
+		detail := fmt.Sprintf("Expected an import ID in the format %q, got %q.", format, id)
+		if len(names) > 1 {
+			detail += " Each part must be non-empty and cannot contain \":\", so an " +
+				"object whose key contains \":\" cannot be imported."
+		}
+		diags.AddError("Invalid import ID", detail)
+		return nil, false
+	}
+	return parts, true
 }

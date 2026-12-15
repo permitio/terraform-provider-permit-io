@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/int64validator"
+	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
@@ -22,14 +23,23 @@ import (
 	permitConfig "github.com/permitio/permit-golang/pkg/config"
 	"github.com/permitio/permit-golang/pkg/openapi"
 	"github.com/permitio/permit-golang/pkg/permit"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/api_keys"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/apiclient"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
 	conditionsetrules "github.com/permitio/terraform-provider-permit-io/internal/provider/conditionset_rules"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/conditionsets"
-	globalconfig "github.com/permitio/terraform-provider-permit-io/internal/provider/config"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/elements_configs"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/environments"
 	group_resource_instance_role_assignments "github.com/permitio/terraform-provider-permit-io/internal/provider/group_resource_instance_role_assignments"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/groups"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/httpclient"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/policy_repos"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/projects"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/providerdata"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/proxy_configs"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/relations"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/relationship_tuples"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/resource_action_groups"
 	resource_instance_role_assignments "github.com/permitio/terraform-provider-permit-io/internal/provider/resource_instance_role_assignments"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/resource_instances"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/resources"
@@ -49,7 +59,6 @@ import (
 
 const (
 	DefaultApiUrl  = "https://api.permit.io"
-	PDPApiUrl      = "https://localhost:3000"
 	DefaultTimeout = 10 * time.Second
 )
 
@@ -66,9 +75,11 @@ type PermitProvider struct {
 
 // PermitProviderModel describes the provider data model.
 type PermitProviderModel struct {
-	ApiUrl  types.String `tfsdk:"api_url"`
-	ApiKey  types.String `tfsdk:"api_key"`
-	Timeout types.Int64  `tfsdk:"timeout"`
+	ApiUrl      types.String `tfsdk:"api_url"`
+	ApiKey      types.String `tfsdk:"api_key"`
+	Timeout     types.Int64  `tfsdk:"timeout"`
+	Project     types.String `tfsdk:"project"`
+	Environment types.String `tfsdk:"environment"`
 }
 
 func (p *PermitProvider) Metadata(ctx context.Context, req provider.MetadataRequest, resp *provider.MetadataResponse) {
@@ -78,8 +89,10 @@ func (p *PermitProvider) Metadata(ctx context.Context, req provider.MetadataRequ
 
 func (p *PermitProvider) Schema(ctx context.Context, req provider.SchemaRequest, resp *provider.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		MarkdownDescription: "Manages the authorization policy of the Permit.io environment " +
-			"that the API key belongs to.",
+		MarkdownDescription: "Manages the authorization policy, users, groups and tenants of " +
+			"a Permit.io environment: the one an environment-level API key belongs to, or the " +
+			"one that `project` and `environment` name. It also manages projects, " +
+			"environments, API keys and policy repositories.",
 		Attributes: map[string]schema.Attribute{
 			"api_url": schema.StringAttribute{
 				Optional: true,
@@ -95,10 +108,13 @@ func (p *PermitProvider) Schema(ctx context.Context, req provider.SchemaRequest,
 			"api_key": schema.StringAttribute{
 				Optional:  true,
 				Sensitive: true,
-				MarkdownDescription: "An environment-level API key for the Permit.io API; the " +
-					"provider manages the environment the key belongs to, and fails with a " +
-					"project-level or organization-level key. Can also be set with " +
-					"the `" + apiKeyEnvVar + "` environment variable; a value set here takes " +
+				MarkdownDescription: "An API key for the Permit.io API: an environment-level, " +
+					"project-level or organization-level key. With an environment-level key, " +
+					"the provider manages the key's environment. With a project-level key, it " +
+					"manages the environment that `environment` names in the key's project. " +
+					"With an organization-level key, it manages the environment that " +
+					"`project` and `environment` name. Can also be set with the `" +
+					apiKeyEnvVar + "` environment variable; a value set here takes " +
 					"precedence. The provider needs a key from one of the two.",
 			},
 			"timeout": schema.Int64Attribute{
@@ -118,16 +134,43 @@ func (p *PermitProvider) Schema(ctx context.Context, req provider.SchemaRequest,
 					"environment variable; a value set here takes precedence.",
 				Validators: []validator.Int64{int64validator.Between(1, maxTimeoutSeconds)},
 			},
+			"project": schema.StringAttribute{
+				Optional: true,
+				MarkdownDescription: "The key or ID of the Permit.io project of the " +
+					"environment to manage. With an organization-level API key, `environment` " +
+					"needs it. With a project-level or environment-level key, it is optional " +
+					"and must name the key's project, or the provider fails. Can also be set " +
+					"with the `" +
+					projectEnvVar + "` environment variable; a value set here takes " +
+					"precedence. Must not be empty.",
+				Validators: []validator.String{stringvalidator.LengthAtLeast(1)},
+			},
+			"environment": schema.StringAttribute{
+				Optional: true,
+				MarkdownDescription: "The key or ID of the Permit.io environment to manage, in " +
+					"the project of a project-level API key, or in `project` with an " +
+					"organization-level key. With either key, the resource types and data " +
+					"sources that work in an environment fail without it; " +
+					"`permitio_project`, `permitio_environment`, `permitio_api_key`, " +
+					"`permitio_policy_repo` and the `permitio_environment_api_key` data " +
+					"source work without it. With an environment-level key, it is " +
+					"optional and must name the key's environment, or the provider fails. " +
+					"Can also be set with the `" + environmentEnvVar + "` environment " +
+					"variable; a value set here takes precedence. Must not be empty.",
+				Validators: []validator.String{stringvalidator.LengthAtLeast(1)},
+			},
 		},
 	}
 }
 
-// The environment variables that set the API key, API URL and timeout when the
-// provider block leaves them out.
+// The environment variables that set the API key, API URL, timeout, project and
+// environment when the provider block leaves them out.
 const (
-	apiKeyEnvVar  = "PERMITIO_API_KEY" //nolint:gosec // G101: a variable's name, not a key.
-	apiURLEnvVar  = "PERMITIO_API_URL"
-	timeoutEnvVar = "PERMITIO_TIMEOUT"
+	apiKeyEnvVar      = "PERMITIO_API_KEY" //nolint:gosec // G101: a variable's name, not a key.
+	apiURLEnvVar      = "PERMITIO_API_URL"
+	timeoutEnvVar     = "PERMITIO_TIMEOUT"
+	projectEnvVar     = "PERMITIO_PROJECT"
+	environmentEnvVar = "PERMITIO_ENVIRONMENT"
 )
 
 // maxTimeoutSeconds is the largest timeout, in seconds, that fits in a
@@ -152,6 +195,8 @@ func (p *PermitProvider) Configure(ctx context.Context, req provider.ConfigureRe
 		{"api_url", apiURLEnvVar, config.ApiUrl.IsUnknown()},
 		{"api_key", apiKeyEnvVar, config.ApiKey.IsUnknown()},
 		{"timeout", timeoutEnvVar, config.Timeout.IsUnknown()},
+		{"project", projectEnvVar, config.Project.IsUnknown()},
+		{"environment", environmentEnvVar, config.Environment.IsUnknown()},
 	} {
 		if setting.unknown {
 			resp.Diagnostics.AddAttributeError(path.Root(setting.attribute),
@@ -172,18 +217,25 @@ func (p *PermitProvider) Configure(ctx context.Context, req provider.ConfigureRe
 	if resp.Diagnostics.HasError() {
 		return
 	}
+	// Error descriptions redact this key, those of the project and environment
+	// reads below included.
+	common.AddRedactedAPIKey(settings.apiKey)
 
-	// An API key put in the API URL's host by mistake is not logged, as it is not
-	// shown in errors.
+	// An API key put in the API URL's host, the project or the environment by
+	// mistake is not logged, as it is not shown in errors.
 	ctx = tflog.SetField(ctx, "permitio_api_url",
 		common.RedactCredentials(settings.apiURL, settings.apiKey))
 	ctx = tflog.SetField(ctx, "permitio_api_key", settings.apiKey)
 	ctx = tflog.SetField(ctx, "permitio_timeout", settings.timeout.String())
+	ctx = tflog.SetField(ctx, "permitio_project",
+		common.RedactCredentials(settings.project.value, settings.apiKey))
+	ctx = tflog.SetField(ctx, "permitio_environment",
+		common.RedactCredentials(settings.environment.value, settings.apiKey))
 	ctx = tflog.MaskFieldValuesWithFieldKeys(ctx, "permitio_api_key")
 
 	tflog.Debug(ctx, "Instantiating Permit.io client")
 	clientConfig := newClientConfig(settings.apiKey, settings.apiURL, settings.timeout, p.version)
-	permitContext, err := resolveAPIKeyScope(ctx, clientConfig)
+	scope, organizationID, err := resolveAPIKeyScope(ctx, clientConfig)
 	if err != nil {
 		resp.Diagnostics.AddError("Unable to read the Permit.io API key scope",
 			common.RedactCredentials(
@@ -191,41 +243,64 @@ func (p *PermitProvider) Configure(ctx context.Context, req provider.ConfigureRe
 				settings.apiKey)+"\n\n"+scopeErrorHint(err))
 		return
 	}
-	if level := keyLevelWithoutEnvironment(permitContext); level != "" {
-		resp.Diagnostics.AddAttributeError(path.Root("api_key"),
-			"Permit.io API key is not environment-level",
-			"The API key is "+level+" key. The provider manages the objects of one "+
-				"environment, so it needs an environment-level API key. Set the key of "+
-				"the environment to manage in the api_key argument or the "+apiKeyEnvVar+
-				" environment variable.")
+	// The requests the provider sends itself instead of through the SDK go through
+	// the SDK client's HTTP client, to the same URL with the same key.
+	connection := apiclient.Config{
+		HTTPClient:     clientConfig.GetHTTPClient(),
+		URL:            clientConfig.GetApiUrl(),
+		Key:            clientConfig.GetToken(),
+		OrganizationID: organizationID,
+	}
+	permitContext, diags := resolveTarget(ctx, apiclient.New(connection), scope, settings)
+	resp.Diagnostics.Append(diags...)
+	if resp.Diagnostics.HasError() {
 		return
 	}
 	permitClient := permit.NewPermit(clientConfig.WithContext(permitContext).Build())
 
-	// The requests the provider sends with net/http instead of the SDK go through
-	// the SDK client's HTTP client, to the same URL with the same key, in the same
-	// project and environment: all of the group role assignment's, including the
-	// role list after a 404 on delete, a proxy config's update, and a resource
-	// instance role assignment's read. Error descriptions redact this key.
-	globalconfig.SetAPI(globalconfig.API{
-		HTTPClient:    clientConfig.GetHTTPClient(),
-		URL:           clientConfig.GetApiUrl(),
-		Key:           clientConfig.GetToken(),
-		ProjectID:     permitContext.GetProject(),
-		EnvironmentID: permitContext.GetEnvironment(),
-	})
+	// Both clients work in the same project and environment.
+	connection.ProjectID = permitContext.GetProject()
+	connection.EnvironmentID = permitContext.GetEnvironment()
+	data := &providerdata.Data{Client: permitClient, API: apiclient.New(connection)}
 
-	resp.DataSourceData = permitClient
-	resp.ResourceData = permitClient
+	resp.DataSourceData = data
+	resp.ResourceData = data
 
 	tflog.Info(ctx, "Permit.io client configured", map[string]any{"success": true})
 }
 
-// providerSettings are the API key, API URL and timeout of the provider's client.
+// providerSettings are the API key, API URL and timeout of the provider's client,
+// and the project and environment it manages, if set.
 type providerSettings struct {
-	apiKey  string
-	apiURL  string
-	timeout time.Duration
+	apiKey      string
+	apiURL      string
+	timeout     time.Duration
+	project     setting
+	environment setting
+}
+
+// setting is the value of a provider argument that is optional and has no default,
+// and where it came from.
+type setting struct {
+	value string
+	// source is the argument's name when the provider block sets it, the
+	// environment variable's name when that sets it, and "" when neither does.
+	source string
+	// attribute is the argument's name, or "" when neither sets it.
+	attribute string
+}
+
+// resolveSetting returns the value of the argument attribute: from value, its
+// value in the provider block, else from the environment variable envVar, else
+// none. An empty environment variable counts as unset.
+func resolveSetting(value types.String, attribute, envVar string) setting {
+	if !value.IsNull() {
+		return setting{value: value.ValueString(), source: attribute, attribute: attribute}
+	}
+	if fromEnv := os.Getenv(envVar); fromEnv != "" {
+		return setting{value: fromEnv, source: envVar, attribute: attribute}
+	}
+	return setting{}
 }
 
 // resolveSettings takes each setting from the provider block in config, else from
@@ -235,25 +310,25 @@ type providerSettings struct {
 // config must have no unknown values.
 func resolveSettings(config PermitProviderModel) (providerSettings, diag.Diagnostics) {
 	var diags diag.Diagnostics
-	settings := providerSettings{apiURL: DefaultApiUrl, timeout: DefaultTimeout}
-
-	if !config.ApiKey.IsNull() {
-		settings.apiKey = config.ApiKey.ValueString()
-	} else {
-		settings.apiKey = os.Getenv(apiKeyEnvVar)
+	settings := providerSettings{
+		apiURL:      DefaultApiUrl,
+		timeout:     DefaultTimeout,
+		project:     resolveSetting(config.Project, "project", projectEnvVar),
+		environment: resolveSetting(config.Environment, "environment", environmentEnvVar),
 	}
+
+	settings.apiKey = resolveSetting(config.ApiKey, "api_key", apiKeyEnvVar).value
 	if settings.apiKey == "" {
 		diags.AddAttributeError(path.Root("api_key"), "Missing Permit.io API key",
-			"The provider needs an environment-level Permit.io API key. Set api_key in the "+
+			"The provider needs a Permit.io API key. Set api_key in the "+
 				"provider block, or leave api_key out and set the "+apiKeyEnvVar+
 				" environment variable. Neither may be empty.")
 	}
 
-	rawURL, urlSetting := DefaultApiUrl, "api_url"
-	if !config.ApiUrl.IsNull() {
-		rawURL = config.ApiUrl.ValueString()
-	} else if value := os.Getenv(apiURLEnvVar); value != "" {
-		rawURL, urlSetting = value, apiURLEnvVar
+	apiURLArg := resolveSetting(config.ApiUrl, "api_url", apiURLEnvVar)
+	rawURL, urlSetting := apiURLArg.value, apiURLArg.source
+	if urlSetting == "" {
+		rawURL, urlSetting = DefaultApiUrl, "api_url"
 	}
 	apiURL, problem := parseAPIURL(rawURL)
 	switch {
@@ -397,8 +472,11 @@ func newClientConfig(
 const apiKeyScopePath = "/v2/api-key/scope" //nolint:gosec // G101: a URL path, not a key.
 
 // resolveAPIKeyScope asks the Permit API which organization, project and
-// environment the API key belongs to. The SDK needs the answer for every call, and
-// the requests the provider sends itself need the project and environment IDs.
+// environment the API key belongs to, and returns the key's level and the IDs of
+// its project and environment, each "" when the key has none, and the ID of its
+// organization. The SDK needs the answer for every call, the requests the provider
+// sends itself need the project and environment IDs, and the request that creates
+// an API key needs the organization ID.
 // Asking here fails Configure, before any object is read, with the API's status,
 // its message and a hint. Left to ask on its first call, the SDK reports a failure
 // without the API's message. An error answer is returned as a common.APIStatusError,
@@ -406,7 +484,7 @@ const apiKeyScopePath = "/v2/api-key/scope" //nolint:gosec // G101: a URL path, 
 // describes it as it describes the errors of the provider's other requests.
 func resolveAPIKeyScope(
 	ctx context.Context, cfg *permitConfig.PermitConfig,
-) (*permitConfig.PermitContext, error) {
+) (*permitConfig.PermitContext, string, error) {
 	client := openapi.NewAPIClient(api.NewClientConfig(cfg))
 	scope, httpResp, err := client.APIKeysApi.GetApiKeyScope(ctx).Execute()
 	if err != nil {
@@ -415,27 +493,22 @@ func resolveAPIKeyScope(
 			errors.As(err, &apiErr) {
 			err = common.NewAPIStatusError(httpResp.StatusCode, apiErr.Body(), cfg.GetToken())
 		}
-		return nil, fmt.Errorf("GET %s: %w", apiKeyScopePath, err)
+		return nil, "", fmt.Errorf("GET %s: %w", apiKeyScopePath, err)
 	}
-	return permitConfig.NewPermitContext(permitConfig.GetApiKeyLevel(scope),
-		scope.GetProjectId(), scope.GetEnvironmentId()), nil
-}
-
-// keyLevelWithoutEnvironment returns "a project-level" or "an organization-level"
-// when the API key scope in scope does not name both a project and an environment,
-// or "" when it does. The SDK, and the requests the provider sends itself, would
-// send every request of such a key to a path with an empty project or environment
-// segment, which the API answers 404, so every object would look deleted. A scope
-// with an environment and no project, which the API does not send, counts as
-// organization-level.
-func keyLevelWithoutEnvironment(scope *permitConfig.PermitContext) string {
+	organizationID := scope.GetOrganizationId()
+	projectID, environmentID := scope.GetProjectId(), scope.GetEnvironmentId()
+	// A scope with an environment and no project, which the API does not send,
+	// counts as organization-level.
 	switch {
-	case scope.GetProject() != "" && scope.GetEnvironment() != "":
-		return ""
-	case scope.GetProject() != "":
-		return "a project-level"
+	case projectID != "" && environmentID != "":
+		return permitConfig.NewPermitContext(permitConfig.EnvironmentAPIKeyLevel, projectID,
+			environmentID), organizationID, nil
+	case projectID != "":
+		return permitConfig.NewPermitContext(permitConfig.ProjectAPIKeyLevel, projectID, ""),
+			organizationID, nil
 	default:
-		return "an organization-level"
+		return permitConfig.NewPermitContext(permitConfig.OrganizationAPIKeyLevel, "", ""),
+			organizationID, nil
 	}
 }
 
@@ -485,6 +558,18 @@ func (p *PermitProvider) Resources(_ context.Context) []func() resource.Resource
 		resource_instances.NewResourceInstanceResource,
 		resource_instance_role_assignments.NewResourceInstanceRoleAssignmentResource,
 		group_resource_instance_role_assignments.NewGroupResourceInstanceRoleAssignmentResource,
+		resource_action_groups.NewActionGroupResource,
+		users.NewUserResource,
+		relationship_tuples.NewTupleResource,
+		groups.NewGroupResource,
+		role_derivations.NewRoleDerivationConditionsResource,
+		elements_configs.NewElementsConfigResource,
+		environments.NewEnvironmentResource,
+		groups.NewMemberResource,
+		groups.NewNestingResource,
+		projects.NewProjectResource,
+		api_keys.NewAPIKeyResource,
+		policy_repos.NewPolicyRepoResource,
 	}
 }
 
@@ -495,6 +580,7 @@ func (p *PermitProvider) DataSources(_ context.Context) []func() datasource.Data
 		conditionsets.NewConditionSetDataSource,
 		users.NewUserDataSource,
 		user_attributes.NewUserAttributeDataSource,
+		api_keys.NewEnvironmentKeyDataSource,
 	}
 }
 

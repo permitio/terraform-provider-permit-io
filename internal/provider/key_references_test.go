@@ -36,6 +36,37 @@ var keyOnlyArguments = map[string][]string{
 
 	"permitio_resource_instance_role_assignment":       {"role", "resource"},
 	"permitio_group_resource_instance_role_assignment": {"role", "resource"},
+	"permitio_resource_action_group":                   {"resource"},
+	// A user's own key can be a UUID, such as the ID an identity provider gives.
+	"permitio_user":                       {},
+	"permitio_relationship_tuple":         {"relation"},
+	"permitio_group":                      {"resource_type"},
+	"permitio_role_derivation_conditions": {"resource", "role"},
+	// roles_to_levels takes role keys too, in a map of sets that this test does not
+	// fill in; TestKeyOnlyArgumentsFailThePlan checks it.
+	"permitio_elements_config": {},
+	// An environment's project takes a key or an ID.
+	"permitio_environment": {},
+	// A group's and a user's key can be a UUID.
+	"permitio_group_member":  {},
+	"permitio_group_nesting": {},
+	"permitio_project":       {},
+	// An API key's project and environment take a key or an ID.
+	"permitio_api_key": {},
+	// A policy repository's project takes a key or an ID.
+	"permitio_policy_repo": {},
+	// These types took a key or an ID in 1.0, and a minor release cannot reject what
+	// 1.0 accepted: a role's and a resource set's resource still take either.
+	"permitio_resource":       {},
+	"permitio_role":           {},
+	"permitio_user_set":       {},
+	"permitio_resource_set":   {},
+	"permitio_proxy_config":   {},
+	"permitio_user_attribute": {},
+	"permitio_tenant":         {},
+	// user_set and resource_set reject an ID only when is_role or is_resource is
+	// true, which this test leaves null; TestKeyOnlyArgumentsFailThePlan checks it.
+	"permitio_condition_set_rule": {},
 }
 
 // TestKeyOnlyArgumentsRejectIDs validates, through the provider's protocol server
@@ -57,6 +88,12 @@ func testKeyOnlyArgumentsRejectID(t *testing.T, id string) {
 	schemas, err := server.GetProviderSchema(t.Context(), &tfprotov6.GetProviderSchemaRequest{})
 	if err != nil {
 		t.Fatalf("reading the provider schema: %v", err)
+	}
+
+	served := slices.Sorted(maps.Keys(schemas.ResourceSchemas))
+	if listed := slices.Sorted(maps.Keys(keyOnlyArguments)); !slices.Equal(listed, served) {
+		t.Errorf("keyOnlyArguments lists %q, want one entry for each resource type %q",
+			listed, served)
 	}
 
 	rejected, accepted := 0, 0
@@ -98,9 +135,19 @@ func testKeyOnlyArgumentsRejectID(t *testing.T, id string) {
 	if rejected != wantRejected {
 		t.Errorf("%d key-only arguments rejected an ID, want %d", rejected, wantRejected)
 	}
-	// user, tenant, group, resource_instance, and the relation's and the instance's
-	// own key, name, description and attributes.
-	const minAccepted = 14
+	// user, tenant, group, resource_instance, the relation's, the instance's and the
+	// action group's own key, name, description and attributes, the user's key, email,
+	// names and attributes, a relationship tuple's subject, object and tenant, the
+	// group's own key and tenant, an Elements config's key, name, type and settings,
+	// the environment's project, key, name, description and custom branch name, a
+	// group member's group and user, a group nesting's two groups, the project's key,
+	// name, description and URN namespace, an API key's name, object type, project,
+	// environment and access level, and the policy repository's project, key, URL and
+	// main branch name, and the string arguments of the types that took an ID in 1.0
+	// and of the condition set rule. These do not raise "Expected a key, got an ID"; a
+	// tuple's subject and object still reject a bare ID, with "Invalid resource
+	// instance".
+	const minAccepted = 87
 	if accepted < minAccepted {
 		t.Errorf("DID NOT RUN: %d other arguments accepted an ID, want at least %d",
 			accepted, minAccepted)
@@ -192,6 +239,17 @@ resource "permitio_role_derivation" "managers_edit_files" {
 			expectError: idError("resource"),
 		},
 		{
+			name: "permitio_role_derivation_conditions",
+			config: `
+resource "permitio_role_derivation_conditions" "editor" {
+  resource                  = "file"
+  role                      = "` + permitID + `"
+  no_direct_roles_on_object = true
+}
+`,
+			expectError: idError("role"),
+		},
+		{
 			name: "permitio_resource_instance",
 			config: `
 resource "permitio_resource_instance" "handbook" {
@@ -238,6 +296,65 @@ resource "permitio_group_resource_instance_role_assignment" "readers_read_handbo
 }
 `,
 			expectError: idError("role"),
+		},
+		{
+			name: "permitio_resource_action_group",
+			config: `
+resource "permitio_resource_action_group" "editors" {
+  resource = "` + permitID + `"
+  key      = "editors"
+  name     = "Editors"
+  actions  = ["read"]
+}
+`,
+			expectError: idError("resource"),
+		},
+		{
+			name: "permitio_relationship_tuple",
+			config: `
+resource "permitio_relationship_tuple" "reports_holds_memo" {
+  subject  = "folder:reports"
+  relation = "` + permitID + `"
+  object   = "file:memo"
+}
+`,
+			expectError: idError("relation"),
+		},
+		{
+			name: "permitio_group",
+			config: `
+resource "permitio_group" "engineering" {
+  key           = "engineering"
+  tenant        = "acme"
+  resource_type = "` + permitID + `"
+}
+`,
+			expectError: idError("resource_type"),
+		},
+		{
+			name: "permitio_elements_config",
+			config: `
+resource "permitio_elements_config" "users" {
+  key             = "users"
+  name            = "Users"
+  elements_type   = "user_management"
+  roles_to_levels = { LEVEL_1 = ["admin", "` + permitID + `"] }
+}
+`,
+			expectError: idError(`roles_to_levels\["LEVEL_1"\]\[Value\("` + permitID +
+				`"\)\]`),
+		},
+		{
+			name: "permitio_condition_set_rule",
+			config: `
+resource "permitio_condition_set_rule" "editors_read_drafts" {
+  user_set     = "` + permitID + `"
+  permission   = "document:read"
+  resource_set = "drafts"
+  is_role      = true
+}
+`,
+			expectError: idError("user_set"),
 		},
 		{
 			name: "permitio_resource_instance without tenant",

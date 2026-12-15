@@ -1,20 +1,36 @@
 {
   "provider": {
     "version": 0,
-    "description": "Manages the authorization policy of the Permit.io environment that the API key belongs to.",
+    "description": "Manages the authorization policy, users, groups and tenants of a Permit.io environment: the one an environment-level API key belongs to, or the one that `project` and `environment` name. It also manages projects, environments, API keys and policy repositories.",
     "attributes": {
       "api_key": {
         "type": "string",
         "optional": true,
         "sensitive": true,
-        "description": "An environment-level API key for the Permit.io API; the provider manages the environment the key belongs to, and fails with a project-level or organization-level key. Can also be set with the `PERMITIO_API_KEY` environment variable; a value set here takes precedence. The provider needs a key from one of the two."
+        "description": "An API key for the Permit.io API: an environment-level, project-level or organization-level key. With an environment-level key, the provider manages the key's environment. With a project-level key, it manages the environment that `environment` names in the key's project. With an organization-level key, it manages the environment that `project` and `environment` name. Can also be set with the `PERMITIO_API_KEY` environment variable; a value set here takes precedence. The provider needs a key from one of the two."
       },
       "api_url": {
         "type": "string",
         "optional": true,
         "description": "The base URL of the Permit.io API: an `http` or `https` URL with a host, an optional port and nothing after them but an optional trailing `/`. With an `http` URL of a host other than `localhost` or a loopback address, the provider warns that it sends the API key unencrypted. Defaults to `https://api.permit.io`. Can also be set with the `PERMITIO_API_URL` environment variable; a value set here takes precedence.",
         "validators": [
-          "value must be an http or https URL with a host and nothing after the host but an optional trailing /"
+          "provider.apiURLValidator: value must be an http or https URL with a host and nothing after the host but an optional trailing /"
+        ]
+      },
+      "environment": {
+        "type": "string",
+        "optional": true,
+        "description": "The key or ID of the Permit.io environment to manage, in the project of a project-level API key, or in `project` with an organization-level key. With either key, the resource types and data sources that work in an environment fail without it; `permitio_project`, `permitio_environment`, `permitio_api_key`, `permitio_policy_repo` and the `permitio_environment_api_key` data source work without it. With an environment-level key, it is optional and must name the key's environment, or the provider fails. Can also be set with the `PERMITIO_ENVIRONMENT` environment variable; a value set here takes precedence. Must not be empty.",
+        "validators": [
+          "stringvalidator.lengthAtLeastValidator: string length must be at least 1"
+        ]
+      },
+      "project": {
+        "type": "string",
+        "optional": true,
+        "description": "The key or ID of the Permit.io project of the environment to manage. With an organization-level API key, `environment` needs it. With a project-level or environment-level key, it is optional and must name the key's project, or the provider fails. Can also be set with the `PERMITIO_PROJECT` environment variable; a value set here takes precedence. Must not be empty.",
+        "validators": [
+          "stringvalidator.lengthAtLeastValidator: string length must be at least 1"
         ]
       },
       "timeout": {
@@ -22,16 +38,102 @@
         "optional": true,
         "description": "The time limit, in seconds, for each request to the Permit.io API, its retries included. The provider sends a request again after a 429 response; after a 502, 503 or 504 response or a connection that broke before the response, for GET, HEAD, OPTIONS, PUT and DELETE requests; and after a connection that could not be opened, unless the host name does not resolve. Before each retry it waits for the response's `Retry-After`, or else 1 second, doubled for each later retry; a wait is at most 16 seconds, plus up to a quarter more so that parallel requests do not retry in step. It starts a retry only when the time limit leaves room for the wait and another attempt of at least 1 second, and it sends a request at most 6 times. Must be greater than 0. Defaults to `10`. Can also be set with the `PERMITIO_TIMEOUT` environment variable; a value set here takes precedence.",
         "validators": [
-          "value must be between 1 and 9223372036"
+          "int64validator.betweenValidator: value must be between 1 and 9223372036"
         ]
       }
     }
   },
   "resources": {
-    "permitio_condition_set_rule": {
+    "permitio_api_key": {
       "version": 0,
-      "description": "Grants a permission to the users in a user set on the resources in a resource set. Every argument forces replacement: changing one removes the rule and creates a new one. See [our documentation](https://api.permit.io/v2/redoc#tag/Condition-Set-Rules) for more information on condition set rules.",
+      "description": "Manages an API key of a Permit.io organization, project or environment, such as a key for a CI job or for the PDPs of an environment that the configuration creates. The Permit API cannot change an API key, so a change to any argument replaces it: Terraform deletes the key and creates another, with a new secret, and whatever uses the old secret stops working. The one exception is a change of `project` or `environment` between the key and the ID of the same project or environment, which changes only the state.\n\nThe provider's API key must be an admin key whose scope covers the new key: an organization-level key for a key of the organization, a key of the organization or of the project for a key of the project, and a key of the organization, of the project or of the environment for a key of the environment. The new key is a member key in the organization of the provider's API key. When Permit creates a key of an environment with the `write` or `admin` access level, it also adds a PDP configuration to the environment for it.\n\nThe key's secret is stored in plain text in the Terraform state, as is every attribute: keep the state where only those who may use the key can read it. Rotating the secret is not managed: Permit's rotation gives the key a new secret, which the next refresh reads into the state. See [the documentation](https://api.permit.io/v2/redoc#tag/API-Keys) for more information.",
+      "validate_config": true,
+      "modify_plan": true,
       "import_state": true,
+      "attributes": {
+        "access_level": {
+          "type": "string",
+          "required": true,
+          "description": "What the key may do in what it belongs to: `admin`, `write` or `read`. Changing it replaces the key.",
+          "plan_modifiers": [
+            "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
+          ],
+          "validators": [
+            "stringvalidator.oneOfValidator: value must be one of: [\"admin\" \"write\" \"read\"]"
+          ]
+        },
+        "created_at": {
+          "type": "string",
+          "computed": true,
+          "description": "When Permit created the API key, as an RFC 3339 timestamp.",
+          "plan_modifiers": [
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
+          ]
+        },
+        "environment": {
+          "type": "string",
+          "optional": true,
+          "description": "The key or ID of the environment, in `project`, that the key belongs to, such as `permitio_environment.staging.key`. Required when `object_type` is `env`, and not allowed otherwise. The provider reads the environment to send its ID, and an import sets its key. Changing it to another environment replaces the key; changing it between the key and the ID of the same environment does not. When its value is known only during the apply, Terraform plans to replace the key. Must not be empty.",
+          "validators": [
+            "stringvalidator.lengthAtLeastValidator: string length must be at least 1"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "computed": true,
+          "description": "The ID Permit assigns to the API key, with which it is imported.",
+          "plan_modifiers": [
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
+          ]
+        },
+        "name": {
+          "type": "string",
+          "optional": true,
+          "description": "The name of the API key, which Permit shows in its list of keys. Changing it replaces the key. Must not be empty.",
+          "plan_modifiers": [
+            "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
+          ],
+          "validators": [
+            "stringvalidator.lengthAtLeastValidator: string length must be at least 1"
+          ]
+        },
+        "object_type": {
+          "type": "string",
+          "required": true,
+          "description": "What the key belongs to: `org` for the organization of the provider's API key, `project` for the project that `project` names, or `env` for the environment that `project` and `environment` name. A key of the organization takes neither, a key of a project takes `project` only, and a key of an environment takes both. Changing it replaces the key.",
+          "plan_modifiers": [
+            "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
+          ],
+          "validators": [
+            "stringvalidator.oneOfValidator: value must be one of: [\"org\" \"project\" \"env\"]"
+          ]
+        },
+        "project": {
+          "type": "string",
+          "optional": true,
+          "description": "The key or ID of the project that the key, or its environment, belongs to, such as `billing`. Required when `object_type` is `project` or `env`, and not allowed when it is `org`. The provider reads the project to send its ID, and an import sets its key. Changing it to another project replaces the key; changing it between the key and the ID of the same project does not. When its value is known only during the apply, such as an attribute of a resource that the same apply creates, Terraform plans to replace the key. Must not be empty.",
+          "validators": [
+            "stringvalidator.lengthAtLeastValidator: string length must be at least 1"
+          ]
+        },
+        "secret": {
+          "type": "string",
+          "computed": true,
+          "sensitive": true,
+          "description": "The secret of the API key, which a client sends to the Permit API or a PDP to authenticate, such as `permit_key_...`. It is stored in plain text in the state.",
+          "plan_modifiers": [
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
+          ]
+        }
+      }
+    },
+    "permitio_condition_set_rule": {
+      "version": 1,
+      "description": "Grants a permission to the users in a user set, or to the users who have a top-level role, on the resources in a resource set, or on every instance of a resource. Every argument forces replacement: changing one removes the rule and creates a new one. See [our documentation](https://api.permit.io/v2/redoc#tag/Condition-Set-Rules) for more information on condition set rules.",
+      "import_state": true,
+      "state_upgraders": [
+        0
+      ],
       "attributes": {
         "environment_id": {
           "type": "string",
@@ -47,6 +149,30 @@
           "description": "Unique id of the condition set rule",
           "plan_modifiers": [
             "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
+          ]
+        },
+        "is_resource": {
+          "type": "bool",
+          "optional": true,
+          "computed": true,
+          "description": "Whether `resource_set` is the key of a resource instead of a resource set. When `true`, the rule grants the permission on every instance of the resource, through the resource set that Permit generates for the resource, whose key is the resource's key after `__autogen_`. Defaults to `false`.",
+          "plan_modifiers": [
+            "conditionsetrules.flagPlan: Defaults to false. Changing the value forces replacement."
+          ],
+          "validators": [
+            "conditionsetrules.keyWhenSet: when true, resource_set must be the key of a permitio_resource, not its ID"
+          ]
+        },
+        "is_role": {
+          "type": "bool",
+          "optional": true,
+          "computed": true,
+          "description": "Whether `user_set` is the key of a top-level role instead of a user set. When `true`, the rule grants the permission to every user who has the role, through the user set that Permit generates for the role, whose key is the role's key after `__autogen_`. Defaults to `false`.",
+          "plan_modifiers": [
+            "conditionsetrules.flagPlan: Defaults to false. Changing the value forces replacement."
+          ],
+          "validators": [
+            "conditionsetrules.keyWhenSet: when true, user_set must be the key of a permitio_role, not its ID"
           ]
         },
         "organization_id": {
@@ -76,7 +202,7 @@
         "resource_set": {
           "type": "string",
           "required": true,
-          "description": "The key of the resource set that represents the resources that are granted for access, i.e: all the resources matching this rule can be accessed by the user set to perform the granted permission",
+          "description": "The key of the resource set that represents the resources that are granted for access, i.e: all the resources matching this rule can be accessed by the user set to perform the granted permission. With `is_resource`, the key of a resource instead.",
           "plan_modifiers": [
             "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
           ]
@@ -84,7 +210,314 @@
         "user_set": {
           "type": "string",
           "required": true,
-          "description": "The key of the user set that will be given permission, i.e: all the users matching this rule will be given the specified permission",
+          "description": "The key of the user set that will be given permission, i.e: all the users matching this rule will be given the specified permission. With `is_role`, the key of a top-level role instead.",
+          "plan_modifiers": [
+            "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
+          ]
+        }
+      }
+    },
+    "permitio_elements_config": {
+      "version": 0,
+      "description": "Manages the configuration of a Permit Elements component, such as user management or an audit log, that an application embeds: its settings and the permission level each role has in it.\n\n~> **Early access:** Permit's Elements configuration API is in early access (EAP), so its behavior can change between Permit releases. See [the documentation](https://api.permit.io/v2/redoc#tag/Elements-Configs-(EAP)) for more information.",
+      "modify_plan": true,
+      "import_state": true,
+      "attributes": {
+        "elements_type": {
+          "type": "string",
+          "required": true,
+          "description": "The component the configuration is for: `user_management`, `audit_log`, `approval_flow` or `approval_management`. `operation_approval` is not supported: Permit adds actions and roles to the resource that such a configuration names. Changing it replaces the configuration.",
+          "plan_modifiers": [
+            "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
+          ],
+          "validators": [
+            "stringvalidator.oneOfValidator: value must be one of: [\"user_management\" \"audit_log\" \"approval_flow\" \"approval_management\"]"
+          ]
+        },
+        "email_notifications": {
+          "type": "bool",
+          "optional": true,
+          "computed": true,
+          "description": "Whether Permit sends email notifications to the users of the component through the email provider set in Permit. Defaults to `false`.",
+          "default": "value defaults to false"
+        },
+        "environment_id": {
+          "type": "string",
+          "computed": true,
+          "description": "The ID of the environment the configuration is in.",
+          "plan_modifiers": [
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
+          ]
+        },
+        "id": {
+          "type": "string",
+          "computed": true,
+          "description": "The ID Permit assigns to the configuration.",
+          "plan_modifiers": [
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
+          ]
+        },
+        "is_active": {
+          "type": "bool",
+          "computed": true,
+          "description": "Whether the component is in use: Permit sets it once an application loads the component.",
+          "plan_modifiers": [
+            "boolplanmodifier.useStateForUnknownModifier: Once set, the value of this attribute in state will not change."
+          ]
+        },
+        "key": {
+          "type": "string",
+          "required": true,
+          "description": "The key that identifies the configuration in the environment, and that an application embeds the component by. It holds letters, digits, `-` and `_`. Changing it replaces the configuration.",
+          "plan_modifiers": [
+            "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
+          ],
+          "validators": [
+            "stringvalidator.regexMatchesValidator: must hold only letters, digits, - and _"
+          ]
+        },
+        "name": {
+          "type": "string",
+          "required": true,
+          "description": "The name of the configuration."
+        },
+        "organization_id": {
+          "type": "string",
+          "computed": true,
+          "description": "The ID of the organization the configuration is in.",
+          "plan_modifiers": [
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
+          ]
+        },
+        "project_id": {
+          "type": "string",
+          "computed": true,
+          "description": "The ID of the project the configuration is in.",
+          "plan_modifiers": [
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
+          ]
+        },
+        "roles_to_levels": {
+          "type": "map(set(string))",
+          "optional": true,
+          "description": "The permission level each role has in the component: a map from a level, `LEVEL_1` to `LEVEL_4` or `HIDDEN`, to the keys of the roles at that level, such as `{ LEVEL_1 = [\"admin\"], LEVEL_2 = [\"viewer\"] }`. A role is at one level at most. A role removed from the map is taken off its level in Permit. A value that has the form of an ID, a UUID with or without its dashes, fails validation.",
+          "validators": [
+            "elements_configs.oneLevelPerRole: each role must be at one level at most",
+            "mapvalidator.keysAreValidator: key must satisfy all validations: value must be one of: [\"LEVEL_1\" \"LEVEL_2\" \"LEVEL_3\" \"LEVEL_4\" \"HIDDEN\"]",
+            "mapvalidator.valueSetsAreValidator: element value must satisfy all validations: set must contain at least 1 elements + element value must satisfy all validations: value must be the key of a permitio_role, not its ID"
+          ]
+        },
+        "settings": {
+          "type": "string",
+          "custom_type": "jsontypes.NormalizedType",
+          "optional": true,
+          "description": "The settings of the component in JSON format, such as `jsonencode({ configureType = \"RBAC\" })`. A JSON object whose values are strings, whole numbers or booleans. Permit stores `true` and `false` as `1` and `0`; the provider reads them back as the booleans of the configuration. A string of digits is rejected, because Permit stores it as a number. Differences in whitespace and key order from the object Permit returns do not show as changes. Removing it clears the settings in Permit. An import has no configuration to read them back as, so its state holds `1` and `0`, and the first plan after an import updates boolean settings in place.",
+          "validators": [
+            "common.jsonObjectValidator: value must be a JSON object",
+            "elements_configs.settingsValidator: each setting must be a string, a whole number or a boolean"
+          ]
+        },
+        "webhook": {
+          "type": "single_nested",
+          "optional": true,
+          "description": "The webhook Permit calls for the component. Permit cannot remove the webhook of a configuration, so removing this argument replaces the configuration, and so does a webhook that is known only at apply, such as a conditional on an attribute of a resource that the same apply creates, since it can turn out null."
+        },
+        "webhook.bearer_token": {
+          "type": "string",
+          "optional": true,
+          "sensitive": true,
+          "description": "The bearer token Permit sends with each call. Permit never returns it, so the state keeps the value of the configuration, and a change made outside Terraform does not show; an imported configuration has none until the next apply. It is sensitive: Terraform hides it in plan output, but stores it in plain text in the state. Take it from a variable marked `sensitive = true` rather than writing it in the configuration."
+        },
+        "webhook.url": {
+          "type": "string",
+          "required": true,
+          "description": "The URL Permit calls."
+        }
+      }
+    },
+    "permitio_environment": {
+      "version": 0,
+      "description": "Manages an environment of a Permit.io project, such as one for each stage of a deployment. Permit adds a default tenant, the built-in resources and a PDP API key to each environment it creates. Destroying the environment, or replacing it, deletes it in Permit with everything in it, such as its policy, tenants, users and role assignments. To keep Terraform from doing so, set `prevent_destroy` in the resource's `lifecycle` block, as the example does. After an environment is deleted, wait an hour before you create another with its key in the same project, such as when you destroy a configuration and apply it again.\n\nCreating an environment needs a project-level or organization-level API key of its project. An environment-level key can import, update and delete its own environment, but not create one. The environment's settings and JWKS are not arguments: Terraform leaves them as they are in Permit. See [the documentation](https://api.permit.io/v2/redoc#tag/Environments) for more information.",
+      "modify_plan": true,
+      "import_state": true,
+      "attributes": {
+        "created_at": {
+          "type": "string",
+          "computed": true,
+          "description": "When Permit created the environment, as an RFC 3339 timestamp.",
+          "plan_modifiers": [
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
+          ]
+        },
+        "custom_branch_name": {
+          "type": "string",
+          "optional": true,
+          "description": "The Git branch that holds the environment's policy when the project keeps its policy in a Git repository, in place of the branch Permit names. Removing it clears it in Permit."
+        },
+        "description": {
+          "type": "string",
+          "optional": true,
+          "description": "A description of the environment. Removing it clears the description in Permit."
+        },
+        "id": {
+          "type": "string",
+          "computed": true,
+          "description": "The ID Permit assigns to the environment.",
+          "plan_modifiers": [
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
+          ]
+        },
+        "key": {
+          "type": "string",
+          "required": true,
+          "description": "The key that identifies the environment in its project, such as `staging`. It holds letters, digits, `-` and `_`. Changing it replaces the environment.",
+          "plan_modifiers": [
+            "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
+          ],
+          "validators": [
+            "stringvalidator.regexMatchesValidator: must hold only letters, digits, - and _"
+          ]
+        },
+        "name": {
+          "type": "string",
+          "required": true,
+          "description": "The name of the environment, such as `Staging`."
+        },
+        "organization_id": {
+          "type": "string",
+          "computed": true,
+          "description": "The ID of the organization the environment is in.",
+          "plan_modifiers": [
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
+          ]
+        },
+        "project": {
+          "type": "string",
+          "optional": true,
+          "computed": true,
+          "description": "The key or ID of the project the environment is in. Defaults to the provider's project: the project of its API key, or the one its `project` argument names. With an organization-level API key and no `project` in the provider, it is required. Changing it to another project replaces the environment; changing it between the key and the ID of the same project does not. When its value is known only during the apply, such as another resource's attribute, Terraform plans an update. If it then names another project, Terraform fails the apply with \"Provider produced inconsistent final plan\" without changing the environment, and the next plan shows the replacement. The same happens when it names a project that does not exist at plan, such as one that the same apply creates or gives a new key: the plan warns and plans an update. If the project still does not exist during the apply, the apply fails without changing the environment. When it is left out, a change of the provider's project replaces the environment. Must not be empty.",
+          "validators": [
+            "stringvalidator.lengthAtLeastValidator: string length must be at least 1"
+          ]
+        },
+        "project_id": {
+          "type": "string",
+          "computed": true,
+          "description": "The ID of the project the environment is in.",
+          "plan_modifiers": [
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
+          ]
+        },
+        "updated_at": {
+          "type": "string",
+          "computed": true,
+          "description": "When Permit last updated the environment, as an RFC 3339 timestamp."
+        }
+      }
+    },
+    "permitio_group": {
+      "version": 0,
+      "description": "Manages a Permit.io group: a resource instance of a group resource type, whose members hold the type's `member` role. Assign roles to the group with `permitio_group_resource_instance_role_assignment`, setting its `group` from this resource's `key`; that resource takes only groups of the resource type `group`. Permit cannot change a group, so a change to any argument replaces it, destroying the old group before it creates the new one. Destroying or replacing a group also removes its members and its links to parent and child groups in Permit.\n\nPermit creates the group's resource type, and the type's `member` role, when they do not exist, and deletes the `member` role when the last resource instance of the type is deleted. When the configuration manages the type, set `resource_type` from the `permitio_resource`'s key, so that Terraform creates the type first. Leave the `member` role to Permit: when a `permitio_role` manages it, destroying or replacing the last group of the type deletes that role in Permit, and the next plan creates it again, or, when a new group has added the role back without its permissions, updates it. See [the documentation](https://api.permit.io/v2/redoc#tag/Groups) for more information.",
+      "import_state": true,
+      "attributes": {
+        "id": {
+          "type": "string",
+          "computed": true,
+          "description": "The ID Permit assigns to the group's resource instance.",
+          "plan_modifiers": [
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
+          ]
+        },
+        "key": {
+          "type": "string",
+          "required": true,
+          "description": "The key that identifies the group, the key of its resource instance, such as `engineering`. It holds letters, digits, `-` and `_`. Changing it replaces the group.",
+          "plan_modifiers": [
+            "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
+          ]
+        },
+        "resource_type": {
+          "type": "string",
+          "optional": true,
+          "computed": true,
+          "description": "The key of the group's resource type. Defaults to `group`. A value that has the form of an ID, a UUID with or without its dashes, fails validation. Changing it replaces the group.",
+          "default": "value defaults to group",
+          "plan_modifiers": [
+            "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
+          ],
+          "validators": [
+            "common.keyNotIDValidator: value must be the key of a permitio_resource, not its ID"
+          ]
+        },
+        "tenant": {
+          "type": "string",
+          "required": true,
+          "description": "The key of the tenant the group belongs to, which must exist. Use the key, not the ID: Permit returns keys, so an ID can make the apply fail or show a change on every run. Changing it replaces the group.",
+          "plan_modifiers": [
+            "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
+          ]
+        }
+      }
+    },
+    "permitio_group_member": {
+      "version": 0,
+      "description": "Manages a user's membership of a Permit.io group of the resource type `group`: the user holds the group's `member` role in the group's tenant, and with it the roles assigned to the group. A change to either argument replaces the membership. Removing the membership removes the user's `member` role on the group; when that was the user's last role in the tenant, Permit also removes the user from the tenant. Creating a membership that Permit already holds fails; import it instead. See [the documentation](https://api.permit.io/v2/redoc#tag/Groups) for more information.",
+      "import_state": true,
+      "attributes": {
+        "group": {
+          "type": "string",
+          "required": true,
+          "description": "The key of the group, such as `permitio_group.engineering.key`. Permit takes the key as that of a group of the resource type `group`, so the group must be of that type. Use the key, not the ID: Permit returns keys, so an ID can make the apply fail or show a change on every run. Changing it replaces the membership.",
+          "plan_modifiers": [
+            "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
+          ]
+        },
+        "id": {
+          "type": "string",
+          "computed": true,
+          "description": "The membership's import ID, `group:user`.",
+          "plan_modifiers": [
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
+          ]
+        },
+        "user": {
+          "type": "string",
+          "required": true,
+          "description": "The key of the user, such as `permitio_user.alice.key`, which is not `.` or `..`. Use the key, not the ID: Permit returns keys, so an ID can make the apply fail or show a change on every run. Changing it replaces the membership.",
+          "plan_modifiers": [
+            "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
+          ],
+          "validators": [
+            "stringvalidator.noneOfValidator: value must be none of: [\".\" \"..\"]"
+          ]
+        }
+      }
+    },
+    "permitio_group_nesting": {
+      "version": 0,
+      "description": "Manages the nesting of one Permit.io group in another, both of the resource type `group`. Permit makes the members of `parent_group` members of `child_group`, so that they get the roles assigned to `child_group`. A change to either argument replaces the nesting. Creating a nesting that Permit already holds fails; import it instead. See [the documentation](https://api.permit.io/v2/redoc#tag/Groups) for more information.",
+      "import_state": true,
+      "attributes": {
+        "child_group": {
+          "type": "string",
+          "required": true,
+          "description": "The key of the child group, such as `permitio_group.platform.key`. Permit takes the key as that of a group of the resource type `group`, so the group must be of that type. Use the key, not the ID: Permit returns keys, so an ID can make the apply fail or show a change on every run. Changing it replaces the nesting.",
+          "plan_modifiers": [
+            "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
+          ]
+        },
+        "id": {
+          "type": "string",
+          "computed": true,
+          "description": "The nesting's import ID, `parent_group:child_group`.",
+          "plan_modifiers": [
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
+          ]
+        },
+        "parent_group": {
+          "type": "string",
+          "required": true,
+          "description": "The key of the parent group, such as `permitio_group.engineering.key`. Permit takes the key as that of a group of the resource type `group`, so the group must be of that type. Use the key, not the ID: Permit returns keys, so an ID can make the apply fail or show a change on every run. Changing it replaces the nesting.",
           "plan_modifiers": [
             "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
           ]
@@ -99,7 +532,7 @@
         "group": {
           "type": "string",
           "required": true,
-          "description": "The key of the group to assign the role to. Use the key, not the ID.",
+          "description": "The key of the group to assign the role to, such as `permitio_group.engineering.key`. Use the key, not the ID. Permit takes the key as that of a group of the resource type `group`, so the group must be of that type.",
           "plan_modifiers": [
             "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
           ]
@@ -120,7 +553,7 @@
             "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
           ],
           "validators": [
-            "value must be the key of a permitio_resource, not its ID"
+            "common.keyNotIDValidator: value must be the key of a permitio_resource, not its ID"
           ]
         },
         "resource_instance": {
@@ -139,15 +572,206 @@
             "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
           ],
           "validators": [
-            "value must be the key of a permitio_role, not its ID"
+            "common.keyNotIDValidator: value must be the key of a permitio_role, not its ID"
           ]
         },
         "tenant": {
           "type": "string",
           "required": true,
-          "description": "The key of the tenant the resource instance belongs to. Use the key, not the ID. Permit does not return the tenant of a group's role, so a refresh or an import cannot check it: an import with another tenant succeeds. When Permit answers the removal of the assignment with not found, the destroy fails if the group still has the role.",
+          "description": "The key of the group's tenant. Use the key, not the ID. Permit keeps a group's roles in the group's tenant, whatever tenant the assignment names. Permit does not return the tenant of a group's role, so a refresh cannot check it, but an import fails when it is not the group's tenant, and an import by the tenant's ID stores its key. When Permit answers the removal of the assignment with not found, the destroy fails if the group still has the role.",
           "plan_modifiers": [
             "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
+          ]
+        }
+      }
+    },
+    "permitio_policy_repo": {
+      "version": 0,
+      "description": "Manages a Git repository that holds the policy of a Permit.io project, for Permit's GitOps flow. Permit checks a new repository some time after it is created, which `status` shows, and, with `activate_when_validated`, makes a valid one the project's active policy repository, which `active` shows. The provider does not wait for either: `status` and `active` change on a later refresh. It does not activate or disable a repository itself.\n\nThe API cannot change a repository, so changing any argument but `project` replaces it. Destroying the repository, or replacing it, deletes it in Permit, also when it is the project's active repository.\n\nManaging a policy repository needs a project-level or organization-level API key of its project. See [the documentation](https://api.permit.io/v2/redoc#tag/Policy-Git-Repositories) for more information.",
+      "modify_plan": true,
+      "import_state": true,
+      "attributes": {
+        "activate_when_validated": {
+          "type": "bool",
+          "optional": true,
+          "computed": true,
+          "description": "Whether Permit makes the repository the project's active policy repository once it finds the repository valid. Defaults to `false`. Changing it replaces the repository.",
+          "default": "value defaults to false",
+          "plan_modifiers": [
+            "boolplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
+          ]
+        },
+        "active": {
+          "type": "bool",
+          "computed": true,
+          "description": "Whether the repository is the project's active policy repository. It changes on a refresh after the apply."
+        },
+        "credentials": {
+          "type": "single_nested",
+          "required": true,
+          "description": "The SSH credentials with which Permit reaches the repository, such as those of a deploy key of the repository. Changing any of them replaces the repository."
+        },
+        "credentials.private_key": {
+          "type": "string",
+          "required": true,
+          "sensitive": true,
+          "description": "The SSH private key. It is sensitive: Terraform hides it in plan output, but still stores it in plain text in the state. Take it from a variable marked `sensitive = true` rather than writing it in the configuration. The API never returns it, so the provider keeps the one the state has: Terraform does not detect a key changed outside Terraform, and an import leaves it out of the state until the next apply, which sets it without replacing the repository.",
+          "plan_modifiers": [
+            "stringplanmodifier.requiresReplaceIfModifier: Changing the private key replaces the repository, unless the state has none, as after an import."
+          ],
+          "validators": [
+            "stringvalidator.lengthAtLeastValidator: string length must be at least 1"
+          ]
+        },
+        "credentials.public_key": {
+          "type": "string",
+          "optional": true,
+          "description": "The SSH public key of `private_key`.",
+          "plan_modifiers": [
+            "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
+          ],
+          "validators": [
+            "stringvalidator.lengthAtLeastValidator: string length must be at least 1"
+          ]
+        },
+        "credentials.username": {
+          "type": "string",
+          "required": true,
+          "description": "The SSH user name, such as `git`.",
+          "plan_modifiers": [
+            "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
+          ],
+          "validators": [
+            "stringvalidator.lengthAtLeastValidator: string length must be at least 1"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "computed": true,
+          "description": "The ID Permit assigns to the repository.",
+          "plan_modifiers": [
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
+          ]
+        },
+        "key": {
+          "type": "string",
+          "required": true,
+          "description": "The key that identifies the repository in its project, such as `policies`. It holds letters, digits, `-` and `_`, and cannot be `active` or `disable`, in any case, which name the API's routes for the project's active repository. Changing it replaces the repository.",
+          "plan_modifiers": [
+            "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
+          ],
+          "validators": [
+            "stringvalidator.noneOfCaseInsensitiveValidator: value must be none of: [\"active\" \"disable\"]",
+            "stringvalidator.regexMatchesValidator: must hold only letters, digits, - and _"
+          ]
+        },
+        "main_branch_name": {
+          "type": "string",
+          "optional": true,
+          "computed": true,
+          "description": "The branch of the repository that Permit reads the policy from. Defaults to `main`. Changing it replaces the repository.",
+          "default": "value defaults to main",
+          "plan_modifiers": [
+            "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
+          ],
+          "validators": [
+            "stringvalidator.lengthAtLeastValidator: string length must be at least 1"
+          ]
+        },
+        "project": {
+          "type": "string",
+          "optional": true,
+          "computed": true,
+          "description": "The key or ID of the project the repository is in. Defaults to the provider's project: the project of its API key, or the one its `project` argument names. With an organization-level API key and no `project` in the provider, it is required. Changing it to another project replaces the repository; changing it between the key and the ID of the same project does not. When its value is known only during the apply, such as another resource's attribute, Terraform plans an update. If it then names another project, Terraform fails the apply with \"Provider produced inconsistent final plan\" without changing the repository, and the next plan shows the replacement. The same happens when it names a project that the same apply creates, such as by its key. When it names a project that does not exist, the plan warns and the apply fails without changing the repository. When it is left out, a change of the provider's project replaces the repository. Must not be empty.",
+          "validators": [
+            "stringvalidator.lengthAtLeastValidator: string length must be at least 1"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "computed": true,
+          "description": "Whether Permit can use the repository: `pending` until Permit checks it, then `valid` or `invalid`. It changes on a refresh after the apply."
+        },
+        "url": {
+          "type": "string",
+          "required": true,
+          "description": "The SSH URL of the Git repository, in the form `git@github.com:acme/policies.git` or `ssh://git@git.example.com:2222/acme/policies.git`. The API does not take an HTTPS URL. Changing it replaces the repository.",
+          "plan_modifiers": [
+            "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
+          ],
+          "validators": [
+            "stringvalidator.lengthAtLeastValidator: string length must be at least 1",
+            "stringvalidator.regexMatchesValidator: must be an SSH URL, such as git@github.com:acme/policies.git or ssh://git@git.example.com:2222/acme/policies.git"
+          ]
+        }
+      }
+    },
+    "permitio_project": {
+      "version": 0,
+      "description": "Manages a project of a Permit.io organization. The provider creates the project without environments: add each environment with a `permitio_environment` whose `project` is the project's key or ID, as the example does. Destroying the project, or replacing it, deletes it in Permit with every environment in it and everything in those environments, such as their policy, tenants, users and role assignments. To keep Terraform from doing so, set `prevent_destroy` in the resource's `lifecycle` block, as the example does. Terraform does not see that a replacement deleted the project's environments until it refreshes them: the next plan creates each `permitio_environment` that names the project by key again, empty. One that names it by ID fails the apply that replaces the project with \"Provider produced inconsistent final plan\", as does one that names it by a key the apply changes, and the next apply creates it again. To replace an environment in the same apply as its project, add `replace_triggered_by = [permitio_project.<name>.id]` to the `lifecycle` block of the `permitio_environment`.\n\nCreating a project needs an organization-level API key. A project-level key of the project can import, update and delete it, but not create one. The project's settings and active policy repository are not arguments: Terraform leaves them as they are in Permit. See [the documentation](https://api.permit.io/v2/redoc#tag/Projects) for more information.",
+      "import_state": true,
+      "attributes": {
+        "created_at": {
+          "type": "string",
+          "computed": true,
+          "description": "When Permit created the project, as an RFC 3339 timestamp.",
+          "plan_modifiers": [
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
+          ]
+        },
+        "description": {
+          "type": "string",
+          "optional": true,
+          "description": "A description of the project. Removing it clears the description in Permit."
+        },
+        "id": {
+          "type": "string",
+          "computed": true,
+          "description": "The ID Permit assigns to the project.",
+          "plan_modifiers": [
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
+          ]
+        },
+        "key": {
+          "type": "string",
+          "required": true,
+          "description": "The key that identifies the project in its organization, such as `billing`. It holds letters, digits, `-` and `_`. Changing it replaces the project.",
+          "plan_modifiers": [
+            "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
+          ],
+          "validators": [
+            "stringvalidator.regexMatchesValidator: must hold only letters, digits, - and _"
+          ]
+        },
+        "name": {
+          "type": "string",
+          "required": true,
+          "description": "The name of the project, such as `Billing`."
+        },
+        "organization_id": {
+          "type": "string",
+          "computed": true,
+          "description": "The ID of the organization the project is in.",
+          "plan_modifiers": [
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
+          ]
+        },
+        "updated_at": {
+          "type": "string",
+          "computed": true,
+          "description": "When Permit last updated the project, as an RFC 3339 timestamp."
+        },
+        "urn_namespace": {
+          "type": "string",
+          "optional": true,
+          "computed": true,
+          "description": "The namespace of the URNs of the project's objects. It starts with at least two lower-case letters, digits or `-`, such as `billing-eu`. Without it, Permit makes the URNs from the project's key. Permit cannot change it, so changing it to another value replaces the project. Removing it from the configuration keeps the namespace the project has.",
+          "plan_modifiers": [
+            "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource.",
+            "stringplanmodifier.useStateForUnknownModifier: Once set, the value of this attribute in state will not change."
+          ],
+          "validators": [
+            "stringvalidator.regexMatchesValidator: must start with at least two lower-case letters, digits or -"
           ]
         }
       }
@@ -164,16 +788,13 @@
         "auth_mechanism": {
           "type": "string",
           "required": true,
-          "description": "Enum: \"Bearer\" \"Basic\"\nProxy config auth mechanism will define the authentication mechanism that will be used to authenticate the request.\n\nBearer injects `auth_secret.bearer` into the Authorization header as a Bearer token,\n\nBasic injects `auth_secret.basic` into the Authorization header as a Basic user:password.\n\nHeaders, which injects plain headers into the request, is not supported yet: the Permit API returns a Headers secret as an object, which the Go SDK the provider uses cannot read, so a plan that sets it fails.",
-          "validators": [
-            "auth_mechanism must be Bearer or Basic; Headers is not supported yet"
-          ]
+          "description": "Enum: \"Bearer\" \"Basic\" \"Headers\"\nProxy config auth mechanism will define the authentication mechanism that will be used to authenticate the request.\n\nBearer injects `auth_secret.bearer` into the Authorization header as a Bearer token,\n\nBasic injects `auth_secret.basic` into the Authorization header as a Basic user:password.\n\nHeaders injects each header of `auth_secret.headers` into the request."
         },
         "auth_secret": {
           "type": "single_nested",
           "required": true,
           "sensitive": true,
-          "description": "Proxy config secret is set to enable the Permit Proxy to make proxied requests to the backend service. Set the attribute that `auth_mechanism` names: `bearer` or `basic`. `headers` is for Headers authentication, which is not supported yet. Its values are sensitive: Terraform hides them in plan output, and an output that references one must be marked `sensitive = true`. Terraform still stores them in plain text in the state. Take them from a variable marked `sensitive = true` rather than writing them in the configuration. The Permit API returns the secret only to an API key that may update the proxy config, and `********` to any other. With such a key, the provider keeps the secret the state has, so Terraform doesn't detect a secret changed outside Terraform, and an import leaves `auth_secret` out of the state until the next apply sets it."
+          "description": "Proxy config secret is set to enable the Permit Proxy to make proxied requests to the backend service. Set the attribute that `auth_mechanism` names: `bearer`, `basic` or `headers`; only one of them may be set. Its values are sensitive: Terraform hides them in plan output, and an output that references one must be marked `sensitive = true`. Terraform still stores them in plain text in the state. Take them from a variable marked `sensitive = true` rather than writing them in the configuration. The Permit API returns the secret only to an API key that may update the proxy config, and `********` to any other. With any other key, the provider keeps the secret the state has, so Terraform doesn't detect a secret changed outside Terraform, and an import leaves `auth_secret` out of the state until the next apply sets it."
         },
         "auth_secret.basic": {
           "type": "string",
@@ -188,7 +809,7 @@
         "auth_secret.headers": {
           "type": "map(string)",
           "optional": true,
-          "description": "The headers for Headers authentication, which is not supported yet. Only one of `bearer`, `basic` and `headers` may be set, and `auth_mechanism` needs the one it names, so a configuration cannot use `headers` yet."
+          "description": "The headers the Permit Proxy sends to the backend service, by header name. Required when `auth_mechanism` is `Headers`. A value cannot be null."
         },
         "environment_id": {
           "type": "string",
@@ -217,9 +838,9 @@
         "mapping_rules": {
           "type": "list_nested",
           "required": true,
-          "description": "Proxy config mapping rules will include the rules that will be used to map the request to the backend service by a URL and a http method. The Permit API identifies a rule by its `url` and `http_method`, so no two rules may have the same pair. When a rule leaves the list, or its `url` or `http_method` changes, the provider removes the old rule from Permit. Each create and update leaves Permit with exactly the rules in the list, in the list's order: an update also removes the rules added outside Terraform. Terraform does not detect rules reordered outside Terraform: the state keeps the list's order, and the next update of the proxy config restores it in Permit.",
+          "description": "Proxy config mapping rules will include the rules that will be used to map the request to the backend service by a URL and a http method. The Permit API identifies a rule by its `url` and `http_method`, so no two rules may have the same pair. When a rule leaves the list, or its `url` or `http_method` changes, the provider removes the old rule from Permit. Each create and update leaves Permit with exactly the rules in the list, in the list's order: an update also removes the rules added outside Terraform. Terraform does not detect rules reordered outside Terraform: the state keeps the list's order, and the next update of the proxy config restores it in Permit. To group the rules by application, build the list from a map of applications with a for expression and `flatten()`, as the example shows: the `url` and `http_method` pair must then be unique across all applications.",
           "validators": [
-            "no two mapping rules may have the same url and http_method"
+            "proxy_configs.uniqueMappingRulesValidator: no two mapping rules may have the same url and http_method"
           ]
         },
         "mapping_rules.action": {
@@ -237,7 +858,7 @@
           "required": true,
           "description": "The HTTP method that a request must use, in lower case: `get`, `post`, `put`, `patch`, `delete`, `head` or `options`.",
           "validators": [
-            "value must be one of: [\"get\" \"post\" \"put\" \"patch\" \"delete\" \"head\" \"options\"]"
+            "stringvalidator.oneOfValidator: value must be one of: [\"get\" \"post\" \"put\" \"patch\" \"delete\" \"head\" \"options\"]"
           ]
         },
         "mapping_rules.priority": {
@@ -245,7 +866,7 @@
           "optional": true,
           "description": "The priority of the rule when more than one rule matches a request: the higher the number, the higher the precedence. It is a 32-bit integer, from -2147483648 to 2147483647.",
           "validators": [
-            "value must be between -2147483648 and 2147483647"
+            "int64validator.betweenValidator: value must be between -2147483648 and 2147483647"
           ]
         },
         "mapping_rules.resource": {
@@ -263,7 +884,7 @@
           "optional": true,
           "description": "How `url` matches the request URL. Set to `regex` to match it as a regular expression; omit it to match `url` as a URL. The API checks that `url` is a valid URL, or a valid regular expression, only when it creates the proxy config: an update stores `url` without checking it.",
           "validators": [
-            "value must be one of: [\"regex\"]"
+            "stringvalidator.oneOfValidator: value must be one of: [\"regex\"]"
           ]
         },
         "name": {
@@ -351,7 +972,7 @@
             "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
           ],
           "validators": [
-            "value must be the key of a permitio_resource, not its ID"
+            "common.keyNotIDValidator: value must be the key of a permitio_resource, not its ID"
           ]
         },
         "object_resource_id": {
@@ -383,7 +1004,7 @@
             "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
           ],
           "validators": [
-            "value must be the key of a permitio_resource, not its ID"
+            "common.keyNotIDValidator: value must be the key of a permitio_resource, not its ID"
           ]
         },
         "subject_resource_id": {
@@ -398,6 +1019,63 @@
         }
       }
     },
+    "permitio_relationship_tuple": {
+      "version": 0,
+      "description": "Manages a relationship tuple: a relation between two resource instances, such as a folder that is the `parent` of a document. A `permitio_role_derivation` linked by the relation then gives the users who have a role on the subject instance a role on the object instance. Both instances must be in the same tenant. Permit creates an instance that the tuple names and that does not exist, which Terraform would not manage or destroy, so create the instances with `permitio_resource_instance` and refer to them. Every argument forces replacement: changing one deletes the tuple and creates a new one. See [the documentation](https://api.permit.io/v2/redoc#tag/Relationship-tuples) for more information.",
+      "import_state": true,
+      "attributes": {
+        "id": {
+          "type": "string",
+          "computed": true,
+          "description": "The ID Permit assigns to the tuple.",
+          "plan_modifiers": [
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
+          ]
+        },
+        "object": {
+          "type": "string",
+          "required": true,
+          "description": "The object instance, written `resource_key:instance_key`, such as `document:q3-summary`. Set the instance key from the `key` of a `permitio_resource_instance`, such as `\"${permitio_resource.document.key}:${permitio_resource_instance.summary.key}\"`, so that Terraform creates the instance first. Use the key, not the ID: Permit returns keys, so an ID can make the apply fail or show a change on every run. Changing it replaces the tuple.",
+          "plan_modifiers": [
+            "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
+          ],
+          "validators": [
+            "relationship_tuples.instanceReference: value must be a resource instance written resource_key:instance_key"
+          ]
+        },
+        "relation": {
+          "type": "string",
+          "required": true,
+          "description": "The key of the relation, such as `parent`: a `permitio_relation` whose `object_resource` is the object's resource and whose `subject_resource` is the subject's resource. A value that has the form of an ID, a UUID with or without its dashes, fails validation. Changing it replaces the tuple.",
+          "plan_modifiers": [
+            "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
+          ],
+          "validators": [
+            "common.keyNotIDValidator: value must be the key of a permitio_relation, not its ID"
+          ]
+        },
+        "subject": {
+          "type": "string",
+          "required": true,
+          "description": "The subject instance, written `resource_key:instance_key`, such as `folder:reports`. Set the instance key from the `key` of a `permitio_resource_instance`, such as `\"${permitio_resource.folder.key}:${permitio_resource_instance.reports.key}\"`, so that Terraform creates the instance first. Use the key, not the ID: Permit returns keys, so an ID can make the apply fail or show a change on every run. Changing it replaces the tuple.",
+          "plan_modifiers": [
+            "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
+          ],
+          "validators": [
+            "relationship_tuples.instanceReference: value must be a resource instance written resource_key:instance_key"
+          ]
+        },
+        "tenant": {
+          "type": "string",
+          "optional": true,
+          "computed": true,
+          "description": "The key of the tenant of the two instances. Leave it out to take the instances' tenant. Permit ignores it when the instances exist, so a tenant that is not their tenant's key, such as another tenant or a tenant ID, fails the apply, and the provider deletes the tuple Permit created. Changing it replaces the tuple.",
+          "plan_modifiers": [
+            "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute is configured and changes, Terraform will destroy and recreate the resource."
+          ]
+        }
+      }
+    },
     "permitio_resource": {
       "version": 0,
       "description": "Manages a resource: a type of object that your application protects, such as a document, with the actions users can take on it and the attributes that policies can check. See [the documentation](https://api.permit.io/v2/redoc#tag/Resources/operation/create_resource) for more information about resources.",
@@ -408,10 +1086,23 @@
           "required": true,
           "description": "The actions users can take on the resource, by action key, such as `read`. A top-level role grants one as the permission `resource_key:action_key`, and a role on this resource as the action key."
         },
+        "actions.attributes": {
+          "type": "string",
+          "custom_type": "jsontypes.NormalizedType",
+          "optional": true,
+          "computed": true,
+          "description": "Arbitrary attributes of the action in JSON format. A JSON object, such as `jsonencode({ risk = \"high\" })`. Differences in whitespace and key order from the object Permit returns do not show as changes. Leaving the argument out keeps the attributes the action has in Permit, including ones set outside Terraform; set it to `jsonencode({})` to clear them.",
+          "plan_modifiers": [
+            "stringplanmodifier.useStateForUnknownModifier: Once set, the value of this attribute in state will not change."
+          ],
+          "validators": [
+            "common.jsonObjectValidator: value must be a JSON object"
+          ]
+        },
         "actions.description": {
           "type": "string",
           "optional": true,
-          "description": "A description of the action."
+          "description": "A description of the action. Removing it clears the description in Permit."
         },
         "actions.id": {
           "type": "string",
@@ -434,14 +1125,14 @@
         "attributes.description": {
           "type": "string",
           "optional": true,
-          "description": "A description of the attribute."
+          "description": "A description of the attribute. Removing it clears the description in Permit."
         },
         "attributes.type": {
           "type": "string",
           "required": true,
-          "description": "The type of the attribute: `bool`, `number`, `string`, `time`, `array` or `json`.",
+          "description": "The type of the attribute: `bool`, `number`, `string`, `time`, `array`, `json`, `object` or `object_array`.",
           "validators": [
-            "value must be one of: [\"bool\" \"number\" \"string\" \"time\" \"array\" \"json\"]"
+            "common.AttributeTypeValidator: value must be one of: [\"bool\" \"number\" \"string\" \"time\" \"array\" \"json\" \"object\" \"object_array\"]"
           ]
         },
         "created_at": {
@@ -519,6 +1210,96 @@
         }
       }
     },
+    "permitio_resource_action_group": {
+      "version": 0,
+      "description": "Manages an action group of a Permit.io resource: a named set of the resource's actions that a role grants as one permission. A role lists the group by its key in `permissions`, as it lists an action: `editors` on a role of the resource, `document:editors` on a top-level role. Permit does not delete a group that a role still grants, so set the role's permissions from the group's `key` attribute: Terraform then creates the group before the role and removes the grant before it deletes the group. See [the documentation](https://api.permit.io/v2/redoc#tag/Resource-Action-Groups) for more information.",
+      "import_state": true,
+      "attributes": {
+        "actions": {
+          "type": "set(string)",
+          "required": true,
+          "description": "The keys of the resource's actions that the group holds, such as `[\"read\", \"write\"]`. An apply replaces the group's actions in Permit with this set; `[]` leaves the group empty."
+        },
+        "attributes": {
+          "type": "string",
+          "custom_type": "jsontypes.NormalizedType",
+          "optional": true,
+          "description": "Arbitrary attributes of the group in JSON format. A JSON object, such as `jsonencode({ tier = \"gold\" })`. Differences in whitespace and key order from the object Permit returns do not show as changes. Removing it clears the attributes in Permit.",
+          "validators": [
+            "common.jsonObjectValidator: value must be a JSON object"
+          ]
+        },
+        "description": {
+          "type": "string",
+          "optional": true,
+          "description": "A description of the group. Removing it clears the description in Permit."
+        },
+        "environment_id": {
+          "type": "string",
+          "computed": true,
+          "description": "The ID of the environment the group is in.",
+          "plan_modifiers": [
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
+          ]
+        },
+        "id": {
+          "type": "string",
+          "computed": true,
+          "description": "The ID Permit assigns to the action group.",
+          "plan_modifiers": [
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
+          ]
+        },
+        "key": {
+          "type": "string",
+          "required": true,
+          "description": "The key that identifies the group in its resource, and that roles list in their permissions. It holds letters, digits, `-` and `_`, and cannot be the key of an action of the resource. Changing it replaces the group; when a role grants the group, set `create_before_destroy` in the group's `lifecycle` block, so that Terraform moves the grant to the new group before it deletes the old one.",
+          "plan_modifiers": [
+            "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
+          ]
+        },
+        "name": {
+          "type": "string",
+          "required": true,
+          "description": "The name of the group."
+        },
+        "organization_id": {
+          "type": "string",
+          "computed": true,
+          "description": "The ID of the organization the group is in.",
+          "plan_modifiers": [
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
+          ]
+        },
+        "project_id": {
+          "type": "string",
+          "computed": true,
+          "description": "The ID of the project the group is in.",
+          "plan_modifiers": [
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
+          ]
+        },
+        "resource": {
+          "type": "string",
+          "required": true,
+          "description": "The key of the resource the group belongs to, such as `document`. A value that has the form of an ID, a UUID with or without its dashes, fails validation. Changing it replaces the group.",
+          "plan_modifiers": [
+            "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
+          ],
+          "validators": [
+            "common.keyNotIDValidator: value must be the key of a permitio_resource, not its ID"
+          ]
+        },
+        "resource_id": {
+          "type": "string",
+          "computed": true,
+          "description": "The ID of the resource the group belongs to.",
+          "plan_modifiers": [
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
+          ]
+        }
+      }
+    },
     "permitio_resource_instance": {
       "version": 0,
       "description": "Manages a Permit.io resource instance. Resource instances represent specific objects of a resource type (e.g., a specific document, project, or folder). See [the documentation](https://api.permit.io/v2/redoc#tag/Resource-Instances) for more information.",
@@ -530,7 +1311,7 @@
           "optional": true,
           "description": "Arbitrary resource instance attributes in JSON format that will be used to enforce attribute-based access control policies. A JSON object, such as `jsonencode({ pages = 12 })`. Differences in whitespace and key order from the object Permit returns do not show as changes. Leaving the argument out means the instance has no attributes, so removing it clears them in Permit.",
           "validators": [
-            "value must be a JSON object"
+            "common.jsonObjectValidator: value must be a JSON object"
           ]
         },
         "created_at": {
@@ -589,7 +1370,7 @@
             "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
           ],
           "validators": [
-            "value must be the key of a permitio_resource, not its ID"
+            "common.keyNotIDValidator: value must be the key of a permitio_resource, not its ID"
           ]
         },
         "resource_id": {
@@ -668,7 +1449,7 @@
             "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
           ],
           "validators": [
-            "value must be the key of a permitio_resource, not its ID"
+            "common.keyNotIDValidator: value must be the key of a permitio_resource, not its ID"
           ]
         },
         "resource_instance": {
@@ -687,7 +1468,7 @@
             "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
           ],
           "validators": [
-            "value must be the key of a permitio_role, not its ID"
+            "common.keyNotIDValidator: value must be the key of a permitio_role, not its ID"
           ]
         },
         "tenant": {
@@ -720,7 +1501,7 @@
           "required": true,
           "description": "a boolean expression that consists of multiple conditions, with and/or logic. A JSON object, such as `jsonencode({ allOf = [...] })`. Differences in whitespace and key order from the object Permit returns do not show as changes once Terraform has applied the configuration. When the state holds the object as Permit returns it, as after an import, a configuration formatted differently shows one in-place update that sends the same object.",
           "validators": [
-            "value must be a JSON object"
+            "common.jsonObjectValidator: value must be a JSON object"
           ]
         },
         "description": {
@@ -768,7 +1549,7 @@
         "parent_id": {
           "type": "string",
           "optional": true,
-          "description": "The parent condition set id. Allows creating a nested condition set hierarchy. A plan that removes it from a set that has a parent fails unless the plan also replaces the set: the provider cannot detach a set from its parent in place. To remove it from such a set, run `terraform taint` on the set and apply: Terraform replaces the set, which deletes its condition set rules. `terraform apply -replace` fails with the same error."
+          "description": "The parent condition set id. Allows creating a nested condition set hierarchy. Removing it detaches the set from its parent in place, including a parent set outside Terraform."
         },
         "project_id": {
           "type": "string",
@@ -790,6 +1571,19 @@
       "description": "Manages a role: a top-level role, or with `resource` a role on that resource. See [the documentation](https://api.permit.io/v2/redoc#tag/Roles/operation/create_role) for more information about roles.\n You can also read about Resource Roles [here](https://api.permit.io/v2/redoc#tag/Resource-Roles/operation/create_resource_role).",
       "import_state": true,
       "attributes": {
+        "attributes": {
+          "type": "string",
+          "custom_type": "jsontypes.NormalizedType",
+          "optional": true,
+          "computed": true,
+          "description": "Arbitrary attributes of the role in JSON format. A JSON object, such as `jsonencode({ tier = \"gold\" })`. Differences in whitespace and key order from the object Permit returns do not show as changes. Leaving the argument out keeps the attributes the role has in Permit, including ones set outside Terraform; set it to `jsonencode({})` to clear them.",
+          "plan_modifiers": [
+            "stringplanmodifier.useStateForUnknownModifier: Once set, the value of this attribute in state will not change."
+          ],
+          "validators": [
+            "common.jsonObjectValidator: value must be a JSON object"
+          ]
+        },
         "created_at": {
           "type": "string",
           "computed": true,
@@ -854,7 +1648,7 @@
           "type": "set(string)",
           "optional": true,
           "computed": true,
-          "description": "The permissions the role grants: `resource_key:action_key` pairs for a top-level role, such as `document:read`, and action keys of `resource` for a resource role, such as `read`. An action group, which the provider doesn't manage, is listed by its key the same way: `document:editors` on a top-level role, `editors` on a resource role. When set, it is the role's full set of permissions: the apply removes any permission or action group the role has in Permit that it doesn't list, including one granted outside Terraform. Leaving it out keeps the permissions the role has; set it to `[]` to remove them all.",
+          "description": "The permissions the role grants: `resource_key:action_key` pairs for a top-level role, such as `document:read`, and action keys of `resource` for a resource role, such as `read`. An action group, such as a `permitio_resource_action_group`, is listed by its key the same way: `document:editors` on a top-level role, `editors` on a resource role. When set, it is the role's full set of permissions: the apply removes any permission or action group the role has in Permit that it doesn't list, including one granted outside Terraform. Leaving it out keeps the permissions the role has; set it to `[]` to remove them all.",
           "plan_modifiers": [
             "setplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
           ]
@@ -940,7 +1734,7 @@
             "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
           ],
           "validators": [
-            "value must be the key of a permitio_role, not its ID"
+            "common.keyNotIDValidator: value must be the key of a permitio_role, not its ID"
           ]
         },
         "tenant": {
@@ -963,7 +1757,7 @@
     },
     "permitio_role_derivation": {
       "version": 0,
-      "description": "Grants `to_role` on `resource` to every user who has `role` on an `on_resource` instance linked by the `linked_by` relation. For example, `role = \"manager\"`, `on_resource = \"folder\"`, `to_role = \"editor\"`, `resource = \"file\"` and `linked_by = \"parent\"` make folder managers editors of the files in their folders. Every argument forces replacement: changing one removes the derivation and creates a new one. See [the documentation](https://api.permit.io/v2/redoc#tag/Implicit-Grants/operation/create_implicit_grant) for more information on role derivations.",
+      "description": "Grants `to_role` on `resource` to every user who has `role` on an `on_resource` instance linked by the `linked_by` relation. For example, `role = \"manager\"`, `on_resource = \"folder\"`, `to_role = \"editor\"`, `resource = \"file\"` and `linked_by = \"parent\"` make folder managers editors of the files in their folders. Every argument forces replacement: changing one removes the derivation and creates a new one. To set the conditions under which the derivations that grant a role apply, use `permitio_role_derivation_conditions`. See [the documentation](https://api.permit.io/v2/redoc#tag/Implicit-Grants/operation/create_implicit_grant) for more information on role derivations.",
       "import_state": true,
       "attributes": {
         "linked_by": {
@@ -974,7 +1768,7 @@
             "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
           ],
           "validators": [
-            "value must be the key of a permitio_relation, not its ID"
+            "common.keyNotIDValidator: value must be the key of a permitio_relation, not its ID"
           ]
         },
         "on_resource": {
@@ -985,7 +1779,7 @@
             "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
           ],
           "validators": [
-            "value must be the key of a permitio_resource, not its ID"
+            "common.keyNotIDValidator: value must be the key of a permitio_resource, not its ID"
           ]
         },
         "resource": {
@@ -996,7 +1790,7 @@
             "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
           ],
           "validators": [
-            "value must be the key of a permitio_resource, not its ID"
+            "common.keyNotIDValidator: value must be the key of a permitio_resource, not its ID"
           ]
         },
         "role": {
@@ -1007,7 +1801,7 @@
             "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
           ],
           "validators": [
-            "value must be the key of a permitio_role, not its ID"
+            "common.keyNotIDValidator: value must be the key of a permitio_role, not its ID"
           ]
         },
         "to_role": {
@@ -1018,7 +1812,41 @@
             "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
           ],
           "validators": [
-            "value must be the key of a permitio_role, not its ID"
+            "common.keyNotIDValidator: value must be the key of a permitio_role, not its ID"
+          ]
+        }
+      }
+    },
+    "permitio_role_derivation_conditions": {
+      "version": 0,
+      "description": "Sets the conditions under which the role derivations that grant a role apply. Permit keeps the conditions on the granted role, `role` on `resource`, and applies them to every `permitio_role_derivation` whose `resource` and `to_role` name that role, so a configuration sets them once per role, with this resource. Permit keeps conditions only for a role that a role derivation grants: list a `permitio_role_derivation` that grants the role in `depends_on`, so that Terraform creates the derivation first and destroys it after the conditions. Destroying this resource sets `no_direct_roles_on_object` back to `false`, Permit's default. See [the documentation](https://api.permit.io/v2/redoc#tag/Implicit-Grants/operation/update_implicit_grants_conditions) for more information.",
+      "import_state": true,
+      "attributes": {
+        "no_direct_roles_on_object": {
+          "type": "bool",
+          "required": true,
+          "description": "When `true`, a user who has a role assigned directly on an instance of `resource` does not get `role` on that instance through a role derivation: the direct assignment takes precedence. When `false`, Permit's default, the derivations grant `role` whether or not the user has a direct role on the instance."
+        },
+        "resource": {
+          "type": "string",
+          "required": true,
+          "description": "The key of the resource that `role` belongs to: the `resource` of the role derivations that grant it. A value that has the form of an ID, a UUID with or without its dashes, fails validation. Changing it replaces the conditions.",
+          "plan_modifiers": [
+            "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
+          ],
+          "validators": [
+            "common.keyNotIDValidator: value must be the key of a permitio_resource, not its ID"
+          ]
+        },
+        "role": {
+          "type": "string",
+          "required": true,
+          "description": "The key of the role that the derivations grant: their `to_role`. A value that has the form of an ID, a UUID with or without its dashes, fails validation. Changing it replaces the conditions.",
+          "plan_modifiers": [
+            "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
+          ],
+          "validators": [
+            "common.keyNotIDValidator: value must be the key of a permitio_role, not its ID"
           ]
         }
       }
@@ -1034,7 +1862,7 @@
           "optional": true,
           "description": "Arbitrary tenant attributes in JSON format that will be used to enforce attribute-based access control policies. A JSON object, such as `jsonencode({ tier = \"gold\" })`. Differences in whitespace and key order from the object Permit returns do not show as changes. Leaving the argument out means the tenant has no attributes, so removing it clears them in Permit.",
           "validators": [
-            "value must be a JSON object"
+            "common.jsonObjectValidator: value must be a JSON object"
           ]
         },
         "created_at": {
@@ -1049,7 +1877,7 @@
           "type": "string",
           "optional": true,
           "computed": true,
-          "description": "A description of the object; leaving it out keeps the one in Permit."
+          "description": "A description of the tenant. Leaving it out keeps the one in Permit; set it to `\"\"` to clear it."
         },
         "environment_id": {
           "type": "string",
@@ -1105,6 +1933,84 @@
           "type": "string",
           "computed": true,
           "description": "The update timestamp. This is a timestamp for when the object was last updated. "
+        }
+      }
+    },
+    "permitio_user": {
+      "version": 0,
+      "description": "Manages a user in the Permit.io environment, such as a service account or a test user. Roles are not an argument of the user: assign them with `permitio_role_assignment` or `permitio_resource_instance_role_assignment`, and set their `user` from the user's `key` attribute, so that Terraform creates the user before its assignments. Destroying the user also removes its role assignments and its membership in every tenant. When an application also syncs the user, such as with an SDK's `sync_user`, its changes are changes made outside Terraform: the next apply sets the user back to the configuration. Creating a user whose key already exists in Permit fails; import the user instead. See [the documentation](https://api.permit.io/v2/redoc#tag/Users) for more information.",
+      "import_state": true,
+      "attributes": {
+        "attributes": {
+          "type": "string",
+          "custom_type": "jsontypes.NormalizedType",
+          "optional": true,
+          "description": "Arbitrary attributes of the user in JSON format, which ABAC rules and user sets can match on. A JSON object, such as `jsonencode({ department = \"finance\" })`. Differences in whitespace and key order from the object Permit returns do not show as changes. An apply replaces the user's attributes in Permit with this object; removing it clears them.",
+          "validators": [
+            "common.jsonObjectValidator: value must be a JSON object"
+          ]
+        },
+        "email": {
+          "type": "string",
+          "optional": true,
+          "description": "The user's email address, such as `jane@example.com`. Write it as Permit stores it: the bare address, without a display name or spaces around it, with the domain in lowercase and in Unicode rather than its `xn--` form. The provider checks the form of the address only: Permit can still reject an address at apply, such as one with two dots in a row. Removing it clears the email in Permit.",
+          "validators": [
+            "users.emailValidator: value must be a bare email address with a lowercase domain"
+          ]
+        },
+        "environment_id": {
+          "type": "string",
+          "computed": true,
+          "description": "The ID of the environment the user is in.",
+          "plan_modifiers": [
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
+          ]
+        },
+        "first_name": {
+          "type": "string",
+          "optional": true,
+          "description": "The user's first name. Removing it clears the first name in Permit."
+        },
+        "id": {
+          "type": "string",
+          "computed": true,
+          "description": "The ID Permit assigns to the user.",
+          "plan_modifiers": [
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
+          ]
+        },
+        "key": {
+          "type": "string",
+          "required": true,
+          "description": "The key that identifies the user, such as an email address or the ID your identity provider gives the user. It holds letters, digits, `|`, `@`, `+`, `-`, `.` and `_`, and is not `.` or `..`. Changing it replaces the user, which removes its role assignments.",
+          "plan_modifiers": [
+            "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
+          ],
+          "validators": [
+            "stringvalidator.noneOfValidator: value must be none of: [\".\" \"..\"]",
+            "stringvalidator.regexMatchesValidator: must hold only letters, digits, |, @, +, -, . and _"
+          ]
+        },
+        "last_name": {
+          "type": "string",
+          "optional": true,
+          "description": "The user's last name. Removing it clears the last name in Permit."
+        },
+        "organization_id": {
+          "type": "string",
+          "computed": true,
+          "description": "The ID of the organization the user is in.",
+          "plan_modifiers": [
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
+          ]
+        },
+        "project_id": {
+          "type": "string",
+          "computed": true,
+          "description": "The ID of the project the user is in.",
+          "plan_modifiers": [
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
+          ]
         }
       }
     },
@@ -1183,9 +2089,9 @@
         "type": {
           "type": "string",
           "required": true,
-          "description": "The type of the attribute: `bool`, `number`, `string`, `time`, `array` or `json`.",
+          "description": "The type of the attribute: `bool`, `number`, `string`, `time`, `array`, `json`, `object` or `object_array`.",
           "validators": [
-            "value must be one of: [\"bool\" \"number\" \"string\" \"time\" \"array\" \"json\"]"
+            "common.AttributeTypeValidator: value must be one of: [\"bool\" \"number\" \"string\" \"time\" \"array\" \"json\" \"object\" \"object_array\"]"
           ]
         },
         "updated_at": {
@@ -1198,7 +2104,6 @@
     "permitio_user_set": {
       "version": 0,
       "description": "Manages a user set: a condition set that selects users by their attributes, for use in a `permitio_condition_set_rule`. See [our documentation](https://api.permit.io/v2/redoc#tag/Condition-Sets/operation/create_condition_set) for more information on condition sets.",
-      "modify_plan": true,
       "import_state": true,
       "attributes": {
         "conditions": {
@@ -1207,7 +2112,7 @@
           "required": true,
           "description": "a boolean expression that consists of multiple conditions, with and/or logic. A JSON object, such as `jsonencode({ allOf = [...] })`. Differences in whitespace and key order from the object Permit returns do not show as changes once Terraform has applied the configuration. When the state holds the object as Permit returns it, as after an import, a configuration formatted differently shows one in-place update that sends the same object.",
           "validators": [
-            "value must be a JSON object"
+            "common.jsonObjectValidator: value must be a JSON object"
           ]
         },
         "description": {
@@ -1255,7 +2160,7 @@
         "parent_id": {
           "type": "string",
           "optional": true,
-          "description": "The parent condition set id. Allows creating a nested condition set hierarchy. A plan that removes it from a set that has a parent fails unless the plan also replaces the set: the provider cannot detach a set from its parent in place. To remove it from such a set, run `terraform taint` on the set and apply: Terraform replaces the set, which deletes its condition set rules. `terraform apply -replace` fails with the same error."
+          "description": "The parent condition set id. Allows creating a nested condition set hierarchy. Removing it detaches the set from its parent in place, including a parent set outside Terraform."
         },
         "project_id": {
           "type": "string",
@@ -1336,6 +2241,39 @@
         }
       }
     },
+    "permitio_environment_api_key": {
+      "version": 0,
+      "description": "Reads the API key that Permit makes for each environment, which the environment's PDPs use, such as to deploy a PDP for an environment that the configuration creates. The key's secret is stored in plain text in the Terraform state: keep the state where only those who may use the key can read it. The provider's API key must cover the environment: a key of its organization, of its project or of the environment itself. See [the documentation](https://api.permit.io/v2/redoc#tag/API-Keys) for more information.",
+      "attributes": {
+        "environment": {
+          "type": "string",
+          "required": true,
+          "description": "The key or ID of the environment, such as `permitio_environment.staging.key`. Must not be empty.",
+          "validators": [
+            "stringvalidator.lengthAtLeastValidator: string length must be at least 1"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "computed": true,
+          "description": "The ID of the environment's API key."
+        },
+        "project": {
+          "type": "string",
+          "optional": true,
+          "description": "The key or ID of the environment's project. Defaults to the provider's project: the project of its API key, or the one its `project` argument names. With an organization-level API key and no `project` in the provider, it is required. Must not be empty.",
+          "validators": [
+            "stringvalidator.lengthAtLeastValidator: string length must be at least 1"
+          ]
+        },
+        "secret": {
+          "type": "string",
+          "computed": true,
+          "sensitive": true,
+          "description": "The secret of the environment's API key, which a PDP of the environment sends to authenticate. It is stored in plain text in the state."
+        }
+      }
+    },
     "permitio_resource": {
       "version": 0,
       "description": "Reads a resource by its key, with its actions and attributes, such as one that Terraform does not manage. Only `key` selects the resource; every other attribute holds what Permit returns.",
@@ -1345,6 +2283,13 @@
           "optional": true,
           "computed": true,
           "description": "The actions of the resource, by action key. Setting it does not filter the lookup: Permit's value replaces it."
+        },
+        "actions.attributes": {
+          "type": "string",
+          "custom_type": "jsontypes.NormalizedType",
+          "optional": true,
+          "computed": true,
+          "description": "The attributes of the action as a JSON object, or null when it has none."
         },
         "actions.description": {
           "type": "string",
@@ -1378,9 +2323,9 @@
         "attributes.type": {
           "type": "string",
           "required": true,
-          "description": "The type of the attribute: `bool`, `number`, `string`, `time`, `array` or `json`.",
+          "description": "The type of the attribute: `bool`, `number`, `string`, `time`, `array`, `json`, `object` or `object_array`.",
           "validators": [
-            "value must be one of: [\"bool\" \"number\" \"string\" \"time\" \"array\" \"json\"]"
+            "common.AttributeTypeValidator: value must be one of: [\"bool\" \"number\" \"string\" \"time\" \"array\" \"json\" \"object\" \"object_array\"]"
           ]
         },
         "created_at": {
@@ -1442,6 +2387,13 @@
       "version": 0,
       "description": "Reads a role by its key: a top-level role, or with `resource` a role on that resource. Only `key` and `resource` select the role; every other attribute holds what Permit returns.",
       "attributes": {
+        "attributes": {
+          "type": "string",
+          "custom_type": "jsontypes.NormalizedType",
+          "optional": true,
+          "computed": true,
+          "description": "The attributes of the role as a JSON object, or null when it has none. Setting it does not filter the lookup: Permit's value replaces it."
+        },
         "created_at": {
           "type": "string",
           "computed": true,

@@ -74,38 +74,36 @@ func TestUnpackBinariesNeedsAnArchive(t *testing.T) {
 	}
 }
 
-func TestCompareChecksumsPassesWhenTheScannedBuildIsTheReleasedBuild(t *testing.T) {
-	dir := t.TempDir()
-	sums := writeFile(t, dir, "SHA256SUMS", "abc  one.zip\n")
-	checked := filepath.Join(dir, "checked")
-	got := run(t, "", "release-compare-checksums.sh", map[string]string{
-		"CHECKED_SUMS": "abc  one.zip",
-	}, sums, checked)
-	if got.code != 0 {
-		t.Fatalf("exit %d, want 0", got.code)
+// TestCompareChecksums compares the released SHA256SUMS with the checksums of the
+// scanned build: they pass when they are the same, fail with exit 1 when the
+// builds differ, and exit 2 when there is no scanned checksum to compare.
+func TestCompareChecksums(t *testing.T) {
+	tests := []struct {
+		name, sums, checked string
+		wantCode            int
+		wantStdout          string
+	}{
+		{name: "same build", sums: "abc  one.zip\n", checked: "abc  one.zip"},
+		{
+			name: "builds differ", sums: "def  one.zip\n", checked: "abc  one.zip", wantCode: 1,
+			wantStdout: "The signed build differs from the build that was scanned.",
+		},
+		{
+			name: "no scanned checksum", sums: "abc  one.zip\n", checked: "", wantCode: 2,
+			wantStdout: "passed on no checksums",
+		},
 	}
-}
-
-func TestCompareChecksumsFailsWhenTheBuildsDiffer(t *testing.T) {
-	dir := t.TempDir()
-	sums := writeFile(t, dir, "SHA256SUMS", "def  one.zip\n")
-	got := run(t, "", "release-compare-checksums.sh", map[string]string{
-		"CHECKED_SUMS": "abc  one.zip",
-	}, sums, filepath.Join(dir, "checked"))
-	if got.code != 1 {
-		t.Fatalf("exit %d, want 1", got.code)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			sums := writeFile(t, dir, "SHA256SUMS", tt.sums)
+			got := run(t, "", "release-compare-checksums.sh", map[string]string{
+				"CHECKED_SUMS": tt.checked,
+			}, sums, filepath.Join(dir, "checked"))
+			if got.code != tt.wantCode {
+				t.Fatalf("exit %d, want %d", got.code, tt.wantCode)
+			}
+			assertContains(t, got.stdout, tt.wantStdout)
+		})
 	}
-	assertContains(t, got.stdout, "The signed build differs from the build that was scanned.")
-}
-
-func TestCompareChecksumsFailsWithoutAScannedChecksum(t *testing.T) {
-	dir := t.TempDir()
-	sums := writeFile(t, dir, "SHA256SUMS", "abc  one.zip\n")
-	got := run(t, "", "release-compare-checksums.sh", map[string]string{
-		"CHECKED_SUMS": "",
-	}, sums, filepath.Join(dir, "checked"))
-	if got.code != 2 {
-		t.Fatalf("exit %d, want 2", got.code)
-	}
-	assertContains(t, got.stdout, "passed on no checksums")
 }

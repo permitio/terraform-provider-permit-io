@@ -17,8 +17,8 @@ const schemaGoldenPath = "testdata/provider-schema.json"
 // with provider.go and the golden file, so that regenerating the golden file cannot
 // drop a resource or data source unnoticed.
 const (
-	wantResourceCount   = 14
-	wantDataSourceCount = 5
+	wantResourceCount   = 26
+	wantDataSourceCount = 6
 )
 
 var updateSchemaGolden = flag.Bool("update", false,

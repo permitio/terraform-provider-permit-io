@@ -1,0 +1,22 @@
+{
+  "mode": "source",
+  "result": "pass",
+  "exit_code": 0,
+  "scans_complete": 1,
+  "scans_total": 1,
+  "to_fix": [],
+  "accepted": [
+    {
+      "id": "GO-2026-5932",
+      "module": "golang.org/x/crypto",
+      "version": "v0.57.0",
+      "fixed": "",
+      "summary": "The golang.org/x/crypto/openpgp package is unmaintained, unsafe by design, and has known security issues",
+      "level": "required",
+      "reason": "openpgp is not imported by any package"
+    }
+  ],
+  "stale": [],
+  "problems": [],
+  "unlisted": false
+}

@@ -12,9 +12,10 @@ const (
 )
 
 // ResourceRelations serves the relation operations permitio_relation calls on
-// the relation's object resource: create, and get and delete by key or ID. The
-// subject resource in a create body may be a key or an ID; the fake returns keys
-// and IDs for both resources, as the API does.
+// the relation's object resource: create, and get and delete by key or ID. A
+// create refuses a key that does not match the spec's pattern. The subject resource
+// in a create body may be a key or an ID; the fake returns keys and IDs for both
+// resources, as the API does.
 var ResourceRelations = Routes{
 	{"POST " + relationsPattern, "ResourceRelations.Create", (*Server).createRelation},
 	{"GET " + relationPattern, "ResourceRelations.Get", (*Server).getRelation},
@@ -27,9 +28,11 @@ func (s *Server) createRelation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	key := str(body, "key")
-	if key == "" || str(body, "name") == "" || str(body, "subject_resource") == "" {
+	if !apiKeyForm.MatchString(key) || str(body, "name") == "" ||
+		str(body, "subject_resource") == "" {
 		s.writeError(w, http.StatusUnprocessableEntity, "UNPROCESSABLE_ENTITY",
-			"key, name and subject_resource are required")
+			"key, name and subject_resource are required, and key holds only letters, "+
+				"digits, - and _")
 		return
 	}
 	s.mu.Lock()

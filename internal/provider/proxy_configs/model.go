@@ -2,6 +2,8 @@ package proxy_configs
 
 import (
 	"context"
+	"fmt"
+
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/permitio/permit-golang/pkg/models"
@@ -41,8 +43,35 @@ type proxyConfigModel struct {
 // API key that may not update the proxy config.
 const maskedSecret = "********"
 
-func (model *proxyConfigModel) toProxyConfigCreate(ctx context.Context) (models.ProxyConfigCreate, error) {
-	authMech := models.AuthMechanism(model.AuthMechanism.ValueString())
+// proxyConfigCreate is the body of a proxy config create.
+type proxyConfigCreate struct {
+	Key           string `json:"key"`
+	Name          string `json:"name"`
+	AuthMechanism string `json:"auth_mechanism"`
+	// Secret is a string for Bearer and Basic, and an object of header values for
+	// Headers.
+	Secret       any                  `json:"secret"`
+	MappingRules []models.MappingRule `json:"mapping_rules"`
+}
+
+// ProxyConfigRead is a proxy config as the API returns it to the create, get and
+// update the provider sends. It is exported for apicoverage, which decodes the
+// spec's responses of those operations into it.
+type ProxyConfigRead struct {
+	ID             string `json:"id"`
+	OrganizationID string `json:"organization_id"`
+	ProjectID      string `json:"project_id"`
+	EnvironmentID  string `json:"environment_id"`
+	Key            string `json:"key"`
+	Name           string `json:"name"`
+	// AuthMechanism is nil when the API returns null, which means Bearer.
+	AuthMechanism *string `json:"auth_mechanism"`
+	// Secret is a string, an object of header values or nil; see readSecret.
+	Secret       any                  `json:"secret"`
+	MappingRules []models.MappingRule `json:"mapping_rules"`
+}
+
+func (model *proxyConfigModel) toProxyConfigCreate(ctx context.Context) (proxyConfigCreate, error) {
 	mappingRules := make([]models.MappingRule, len(model.MappingRules))
 
 	for i, rule := range model.MappingRules {
@@ -71,14 +100,14 @@ func (model *proxyConfigModel) toProxyConfigCreate(ctx context.Context) (models.
 				tfValue, err := headerValue.ToTerraformValue(ctx)
 
 				if err != nil {
-					return models.ProxyConfigCreate{}, err
+					return proxyConfigCreate{}, err
 				}
 
 				var strValue string
 				err = tfValue.As(&strValue)
 
 				if err != nil {
-					return models.ProxyConfigCreate{}, err
+					return proxyConfigCreate{}, err
 				}
 
 				headers[headerKey] = strValue
@@ -88,37 +117,49 @@ func (model *proxyConfigModel) toProxyConfigCreate(ctx context.Context) (models.
 		}
 	}
 
-	proxyConfigCreate := models.ProxyConfigCreate{
+	return proxyConfigCreate{
 		Key:           model.Key.ValueString(),
 		Name:          model.Name.ValueString(),
-		AuthMechanism: &authMech,
+		AuthMechanism: model.AuthMechanism.ValueString(),
+		Secret:        model.secret(),
 		MappingRules:  mappingRules,
-	}
-
-	// A plan always has auth_secret, which is required.
-	if model.AuthSecret != nil {
-		switch models.AuthMechanism(model.AuthMechanism.ValueString()) {
-		case models.BASIC:
-			proxyConfigCreate.Secret = model.AuthSecret.Basic.ValueString()
-		case models.BEARER:
-			proxyConfigCreate.Secret = model.AuthSecret.Bearer.ValueString()
-		}
-	}
-
-	return proxyConfigCreate, nil
+	}, nil
 }
 
-// proxyConfigPatch is the body of a proxy config update. The API rejects an update
-// without the secret, and takes a missing auth_mechanism as Bearer, so the body
-// always has both. The API merges the mapping rules of an update into the stored
-// ones by url and http_method, in the order sent: it removes the stored rule with
-// the pair of a removedMappingRule, replaces the stored rule with the pair of any
-// other rule in its place or adds that rule at the end, and keeps every stored
-// rule the update does not name.
+// secret returns the secret that auth_mechanism names, as the API takes it: the
+// string of auth_secret.bearer or auth_secret.basic, or the header values of
+// auth_secret.headers. A plan always has auth_secret, which is required.
+func (model *proxyConfigModel) secret() any {
+	if model.AuthSecret == nil {
+		return nil
+	}
+	switch models.AuthMechanism(model.AuthMechanism.ValueString()) {
+	case models.BASIC:
+		return model.AuthSecret.Basic.ValueString()
+	case models.BEARER:
+		return model.AuthSecret.Bearer.ValueString()
+	case models.HEADERS:
+		headers := make(map[string]string, len(model.AuthSecret.Headers))
+		for name, value := range model.AuthSecret.Headers {
+			headers[name] = value.ValueString()
+		}
+		return headers
+	}
+	return nil
+}
+
+// proxyConfigPatch is the body of a proxy config update. It always has the secret
+// and the auth_mechanism: the API takes a missing auth_mechanism as Bearer, the
+// spec's default, and whether it accepts an update without the secret, which the
+// spec marks optional, is unconfirmed. The API merges the mapping rules of an
+// update into the stored ones by url and http_method, in the order sent: it
+// removes the stored rule with the pair of a removedMappingRule, replaces the
+// stored rule with the pair of any other rule in its place or adds that rule at
+// the end, and keeps every stored rule the update does not name.
 type proxyConfigPatch struct {
 	Name          string `json:"name"`
 	AuthMechanism string `json:"auth_mechanism"`
-	Secret        string `json:"secret"`
+	Secret        any    `json:"secret"`
 	// MappingRules holds a removedMappingRule for each rule the API holds and then
 	// a models.MappingRule for each planned rule, so the API ends up with the
 	// planned rules in the planned order. It is never nil: the API rejects null.
@@ -170,7 +211,7 @@ func (model *proxyConfigModel) toProxyConfigPatch(
 
 	return proxyConfigPatch{
 		Name:          created.Name,
-		AuthMechanism: model.AuthMechanism.ValueString(),
+		AuthMechanism: created.AuthMechanism,
 		Secret:        created.Secret,
 		MappingRules:  rules,
 	}, nil
@@ -218,39 +259,48 @@ func orderMappingRules(rules, want []mappingRuleModel) []mappingRuleModel {
 	return ordered
 }
 
+// secretMasked reports whether the API returned the secret masked, as it does to
+// an API key that may not update the proxy config.
+func (read *ProxyConfigRead) secretMasked() bool {
+	secret, ok := read.Secret.(string)
+	return ok && secret == maskedSecret
+}
+
 // fromProxyConfigRead sets the model to the proxy config the API returned. When
 // the API returns the secret masked, the model keeps known, the auth_secret that
-// Terraform has, which is nil when Terraform has none.
+// Terraform has, which is nil when Terraform has none. When the API returns no
+// secret, the model has no auth_secret, so the next plan sends the secret. It fails
+// when the API returns an auth mechanism the provider does not know, or a secret
+// whose form does not fit the auth mechanism.
 func (model *proxyConfigModel) fromProxyConfigRead(
-	sdkModel *models.ProxyConfigRead, known *authSecretModel,
-) {
-	model.Id = types.StringValue(sdkModel.Id)
-	model.OrganizationId = types.StringValue(sdkModel.OrganizationId)
-	model.ProjectId = types.StringValue(sdkModel.ProjectId)
-	model.EnvironmentId = types.StringValue(sdkModel.EnvironmentId)
-	model.Key = types.StringValue(sdkModel.Key)
-	model.Name = types.StringValue(sdkModel.Name)
+	read *ProxyConfigRead, known *authSecretModel,
+) error {
+	model.Id = types.StringValue(read.ID)
+	model.OrganizationId = types.StringValue(read.OrganizationID)
+	model.ProjectId = types.StringValue(read.ProjectID)
+	model.EnvironmentId = types.StringValue(read.EnvironmentID)
+	model.Key = types.StringValue(read.Key)
+	model.Name = types.StringValue(read.Name)
 	// A response without auth_mechanism has the API's default, Bearer.
 	authMechanism := models.BEARER
-	if sdkModel.AuthMechanism != nil {
-		authMechanism = *sdkModel.AuthMechanism
+	if read.AuthMechanism != nil {
+		authMechanism = models.AuthMechanism(*read.AuthMechanism)
+	}
+	if !authMechanism.IsValid() {
+		return fmt.Errorf("the API returned the auth_mechanism %q, which is not one of %q",
+			authMechanism, models.AllowedAuthMechanismEnumValues)
 	}
 	model.AuthMechanism = types.StringValue(string(authMechanism))
 
-	model.AuthSecret = known
-	if sdkModel.Secret != maskedSecret {
-		model.AuthSecret = &authSecretModel{}
-		switch authMechanism {
-		case models.BASIC:
-			model.AuthSecret.Basic = types.StringValue(sdkModel.Secret)
-		case models.BEARER:
-			model.AuthSecret.Bearer = types.StringValue(sdkModel.Secret)
-		}
+	secret, err := readSecret(authMechanism, read.Secret, known)
+	if err != nil {
+		return err
 	}
+	model.AuthSecret = secret
 
-	resultRules := make([]mappingRuleModel, len(sdkModel.MappingRules))
+	resultRules := make([]mappingRuleModel, len(read.MappingRules))
 
-	for i, rule := range sdkModel.MappingRules {
+	for i, rule := range read.MappingRules {
 		resultRules[i] = mappingRuleModel{
 			Url:        types.StringValue(rule.Url),
 			HttpMethod: types.StringValue(string(rule.HttpMethod)),
@@ -290,4 +340,54 @@ func (model *proxyConfigModel) fromProxyConfigRead(
 	}
 
 	model.MappingRules = resultRules
+	return nil
+}
+
+// readSecret returns the auth_secret of a proxy config with mechanism whose
+// secret the API returned as secret, decoded from JSON: a string for Bearer and
+// Basic, and an object of header values for Headers. It returns known when the API
+// returns the secret masked, as it does to an API key that may not update the
+// proxy config, and nil when the API returns it null or not at all, as for a
+// proxy config that has no secret. Its errors never quote the secret.
+func readSecret(
+	mechanism models.AuthMechanism, secret any, known *authSecretModel,
+) (*authSecretModel, error) {
+	switch value := secret.(type) {
+	case nil:
+		return nil, nil
+	case string:
+		if value == maskedSecret {
+			return known, nil
+		}
+		switch mechanism {
+		case models.BASIC:
+			return &authSecretModel{Basic: types.StringValue(value)}, nil
+		case models.BEARER:
+			return &authSecretModel{Bearer: types.StringValue(value)}, nil
+		}
+	case map[string]any:
+		if mechanism != models.HEADERS {
+			break
+		}
+		headers := make(map[string]types.String, len(value))
+		for name, headerValue := range value {
+			text, ok := headerValue.(string)
+			if !ok {
+				return nil, fmt.Errorf("the API returned the Headers secret with a value of "+
+					"header %q that is not a string", name)
+			}
+			headers[name] = types.StringValue(text)
+		}
+		return &authSecretModel{Headers: headers}, nil
+	}
+	return nil, fmt.Errorf("the API returned a secret of the wrong form for the auth_mechanism "+
+		"%s, which takes %s", mechanism, secretForm(mechanism))
+}
+
+// secretForm says what form of secret the API takes for mechanism.
+func secretForm(mechanism models.AuthMechanism) string {
+	if mechanism == models.HEADERS {
+		return "an object of header values"
+	}
+	return "a string"
 }

@@ -419,12 +419,11 @@ resource "permitio_user_set" %[1]q {
 `, key, argument)
 }
 
-// TestUserSetParentCannotBeRemoved checks that a plan that removes parent_id from a
-// set that has a parent fails, and sends nothing. The API detaches a set only when
-// an update sends a null parent_id, which the Go SDK cannot send, so an apply would
-// have kept the parent while the state said there was none. It also checks the
-// remedy the error names: a tainted set is replaced without a parent.
-func TestUserSetParentCannotBeRemoved(t *testing.T) {
+// TestUserSetParentRemovalDetachesIt checks that a plan that removes parent_id from
+// a set that has a parent updates the set in place, and that the update sends
+// parent_id as null, which detaches the set in Permit, so the next plan is empty.
+// Adding parent_id back sends the parent again.
+func TestUserSetParentRemovalDetachesIt(t *testing.T) {
 	m := mockpermit.New(t, mockpermit.ConditionSets)
 	const (
 		child  = "permitio_user_set.interns"
@@ -435,6 +434,12 @@ func TestUserSetParentCannotBeRemoved(t *testing.T) {
 	if withoutParent == employeesConfig {
 		t.Fatal("DID NOT RUN: employeesConfig has no parent_id to remove")
 	}
+	internsBody := func(parentID string) string {
+		return `{"name": "Interns", "description": "Employees on an internship",
+			"conditions": {"allOf": [{"allOf": [{"subject.role": {"equals": "intern"}}]}]},
+			"parent_id": ` + parentID + `}`
+	}
+	parentID := `"` + mockpermit.ObjectID(1) + `"`
 
 	resource.UnitTest(t, resource.TestCase{
 		ProtoV6ProviderFactories: providerFactories,
@@ -446,42 +451,43 @@ func TestUserSetParentCannotBeRemoved(t *testing.T) {
 			},
 			{
 				Config: withoutParent,
-				ExpectError: regexp.MustCompile(`(?s)Cannot remove the parent of a condition ` +
-					`set.*terraform\s+taint`),
-			},
-			{
-				Config: employeesConfig,
-				ConfigPlanChecks: resource.ConfigPlanChecks{
-					PreApply: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
-				},
-				Check: resource.ComposeAggregateTestCheckFunc(
-					resource.TestCheckResourceAttrPair(child, "parent_id", parent, "id"),
-					m.CheckRequests(http.MethodPatch, conditionSetsPath+"/interns"),
-				),
-			},
-			{
-				Config: withoutParent,
-				Taint:  []string{child},
 				ConfigPlanChecks: resource.ConfigPlanChecks{
 					PreApply: []plancheck.PlanCheck{
-						plancheck.ExpectResourceAction(child, plancheck.ResourceActionReplace),
+						plancheck.ExpectResourceAction(child, plancheck.ResourceActionUpdate),
+						plancheck.ExpectResourceAction(parent, plancheck.ResourceActionNoop),
 					},
 					PostApplyPostRefresh: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
 				},
 				Check: resource.ComposeAggregateTestCheckFunc(
 					resource.TestCheckNoResourceAttr(child, "parent_id"),
-					m.CheckRequests(http.MethodPatch, conditionSetsPath+"/interns"),
+					m.CheckRequests(http.MethodPatch, conditionSetsPath+"/interns",
+						internsBody("null")),
+					m.CheckStoredJSON("condition_sets/interns", "parent_id", "null"),
+				),
+			},
+			{
+				Config: employeesConfig,
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectResourceAction(child, plancheck.ResourceActionUpdate),
+					},
+					PostApplyPostRefresh: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
+				},
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttrPair(child, "parent_id", parent, "id"),
+					m.CheckRequests(http.MethodPatch, conditionSetsPath+"/interns",
+						internsBody("null"), internsBody(parentID)),
 				),
 			},
 		},
 	})
 }
 
-// TestReplacedSetDropsParent checks that a plan that removes parent_id passes
-// when it also replaces the set, which Permit then creates again without a
-// parent: a resource set moved to another resource, and a user set whose key
-// changes. A resource set whose resource changes between the key and the ID of
-// the same resource is updated in place, so removing its parent_id still fails.
+// TestReplacedSetDropsParent checks that a plan that removes parent_id and also
+// replaces the set creates it again without a parent: a resource set moved to
+// another resource, and a user set whose key changes. A resource set whose
+// resource changes between the key and the ID of the same resource is updated in
+// place, and the update detaches it from its parent.
 func TestReplacedSetDropsParent(t *testing.T) {
 	m := mockpermit.New(t, mockpermit.Resources, mockpermit.ConditionSets)
 	const (
@@ -568,8 +574,17 @@ resource "permitio_resource_set" "internal_reports" {
 			},
 			{
 				Config: config("interns", true, "permitio_resource.document.id", false),
-				ExpectError: regexp.MustCompile(`(?s)Cannot remove the parent of a condition ` +
-					`set.*with permitio_resource_set\.internal_reports`),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectResourceAction(reports, plancheck.ResourceActionUpdate),
+						plancheck.ExpectResourceAction(interns, plancheck.ResourceActionNoop),
+					},
+					PostApplyPostRefresh: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
+				},
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckNoResourceAttr(reports, "parent_id"),
+					m.CheckStoredJSON("condition_sets/internal_reports", "parent_id", "null"),
+				),
 			},
 			{
 				Config: config("interns", true, "permitio_resource.folder.key", false),

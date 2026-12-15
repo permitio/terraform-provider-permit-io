@@ -24,12 +24,16 @@ type importCase struct {
 	// identifier is the attribute ImportStateVerify finds the imported object by,
 	// for a resource type that has no id attribute.
 	identifier string
+	// verifyIgnore are the attributes that the API never returns, which an import
+	// leaves out of the state.
+	verifyIgnore []string
 }
 
 // importCases returns how to import the object of each deleted object case, by
-// case name. None needs ImportStateVerifyIgnore: Read fills every attribute from
-// the API, the proxy config's secret included, since the mock returns the secret
-// unmasked, as the API does only to an API key that may update the proxy config.
+// case name. Read fills every attribute from the API, the proxy config's secret
+// included, since the mock returns the secret unmasked, as the API does only to an
+// API key that may update the proxy config. Only a policy repository's private
+// key, which the API always masks, is left out.
 func importCases() map[string]importCase {
 	return map[string]importCase{
 		"resource":           {id: "document"},
@@ -49,6 +53,22 @@ func importCases() map[string]importCase {
 		"resource instance":                       {id: "document:handbook"},
 		"resource instance role assignment":       {id: "alice:reader:document:handbook:acme"},
 		"group resource instance role assignment": {id: "readers:reader:document:handbook:acme"},
+		"resource action group":                   {id: "document:editors"},
+		"user":                                    {id: "ci-bot"},
+		"relationship tuple":                      {id: "folder:reports:parent:file:memo"},
+		"group":                                   {id: "engineering"},
+		// The conditions have no ID of their own in the API, and no id attribute.
+		"role derivation conditions": {id: "file:editor", identifier: "role"},
+		"Elements config":            {id: "users"},
+		"environment":                {id: "staging"},
+		"group member":               {id: "engineering:alice"},
+		"group nesting":              {id: "engineering:platform"},
+		"project":                    {id: "billing"},
+		"API key":                    {id: mockpermit.ObjectID(1)},
+		"policy repository": {
+			id:           mockpermit.ProjectID + ":policies",
+			verifyIgnore: []string{"credentials.private_key"},
+		},
 	}
 }
 
@@ -86,6 +106,7 @@ func TestImportEveryResource(t *testing.T) {
 						ImportStateId:                        imported.id,
 						ImportStateVerify:                    true,
 						ImportStateVerifyIdentifierAttribute: imported.identifier,
+						ImportStateVerifyIgnore:              imported.verifyIgnore,
 					},
 				},
 			})
@@ -102,12 +123,14 @@ func TestImportRejectsMalformedIDs(t *testing.T) {
 		ids    []string
 		format string
 	}{
-		"permitio_resource":       {ids: []string{""}, format: keyFormat},
-		"permitio_user_set":       {ids: []string{""}, format: keyFormat},
-		"permitio_resource_set":   {ids: []string{""}, format: keyFormat},
-		"permitio_proxy_config":   {ids: []string{""}, format: keyFormat},
-		"permitio_tenant":         {ids: []string{""}, format: keyFormat},
-		"permitio_user_attribute": {ids: []string{""}, format: keyFormat},
+		"permitio_resource":        {ids: []string{""}, format: keyFormat},
+		"permitio_user_set":        {ids: []string{""}, format: keyFormat},
+		"permitio_resource_set":    {ids: []string{""}, format: keyFormat},
+		"permitio_proxy_config":    {ids: []string{""}, format: keyFormat},
+		"permitio_tenant":          {ids: []string{""}, format: keyFormat},
+		"permitio_user_attribute":  {ids: []string{""}, format: keyFormat},
+		"permitio_user":            {ids: []string{""}, format: keyFormat},
+		"permitio_elements_config": {ids: []string{""}, format: keyFormat},
 		"permitio_relation": {
 			ids:    []string{"", "file", "file:parent:x", ":parent", "file:"},
 			format: `"object_resource:key"`,
@@ -137,6 +160,48 @@ func TestImportRejectsMalformedIDs(t *testing.T) {
 			},
 			format: `"group:role:resource:resource_instance:tenant"`,
 		},
+		"permitio_resource_action_group": {
+			ids:    []string{"", "document", "document:editors:x", ":editors", "document:"},
+			format: `"resource:key"`,
+		},
+		"permitio_relationship_tuple": {
+			ids: []string{
+				"folder:reports:parent:file", "folder:reports:parent:file:memo:x",
+				"folder::parent:file:memo", "folder:reports:parent:file:",
+			},
+			format: `"subject_resource:subject_instance:relation:object_resource:object_instance"`,
+		},
+		"permitio_group": {
+			ids:    []string{"", "group:engineering:x", ":engineering", "group:"},
+			format: `"key" or "resource_type:key"`,
+		},
+		"permitio_role_derivation_conditions": {
+			ids:    []string{"", "file", "file:editor:x", ":editor", "file:"},
+			format: `"resource:role"`,
+		},
+		"permitio_environment": {
+			ids:    []string{"", "billing:staging:x", ":staging", "billing:"},
+			format: `"project:environment" or "environment"`,
+		},
+		"permitio_group_member": {
+			ids:    []string{"", "engineering", "engineering:alice:x", ":alice", "engineering:"},
+			format: `"group:user"`,
+		},
+		"permitio_group_nesting": {
+			ids: []string{
+				"", "engineering", "engineering:platform:x", ":platform", "engineering:",
+			},
+			format: `"parent_group:child_group"`,
+		},
+		"permitio_project": {ids: []string{""}, format: keyFormat},
+		"permitio_api_key": {
+			ids:    []string{""},
+			format: `Expected an import ID in the format "id", got ""`,
+		},
+		"permitio_policy_repo": {
+			ids:    []string{"", "policies", "billing:policies:x", ":policies", "billing:"},
+			format: `"project:key"`,
+		},
 		// The IDs below are checked against the example of the format that the
 		// errors of these resource types give.
 		"permitio_role": {
@@ -148,7 +213,11 @@ func TestImportRejectsMalformedIDs(t *testing.T) {
 			format: "Expected format: resource_key:instance_key",
 		},
 		"permitio_condition_set_rule": {
-			ids:    []string{"reviewers,document:read", "reviewers,,drafts", ",document:read,drafts"},
+			ids: []string{
+				"reviewers,document:read", "reviewers,,drafts", ",document:read,drafts",
+				"editor,document:read,drafts,role", "editor,document:read,drafts,",
+				"editor,document:read,document,is_role,is_resource",
+			},
 			format: `permitio_condition_set_rule.example "admins,document:read,sensitive-docs"`,
 		},
 	}
@@ -193,6 +262,7 @@ func TestImportByKeyTakesTheWholeID(t *testing.T) {
 	for _, resourceType := range []string{
 		"permitio_resource", "permitio_user_set", "permitio_resource_set",
 		"permitio_proxy_config", "permitio_tenant", "permitio_user_attribute",
+		"permitio_user",
 	} {
 		t.Run(resourceType, func(t *testing.T) {
 			state, diags := importState(t, resourceType, "billing:eu")

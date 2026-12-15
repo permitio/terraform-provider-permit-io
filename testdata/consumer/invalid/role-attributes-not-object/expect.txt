@@ -1,0 +1,1 @@
+main.tf:13: Invalid role attributes: attributes must be a JSON object, such as jsonencode({ tier = "gold" }) returns, not an array

@@ -3,15 +3,19 @@ package roles
 import (
 	"context"
 	"fmt"
+	"strings"
+
+	"github.com/hashicorp/terraform-plugin-framework-jsontypes/jsontypes"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/setplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
-	"strings"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/providerdata"
 )
 
 // Ensure the implementation satisfies the expected interfaces.
@@ -30,8 +34,11 @@ type RoleResource struct {
 }
 
 func (r *RoleResource) Configure(ctx context.Context, request resource.ConfigureRequest, response *resource.ConfigureResponse) {
-	permitClient := common.Configure(ctx, request, response)
-	r.client = roleClient{client: permitClient}
+	data := providerdata.Configure(ctx, request, response)
+	if data == nil {
+		return
+	}
+	r.client = roleClient{client: data.Client, api: data.API}
 }
 
 func (r *RoleResource) Metadata(_ context.Context, request resource.MetadataRequest, response *resource.MetadataResponse) {
@@ -44,8 +51,8 @@ func (r *RoleResource) Schema(_ context.Context, _ resource.SchemaRequest, resp 
 		ElementType: types.StringType,
 		MarkdownDescription: "The permissions the role grants: `resource_key:action_key` " +
 			"pairs for a top-level role, such as `document:read`, and action keys of " +
-			"`resource` for a resource role, such as `read`. An action group, which the " +
-			"provider doesn't manage, is listed by its key the same way: " +
+			"`resource` for a resource role, such as `read`. An action group, such as a " +
+			"`permitio_resource_action_group`, is listed by its key the same way: " +
 			"`document:editors` on a top-level role, `editors` on a resource role. When " +
 			"set, it is the role's full set of permissions: the apply removes any " +
 			"permission or action group the role has in Permit that it doesn't list, " +
@@ -67,6 +74,22 @@ func (r *RoleResource) Schema(_ context.Context, _ resource.SchemaRequest, resp 
 		},
 		Computed: true,
 		Optional: true,
+	}
+	attributes["attributes"] = schema.StringAttribute{
+		MarkdownDescription: "Arbitrary attributes of the role in JSON format. A JSON " +
+			"object, such as `jsonencode({ tier = \"gold\" })`. Differences in whitespace " +
+			"and key order from the object Permit returns do not show as changes. Leaving " +
+			"the argument out keeps the attributes the role has in Permit, including ones " +
+			"set outside Terraform; set it to `jsonencode({})` to clear them.",
+		Optional:   true,
+		Computed:   true,
+		CustomType: jsontypes.NormalizedType{},
+		PlanModifiers: []planmodifier.String{
+			stringplanmodifier.UseStateForUnknown(),
+		},
+		Validators: []validator.String{common.JSONObject("Invalid role attributes",
+			"attributes must be a JSON object, such as jsonencode({ tier = \"gold\" }) "+
+				"returns, not %s. Set jsonencode({}) to clear the role's attributes.")},
 	}
 	attributes["resource"] = schema.StringAttribute{
 		MarkdownDescription: "The key of the resource the role belongs to, for a resource " +
@@ -123,10 +146,7 @@ func (r *RoleResource) Read(ctx context.Context, request resource.ReadRequest, r
 		return
 	}
 
-	roleRead, err := r.client.Read(
-		ctx,
-		model.Key.ValueString(),
-		model.Resource.ValueStringPointer())
+	roleRead, err := r.client.Read(ctx, model)
 
 	if err != nil {
 		if common.IsNotFoundErr(err) {

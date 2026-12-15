@@ -1,0 +1,2 @@
+main.tf:19: Null header value: auth_secret.headers["x-tenant"] is null
+main.tf:12: Null header value: auth_secret.headers["x-tenant"] is null

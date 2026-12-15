@@ -3,14 +3,41 @@
 page_title: "{{.ProviderShortName}} Provider"
 subcategory: ""
 description: |-
-  Manage the authorization policy of a Permit.io environment with Terraform.
+  Manage the authorization policy, users and tenants of a Permit.io environment, and Permit.io projects, environments and API keys, with Terraform.
 ---
 
 # {{.ProviderShortName}} Provider
 
-[Permit.io](https://www.permit.io) is an authorization service. This provider manages the authorization policy of one Permit.io environment as Terraform configuration: resources with their actions and attributes, roles, relations and role derivations, condition sets and their rules, user attributes, tenants, resource instances, role assignments and proxy configs. Its data sources read existing resources, roles, condition sets, user attributes and users. The provider works on the environment its API key belongs to, so it needs an environment-level API key, set in `api_key` or in the `PERMITIO_API_KEY` environment variable.
+[Permit.io](https://www.permit.io) is an authorization service. This provider manages Permit.io objects as Terraform configuration: the authorization policy and the users, groups and tenants of one environment, and projects, their environments, API keys and policy repositories.
 
-To upgrade from 0.0.x, follow the [version 1 upgrade guide](https://registry.terraform.io/providers/permitio/permit-io/latest/docs/guides/version-1-upgrade).
+## Resource types and data sources
+
+| Area | Resource types | Data sources |
+|------|----------------|--------------|
+| Policy | `permitio_resource`, `permitio_resource_action_group`, `permitio_role`, `permitio_user_attribute`, `permitio_user_set`, `permitio_resource_set`, `permitio_condition_set_rule` | `permitio_resource`, `permitio_role`, `permitio_user_attribute`, `permitio_condition_set` |
+| Relationships | `permitio_relation`, `permitio_role_derivation`, `permitio_role_derivation_conditions`, `permitio_resource_instance`, `permitio_relationship_tuple` | |
+| Users, groups and tenants | `permitio_tenant`, `permitio_user`, `permitio_group`, `permitio_group_member`, `permitio_group_nesting` | `permitio_user` |
+| Role assignments | `permitio_role_assignment`, `permitio_resource_instance_role_assignment`, `permitio_group_resource_instance_role_assignment` | |
+| Applications | `permitio_proxy_config`, `permitio_elements_config` (early access) | |
+| Projects and environments | `permitio_project`, `permitio_environment`, `permitio_api_key`, `permitio_policy_repo` | `permitio_environment_api_key` |
+
+The resource types and data sources of the first five areas work in the environment the provider manages. Those of projects and environments work outside it, and each page says which API key it needs: creating a project needs an organization-level key, creating an environment and managing a policy repository a project-level or organization-level key, and creating an API key an admin key whose scope covers the new key.
+
+1.1.0 adds `permitio_user`, `permitio_group`, `permitio_group_member`, `permitio_group_nesting`, `permitio_relationship_tuple`, `permitio_resource_action_group`, `permitio_role_derivation_conditions`, `permitio_elements_config`, `permitio_project`, `permitio_environment`, `permitio_api_key` and `permitio_policy_repo`, and the `permitio_environment_api_key` data source.
+
+## API keys and environments
+
+The provider manages one environment. Which one depends on the level of its API key, set in `api_key` or in the `PERMITIO_API_KEY` environment variable, and on `project` and `environment`, or the `PERMITIO_PROJECT` and `PERMITIO_ENVIRONMENT` environment variables, each the key or ID of a project or an environment:
+
+| API key | `project` | `environment` | Environment the provider manages |
+|---------|-----------|---------------|----------------------------------|
+| Environment-level | Optional; must name the key's project | Optional; must name the key's environment | The key's environment |
+| Project-level | Optional; must name the key's project | Needed by the resource types and data sources that work in an environment | `environment`, in the key's project |
+| Organization-level | Needed with `environment` | Needed by the resource types and data sources that work in an environment | `environment`, in `project` |
+
+When the provider starts, it reads the key's scope and checks each project and environment that these arguments name. It reads each one, except the ID of the key's own project or environment. With an environment-level key, it checks `project` by reading the key's environment in that project, and never reads a project. A project or environment that doesn't exist, that the key can't read, or that isn't the key's fails there, before the provider reads or changes any object. With a project-level or organization-level key and no environment, the resource types and data sources that work in an environment fail with `Missing Permit.io environment`, and those of projects and environments work. The `project` argument of `permitio_environment`, `permitio_policy_repo` and the `permitio_environment_api_key` data source defaults to the provider's project: the project of a project-level key, or the one the provider's `project` names. Before 1.1.0, the provider took environment-level keys only.
+
+To upgrade from 0.0.x, follow the [version 1 upgrade guide](https://registry.terraform.io/providers/permitio/permit-io/latest/docs/guides/version-1-upgrade). Its section [Upgrading from 1.0.x to 1.1.0](https://registry.terraform.io/providers/permitio/permit-io/latest/docs/guides/version-1-upgrade#upgrading-from-10x-to-110) lists what 1.1.0 fixes and what it changes for a 1.0.x configuration.
 
 ## Supported versions
 
@@ -24,5 +51,19 @@ Each release is published for 13 platforms: `darwin_amd64`, `darwin_arm64`, `fre
 ## Example Usage
 
 {{ tffile "examples/provider/provider.tf" }}
+
+### An environment-level key
+
+With an environment-level key, the provider manages the key's environment. This configuration adds users to groups, nests one group in another and gives a group a role on a resource instance:
+
+{{ tffile "examples/groups/main.tf" }}
+
+### A project-level key
+
+With a project-level key, the provider manages the environments and API keys of the key's project, and, in a provider configuration with `environment`, the objects in that environment. With an organization-level key, a `permitio_project` creates the project too, as its page shows.
+
+{{ tffile "examples/project-environments/main.tf" }}
+
+The [examples directory](https://github.com/permitio/terraform-provider-permit-io/tree/main/examples) holds these and other configurations, which the provider's tests validate.
 
 {{ .SchemaMarkdown | trimspace }}

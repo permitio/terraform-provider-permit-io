@@ -27,7 +27,7 @@ func TestCheckCINeedsEveryOtherJob(t *testing.T) {
   ci: {needs: [build, lint]}
 `,
 			wantCode:   0,
-			wantOutput: "CI needs every other job: build, lint.",
+			wantOutput: "ci needs every other job: build, lint.",
 		},
 		"a job is left out": {
 			workflow: `jobs:
@@ -50,10 +50,23 @@ func TestCheckCINeedsEveryOtherJob(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
 			writeFiles(t, dir, map[string]string{"w.yml": tc.workflow})
-			got := runScript(t, dir, ciNeedsScript, []string{"WORKFLOW=w.yml"})
+			got := runScript(t, dir, ciNeedsScript, []string{"WORKFLOW=w.yml", "AGGREGATE=ci"})
 			wantResult(t, got, tc.wantCode, tc.wantOutput)
 		})
 	}
+}
+
+func TestCheckCINeedsRequiresWorkflow(t *testing.T) {
+	dir := t.TempDir()
+	got := runScript(t, dir, ciNeedsScript, []string{"AGGREGATE=ci"})
+	wantResult(t, got, 2, "WORKFLOW must name the workflow file")
+}
+
+func TestCheckCINeedsRequiresAggregate(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{"w.yml": "jobs:\n  build: {runs-on: ubuntu-24.04}\n"})
+	got := runScript(t, dir, ciNeedsScript, []string{"WORKFLOW=w.yml"})
+	wantResult(t, got, 2, "AGGREGATE must name the aggregate job")
 }
 
 const releaseGrantsScript = "ci-check-release-grants.sh"
@@ -101,7 +114,7 @@ jobs:
 			dir := t.TempDir()
 			writeFiles(t, dir, map[string]string{"w.yml": workflow, "release.yml": tc.release})
 			got := runScript(t, dir, releaseGrantsScript,
-				[]string{"WORKFLOW=w.yml", "RELEASE=release.yml"})
+				[]string{"WORKFLOW=w.yml", "CALLER=release.yml"})
 			wantResult(t, got, tc.wantCode, tc.wantOutput)
 		})
 	}
@@ -213,7 +226,8 @@ func TestCheckDeclaredVersionsMatchTheLegs(t *testing.T) {
 			wantOutput: `lacks "1.5.7 through 1.17"`,
 		},
 		"the README declares an open range": {
-			readme:     "Terraform 1.5.7 through 1.17 and OpenTofu 1.11 through 1.13, and OpenTofu 1.14 or later.\n",
+			readme: "Terraform 1.5.7 through 1.17 and OpenTofu 1.11 through 1.13, " +
+				"and OpenTofu 1.14 or later.\n",
 			wantCode:   1,
 			wantOutput: `declares "OpenTofu 1.14 or later"`,
 		},
@@ -235,64 +249,6 @@ func TestCheckDeclaredVersionsNeedsTheLegs(t *testing.T) {
 	got := runScript(t, dir, declaredVersionsScript,
 		[]string{"WORKFLOW=w.yml", "DECLARING=README.md"})
 	wantResult(t, got, 2, "No Terraform or OpenTofu legs read")
-}
-
-const testStepScript = "ci-check-test-step.sh"
-
-// stepsJSON is the toJSON(steps) of a job whose steps have the given outcomes.
-func stepsJSON(t *testing.T, outcomes map[string]string) string {
-	t.Helper()
-	steps := map[string]map[string]string{}
-	for id, outcome := range outcomes {
-		steps[id] = map[string]string{"outcome": outcome}
-	}
-	data, err := json.Marshal(steps)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(data)
-}
-
-func TestCheckTestStepRunsExactlyOne(t *testing.T) {
-	cases := map[string]struct {
-		steps      string
-		wantCode   int
-		wantOutput string
-	}{
-		"one test step ran": {
-			steps: stepsJSON(t, map[string]string{
-				"tests-1-0": "success", "setup": "success", "tests-1-1": "skipped",
-			}),
-			wantCode:   0,
-			wantOutput: "ran its tests in step tests-1-0",
-		},
-		"no test step ran": {
-			steps: stepsJSON(t, map[string]string{
-				"tests-1-0": "skipped", "setup": "success",
-			}),
-			wantCode:   2,
-			wantOutput: "No test step ran for Terraform 1.0.*",
-		},
-		"two test steps ran": {
-			steps: stepsJSON(t, map[string]string{
-				"tests-1-0": "success", "tests-1-1": "success",
-			}),
-			wantCode:   1,
-			wantOutput: "give each label one step",
-		},
-		"the steps are not JSON": {
-			steps:      "{",
-			wantCode:   2,
-			wantOutput: "Could not read the step outcomes",
-		},
-	}
-	for name, tc := range cases {
-		t.Run(name, func(t *testing.T) {
-			got := runScript(t, t.TempDir(), testStepScript,
-				[]string{"LABEL=1.0.*", "STEPS=" + tc.steps})
-			wantResult(t, got, tc.wantCode, tc.wantOutput)
-		})
-	}
 }
 
 const neededJobsScript = "ci-check-needed-jobs.sh"
@@ -373,18 +329,24 @@ func TestCheckNeededJobsSucceeded(t *testing.T) {
 func TestWorkflowChecksPassOnRepository(t *testing.T) {
 	root := repoRoot(t)
 	testWorkflow := filepath.Join(".github", "workflows", "test.yml")
+	checksWorkflow := filepath.Join(".github", "workflows", "checks.yml")
 	releaseWorkflow := filepath.Join(".github", "workflows", "release.yml")
-	wantResult(t, runScript(t, root, ciNeedsScript, []string{"WORKFLOW=" + testWorkflow}),
-		0, "CI needs every other job")
+	wantResult(t, runScript(t, root, ciNeedsScript, []string{
+		"WORKFLOW=" + testWorkflow, "AGGREGATE=ci"}), 0, "ci needs every other job")
+	wantResult(t, runScript(t, root, ciNeedsScript, []string{
+		"WORKFLOW=" + checksWorkflow, "AGGREGATE=aggregate"}), 0, "aggregate needs every other job")
 	wantResult(t, runScript(t, root, releaseGrantsScript,
-		[]string{"WORKFLOW=" + testWorkflow, "RELEASE=" + releaseWorkflow}),
+		[]string{"WORKFLOW=" + checksWorkflow, "CALLER=" + testWorkflow}),
+		0, "grants every permission")
+	wantResult(t, runScript(t, root, releaseGrantsScript,
+		[]string{"WORKFLOW=" + checksWorkflow, "CALLER=" + releaseWorkflow}),
 		0, "grants every permission")
 	wantResult(t, runScript(t, root, terraformLegsScript, []string{
-		"WORKFLOW=" + testWorkflow, "TERRAFORM_VERSION=1.17.2",
+		"WORKFLOW=" + checksWorkflow, "TERRAFORM_VERSION=1.17.2",
 		"TERRAFORM_SHA256=e6f16b2f0b137ee5729caa8c4e79a3bae4ee261acd198a1fcfa8584a6296605b",
 	}), 0, "The Terraform legs run")
 	wantResult(t, runScript(t, root, declaredVersionsScript, []string{
-		"WORKFLOW=" + testWorkflow,
+		"WORKFLOW=" + checksWorkflow,
 		"DECLARING=README.md templates/index.md.tmpl templates/guides/version-1-upgrade.md.tmpl " +
 			"skills/terraform-provider-permit-io-1-migration/SKILL.md " +
 			"skills/terraform-provider-permit-io-1-migration/references/changes.md",

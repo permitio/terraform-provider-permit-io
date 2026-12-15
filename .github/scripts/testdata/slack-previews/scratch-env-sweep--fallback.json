@@ -1,0 +1,37 @@
+{
+  "message": "scratch-env-sweep",
+  "case": "fallback",
+  "channel": "rnd",
+  "when": "The post above did not succeed, here because Node could not be set up, so the job's last step posts this with bash, jq and curl.",
+  "payload": {
+    "text": ":rotating_light: Scratch environment sweep alert: the sweep workflow failed",
+    "blocks": [
+      {
+        "type": "header",
+        "text": {
+          "type": "plain_text",
+          "text": ":rotating_light: Scratch environment sweep alert: the sweep workflow failed",
+          "emoji": true
+        }
+      },
+      {
+        "type": "section",
+        "text": {
+          "type": "mrkdwn",
+          "text": "The scratch environment sweep of permitio/terraform-provider-permit-io (main) could not post its result. The sweep job failed."
+        }
+      },
+      {
+        "type": "context",
+        "elements": [
+          {
+            "type": "mrkdwn",
+            "text": "<https://github.com/permitio/terraform-provider-permit-io/actions/runs/42|View the run>"
+          }
+        ]
+      }
+    ],
+    "unfurl_links": false,
+    "unfurl_media": false
+  }
+}

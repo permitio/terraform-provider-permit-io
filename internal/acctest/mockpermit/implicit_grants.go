@@ -17,26 +17,33 @@ const (
 // another resource and the relation that links the two resources; the relation
 // belongs to the role's resource, with the other resource as its subject. The fake
 // lists the grants of a role in the role's granted_to, which is where the provider
-// reads a derivation back.
+// reads a derivation back. The first grant of a role gives it the conditions of its
+// derivations, which stay when its grants are deleted; see
+// RoleDerivationConditions.
 var ImplicitGrants = Routes{
 	{"POST " + implicitGrantsPattern, "ImplicitGrants.Create", (*Server).createImplicitGrant},
 	{"DELETE " + implicitGrantsPattern, "ImplicitGrants.Delete", (*Server).deleteImplicitGrant},
 }
 
 func (s *Server) createImplicitGrant(w http.ResponseWriter, r *http.Request) {
-	s.withGrant(w, r, func(storedKey string, grant map[string]any) {
+	s.withGrant(w, r, func(storedKey string, grant, toRole map[string]any) {
 		grants := s.collection(implicitGrantCollection)
 		if _, exists := grants[storedKey]; exists {
 			s.writeError(w, http.StatusConflict, "DUPLICATE_ENTITY", "the grant already exists")
 			return
 		}
 		grants[storedKey] = grant
+		if _, derived := toRole[grantedToField]; !derived {
+			toRole[grantedToField] = map[string]any{
+				"when": map[string]any{"no_direct_roles_on_object": false},
+			}
+		}
 		s.writeJSON(w, http.StatusOK, grant["rule"])
 	})
 }
 
 func (s *Server) deleteImplicitGrant(w http.ResponseWriter, r *http.Request) {
-	s.withGrant(w, r, func(storedKey string, _ map[string]any) {
+	s.withGrant(w, r, func(storedKey string, _, _ map[string]any) {
 		grants := s.collection(implicitGrantCollection)
 		if _, exists := grants[storedKey]; !exists {
 			s.writeError(w, http.StatusNotFound, "NOT_FOUND", "the grant does not exist")
@@ -48,11 +55,12 @@ func (s *Server) deleteImplicitGrant(w http.ResponseWriter, r *http.Request) {
 }
 
 // withGrant resolves the implicit grant a create or delete request describes and
-// calls do, holding s.mu, with the key the grant is stored under and the grant. It
+// calls do, holding s.mu, with the key the grant is stored under, the grant and the
+// role it grants. It
 // writes a 422 or 404 instead when the body is not a DerivedRoleRuleCreate, is
 // incomplete or names an object that does not exist.
 func (s *Server) withGrant(w http.ResponseWriter, r *http.Request,
-	do func(storedKey string, grant map[string]any),
+	do func(storedKey string, grant, toRole map[string]any),
 ) {
 	body, ok := s.decodeObject(w, r)
 	if !ok || !s.knownFieldsOnly(w, body, "role", "on_resource", "linked_by_relation", "when") ||
@@ -112,7 +120,7 @@ func (s *Server) withGrant(w http.ResponseWriter, r *http.Request,
 		str(resource, "key"), str(toRole, "key"), str(onResource, "key"), str(role, "key"),
 		str(relation, "key"),
 	}, ":")
-	do(storedKey, grant)
+	do(storedKey, grant, toRole)
 }
 
 // grantsTo returns the rules of the implicit grants of a resource role, in a fixed

@@ -19,40 +19,64 @@ const (
 // Roles serves the top-level role operations permitio_role calls: create; get,
 // update and delete by key or ID; and assign and remove permissions. A top-level
 // role's permissions name actions and action groups as resource:key, and the roles
-// it extends are top-level roles; see checkPermissions and checkExtends.
+// it extends are top-level roles; see checkPermissions and checkExtends. A role's
+// attributes are an object or null, and an update that nulls them clears them.
+// The patterns of every route but the delete are written out whole: the provider
+// package roles sends those requests itself, through apiclient.
 var Roles = Routes{
-	{"POST " + rolesPattern, "Roles.Create", (*Server).createRole},
-	{"GET " + rolePattern, "Roles.Get", (*Server).getRole},
-	{"PATCH " + rolePattern, "Roles.Update", (*Server).updateRole},
-	{"DELETE " + rolePattern, "Roles.Delete", (*Server).deleteRole},
+	{"POST /v2/schema/{proj_id}/{env_id}/roles", "roles.createRole (HTTP)", (*Server).createRole},
 	{
-		"POST " + rolePattern + "/permissions", "Roles.AssignPermissions",
-		(*Server).assignPermissions,
+		"GET /v2/schema/{proj_id}/{env_id}/roles/{role_id}",
+		"roles.readRole (HTTP)", (*Server).getRole,
 	},
 	{
-		"DELETE " + rolePattern + "/permissions", "Roles.RemovePermissions",
-		(*Server).removePermissions,
+		"PATCH /v2/schema/{proj_id}/{env_id}/roles/{role_id}",
+		"roles.updateRole (HTTP)", (*Server).updateRole,
+	},
+	{"DELETE " + rolePattern, "Roles.Delete", (*Server).deleteRole},
+	{
+		"POST /v2/schema/{proj_id}/{env_id}/roles/{role_id}/permissions",
+		"roles.assignRolePermissions (HTTP)", (*Server).assignPermissions,
+	},
+	{
+		"DELETE /v2/schema/{proj_id}/{env_id}/roles/{role_id}/permissions",
+		"roles.removeRolePermissions (HTTP)", (*Server).removePermissions,
 	},
 }
 
 // ResourceRoles serves the same operations as Roles for the roles of a resource,
 // which permitio_role manages when its resource is set. A resource role's
 // permissions name the resource's actions and action groups by key, and list the
-// groups after the actions; see AddActionGroup. The roles it extends are roles of
-// the same resource. Its granted_to lists the derivations that grant it; see
-// ImplicitGrants.
+// groups after the actions; see ResourceActionGroups. The roles it extends are roles of
+// the same resource. Its granted_to is null until a derivation first grants it, and
+// from then on lists the derivations that grant it and the conditions they apply
+// under; see ImplicitGrants and RoleDerivationConditions. Deleting a resource role
+// deletes the derivations that grant it and those from it, as the API does. The
+// patterns of the routes the provider package roles sends itself, through
+// apiclient, are written out whole; permitio_role_derivation reads a resource role
+// with ResourceRoles.Get.
 var ResourceRoles = Routes{
-	{"POST " + resourceRolesPattern, "ResourceRoles.Create", (*Server).createRole},
-	{"GET " + resourceRolePattern, "ResourceRoles.Get", (*Server).getRole},
-	{"PATCH " + resourceRolePattern, "ResourceRoles.Update", (*Server).updateRole},
-	{"DELETE " + resourceRolePattern, "ResourceRoles.Delete", (*Server).deleteRole},
 	{
-		"POST " + resourceRolePattern + "/permissions", "ResourceRoles.AssignPermissions",
-		(*Server).assignPermissions,
+		"POST /v2/schema/{proj_id}/{env_id}/resources/{resource_id}/roles",
+		"roles.createResourceRole (HTTP)", (*Server).createRole,
+	},
+	{"GET " + resourceRolePattern, "ResourceRoles.Get", (*Server).getRole},
+	{
+		"GET /v2/schema/{proj_id}/{env_id}/resources/{resource_id}/roles/{role_id}",
+		"roles.readResourceRole (HTTP)", (*Server).getRole,
 	},
 	{
-		"DELETE " + resourceRolePattern + "/permissions", "ResourceRoles.RemovePermissions",
-		(*Server).removePermissions,
+		"PATCH /v2/schema/{proj_id}/{env_id}/resources/{resource_id}/roles/{role_id}",
+		"roles.updateResourceRole (HTTP)", (*Server).updateRole,
+	},
+	{"DELETE " + resourceRolePattern, "ResourceRoles.Delete", (*Server).deleteRole},
+	{
+		"POST /v2/schema/{proj_id}/{env_id}/resources/{resource_id}/roles/{role_id}/permissions",
+		"roles.assignResourceRolePermissions (HTTP)", (*Server).assignPermissions,
+	},
+	{
+		"DELETE /v2/schema/{proj_id}/{env_id}/resources/{resource_id}/roles/{role_id}/permissions",
+		"roles.removeResourceRolePermissions (HTTP)", (*Server).removePermissions,
 	},
 }
 
@@ -60,13 +84,13 @@ func (s *Server) createRole(w http.ResponseWriter, r *http.Request) {
 	body, ok := s.decodeObject(w, r)
 	if !ok || !s.knownFieldsOnly(w, body, roleModelFields(r, true)...) ||
 		!s.unmodelledFieldsUnset(w, r, body, "granted_to", "v1compat_is_built_in") ||
-		!s.objectIfGiven(w, body, "attributes") {
+		!s.objectOrNullIfGiven(w, body, "attributes") {
 		return
 	}
 	key := str(body, "key")
-	if key == "" || str(body, "name") == "" {
+	if !apiKeyForm.MatchString(key) || str(body, "name") == "" {
 		s.writeError(w, http.StatusUnprocessableEntity, "UNPROCESSABLE_ENTITY",
-			"key and name are required")
+			"key and name are required, and key holds only letters, digits, - and _")
 		return
 	}
 	permissions, extends, ok := s.roleReferences(w, body)
@@ -113,7 +137,7 @@ func (s *Server) updateRole(w http.ResponseWriter, r *http.Request) {
 	body, ok := s.decodeObject(w, r)
 	if !ok || !s.knownFieldsOnly(w, body, roleModelFields(r, false)...) ||
 		!s.unmodelledFieldsUnset(w, r, body, "granted_to") ||
-		!s.objectIfGiven(w, body, "attributes") {
+		!s.objectOrNullIfGiven(w, body, "attributes") {
 		return
 	}
 	permissions, extends, ok := s.roleReferences(w, body)
@@ -141,9 +165,24 @@ func (s *Server) deleteRole(w http.ResponseWriter, r *http.Request) {
 	if resource == nil {
 		delete(s.collection(roleCollection), storedKey)
 	} else {
-		delete(s.collection(resourceRoleCollection), storedKey)
+		s.deleteResourceRole(storedKey)
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// deleteResourceRole deletes the resource role stored under storedKey, with the
+// derivations that grant it and those from it, as the API does. The caller holds
+// s.mu.
+func (s *Server) deleteResourceRole(storedKey string) {
+	role := s.collection(resourceRoleCollection)[storedKey]
+	resourceKey, roleKey := str(role, "resource"), str(role, "key")
+	maps.DeleteFunc(s.collection(implicitGrantCollection),
+		func(_ string, grant map[string]any) bool {
+			rule, _ := grant["rule"].(map[string]any)
+			return grant["resource"] == resourceKey && grant["to_role"] == roleKey ||
+				rule["on_resource"] == resourceKey && rule["role"] == roleKey
+		})
+	delete(s.collection(resourceRoleCollection), storedKey)
 }
 
 // assignPermissions adds the permissions in the body that the role does not have
@@ -291,9 +330,8 @@ func (s *Server) permissionProblem(resource map[string]any, permission string) (
 		key = permission
 	}
 	actions, _ := resource["actions"].(blocks)
-	groups, _ := resource["action_groups"].(map[string]any)
 	_, isAction := actions[key]
-	_, isGroup := groups[key]
+	_, isGroup := s.actionGroupsOf(str(resource, "key"))[key]
 	if isAction || isGroup {
 		return "", false
 	}
@@ -395,19 +433,24 @@ func (s *Server) findRole(resource map[string]any, keyOrID string) (string, map[
 
 // roleRead returns a role as the API returns it. A resource role lists the action
 // groups of its resource that it grants, by key, after its actions, and has
-// granted_to, with the derivations that grant it. A top-level role lists its
-// permissions as stored, including resource:group for a group it grants. The
-// caller holds s.mu.
+// granted_to: null until a derivation first granted the role, and from then on
+// the derivations that grant it and the conditions stored on the role (see
+// grantedTo). A top-level role lists its permissions as stored, including
+// resource:group for a group it grants. The caller holds s.mu.
 func (s *Server) roleRead(resource, role map[string]any) map[string]any {
 	if resource == nil {
 		return role
 	}
 	read := maps.Clone(role)
-	read["permissions"] = actionsThenGroups(role["permissions"], resource["action_groups"])
-	read["granted_to"] = map[string]any{
-		"id":              role["id"],
-		"users_with_role": s.grantsTo(str(resource, "key"), str(role, "key")),
-		"when":            map[string]any{"no_direct_roles_on_object": false},
+	read["permissions"] = actionsThenGroups(role["permissions"],
+		s.actionGroupsOf(str(resource, "key")))
+	read["granted_to"] = nil
+	if block, derived := role[grantedToField].(map[string]any); derived {
+		read["granted_to"] = map[string]any{
+			"id":              role["id"],
+			"users_with_role": s.grantsTo(str(resource, "key"), str(role, "key")),
+			"when":            block["when"],
+		}
 	}
 	return read
 }
@@ -415,9 +458,8 @@ func (s *Server) roleRead(resource, role map[string]any) map[string]any {
 // actionsThenGroups returns a resource role's permissions in the order the API
 // lists them: the actions first, then the keys of the resource's action groups,
 // each part in the order the role was given them.
-func actionsThenGroups(permissions, actionGroups any) []any {
+func actionsThenGroups(permissions any, groups map[string]map[string]any) []any {
 	stored, _ := permissions.([]any)
-	groups, _ := actionGroups.(map[string]any)
 	ordered := []any{}
 	var granted []any
 	for _, permission := range stored {

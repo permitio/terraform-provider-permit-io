@@ -68,6 +68,12 @@ func TestUserSetState(t *testing.T) {
 		`{"parent_id": "`+ObjectID(1)+`"}`)
 	send(t, m, http.MethodPatch, conditionSetsPath+"/admins", `{"name": "Staff"}`,
 		http.StatusConflict)
+	wantFields(t, send(t, m, http.MethodPatch, conditionSetsPath+"/admins",
+		`{"name": "Admins 2"}`, http.StatusOK), `{"parent_id": "`+ObjectID(1)+`"}`)
+	wantFields(t, send(t, m, http.MethodPatch, conditionSetsPath+"/admins",
+		`{"parent_id": null}`, http.StatusOK), `{"parent_id": null}`)
+	wantFields(t, send(t, m, http.MethodGet, conditionSetsPath+"/admins", "", http.StatusOK),
+		`{"parent_id": null}`)
 	wantFields(t, send(t, m, http.MethodPatch, conditionSetsPath+"/"+ObjectID(1),
 		`{"name": "Staff", "description": "d2"}`, http.StatusOK),
 		`{"name": "Staff", "description": "d2", "conditions": {"allOf": [{"subject.a":
@@ -175,6 +181,14 @@ func TestConditionSetRequestErrors(t *testing.T) {
 		{name: "create without key", method: http.MethodPost, body: `{"name": "N"}`},
 		{name: "create without name", method: http.MethodPost, body: `{"key": "k"}`},
 		{
+			name: "create with a space in the key", method: http.MethodPost,
+			body: `{"key": "a b", "name": "N"}`,
+		},
+		{
+			name: "create with a colon in the key", method: http.MethodPost,
+			body: `{"key": "a:b", "name": "N"}`,
+		},
+		{
 			name: "create with an unknown type", method: http.MethodPost,
 			body: `{"key": "k", "name": "N", "type": "groupset"}`,
 		},
@@ -262,10 +276,6 @@ func TestConditionSetUnconfirmedBehaviour(t *testing.T) {
 			name: "resource set on the built-in user resource", method: http.MethodPost,
 			body:      `{"key": "k", "name": "N", "type": "resourceset", "resource_id": "__user"}`,
 			wantError: "puts a resource set on the built-in __user resource",
-		},
-		{
-			name: "parent cleared", method: http.MethodPatch, body: `{"parent_id": null}`,
-			wantError: "sets parent_id to null",
 		},
 		{
 			name: "parent is the set itself", method: http.MethodPatch,

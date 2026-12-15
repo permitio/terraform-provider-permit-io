@@ -23,7 +23,7 @@ import (
 	"github.com/permitio/permit-golang/pkg/models"
 	"github.com/permitio/permit-golang/pkg/permit"
 	"github.com/permitio/terraform-provider-permit-io/internal/acctest/mockpermit"
-	globalconfig "github.com/permitio/terraform-provider-permit-io/internal/provider/config"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/providerdata"
 )
 
 // configure runs the provider's Configure with an empty provider block, so the
@@ -50,9 +50,11 @@ func configureInContext(
 	var schemaResp fwprovider.SchemaResponse
 	p.Schema(ctx, fwprovider.SchemaRequest{}, &schemaResp)
 	values := map[string]tftypes.Value{
-		"api_url": tftypes.NewValue(tftypes.String, nil),
-		"api_key": tftypes.NewValue(tftypes.String, nil),
-		"timeout": tftypes.NewValue(tftypes.Number, nil),
+		"api_url":     tftypes.NewValue(tftypes.String, nil),
+		"api_key":     tftypes.NewValue(tftypes.String, nil),
+		"timeout":     tftypes.NewValue(tftypes.Number, nil),
+		"project":     tftypes.NewValue(tftypes.String, nil),
+		"environment": tftypes.NewValue(tftypes.String, nil),
 	}
 	maps.Copy(values, block)
 	config := tfsdk.Config{
@@ -71,11 +73,15 @@ func configuredClient(t *testing.T) *permit.Client {
 	if resp.Diagnostics.HasError() {
 		t.Fatalf("Configure() diagnostics = %v, want none", resp.Diagnostics)
 	}
-	client, ok := resp.ResourceData.(*permit.Client)
+	data, ok := resp.ResourceData.(*providerdata.Data)
 	if !ok {
-		t.Fatalf("Configure() ResourceData is %T, want *permit.Client", resp.ResourceData)
+		t.Fatalf("Configure() ResourceData is %T, want *providerdata.Data", resp.ResourceData)
 	}
-	return client
+	if resp.DataSourceData != data {
+		t.Errorf("Configure() DataSourceData = %v, want the ResourceData, %v",
+			resp.DataSourceData, data)
+	}
+	return data.Client
 }
 
 // TestConfigureResolvesScopeOnce creates 50 tenants at once through the client
@@ -450,37 +456,35 @@ func logEntry(t *testing.T, logs io.Reader, message string) string {
 	return ""
 }
 
-// TestConfigureRejectsKeysWithoutEnvironment checks that Configure fails, without
-// handing resources a client, when the API key belongs to a project or an
-// organization instead of an environment, or its scope names no project. With such
-// a key the SDK would send every request to a path with an empty environment or
-// project, which the API answers 404, so every object would look deleted. The
-// provider's own requests rely on this check too: they need both IDs.
-func TestConfigureRejectsKeysWithoutEnvironment(t *testing.T) {
+// TestConfigureAcceptsKeysWithoutEnvironment checks that Configure hands resources
+// a client without an environment, and without a project for a key without one,
+// when the API key belongs to a project or an organization and no project or
+// environment is set. A scope with an environment and no project, which the API
+// does not send, counts as organization-level. The resources and data sources then
+// fail on the missing environment instead of sending requests with an empty one.
+func TestConfigureAcceptsKeysWithoutEnvironment(t *testing.T) {
 	tests := []struct {
-		name  string
-		scope string
-		level string
+		name        string
+		scope       string
+		wantProject string
 	}{
 		{
-			name:  "project-level key",
-			scope: `{"organization_id":"org","project_id":"proj"}`,
-			level: "a project-level key",
+			name:        "project-level key",
+			scope:       `{"organization_id":"org","project_id":"proj"}`,
+			wantProject: "proj",
 		},
 		{
-			name:  "project-level key with an empty environment",
-			scope: `{"organization_id":"org","project_id":"proj","environment_id":""}`,
-			level: "a project-level key",
+			name:        "project-level key with an empty environment",
+			scope:       `{"organization_id":"org","project_id":"proj","environment_id":""}`,
+			wantProject: "proj",
 		},
 		{
 			name:  "organization-level key",
-			scope: `{"organization_id":"org"}`,
-			level: "an organization-level key",
+			scope: `{"organization_id":"org","project_id":null,"environment_id":null}`,
 		},
 		{
 			name:  "environment without a project",
 			scope: `{"organization_id":"org","environment_id":"env"}`,
-			level: "an organization-level key",
 		},
 	}
 	for _, tt := range tests {
@@ -489,9 +493,20 @@ func TestConfigureRejectsKeysWithoutEnvironment(t *testing.T) {
 				_, _ = io.WriteString(w, tt.scope)
 			})
 
-			configureError(t, tt.level, "needs an environment-level API key", "api_key",
-				"PERMITIO_API_KEY")
+			resp := configure(t)
 
+			if len(resp.Diagnostics) != 0 {
+				t.Fatalf("Configure() diagnostics = %v, want none", resp.Diagnostics)
+			}
+			data, ok := resp.ResourceData.(*providerdata.Data)
+			if !ok {
+				t.Fatalf("Configure() ResourceData is %T, want *providerdata.Data",
+					resp.ResourceData)
+			}
+			want := os.Getenv("PERMITIO_API_URL") + "/v2/schema/" + tt.wantProject + "/"
+			if got := data.API.SchemaURL(); got != want {
+				t.Errorf("schema URL = %q, want %q", got, want)
+			}
 			if got := count.Load(); got != 1 {
 				t.Errorf("scope requests = %d, want 1", got)
 			}
@@ -561,8 +576,15 @@ func TestConfigureNormalizesAPIURL(t *testing.T) {
 				if got := count.Load(); got != 1 {
 					t.Errorf("scope requests = %d, want 1", got)
 				}
-				if got := globalconfig.GetAPI().URL; got != serverURL {
-					t.Errorf("API URL of the provider's own requests = %q, want %q", got, serverURL)
+				data, ok := resp.ResourceData.(*providerdata.Data)
+				if !ok {
+					t.Fatalf("Configure() ResourceData is %T, want *providerdata.Data",
+						resp.ResourceData)
+				}
+				// The project and environment IDs of fakeScopeJSON.
+				want := serverURL + "/v2/schema/proj/env"
+				if got := data.API.SchemaURL(); got != want {
+					t.Errorf("schema URL of the provider's own requests = %q, want %q", got, want)
 				}
 			})
 		}

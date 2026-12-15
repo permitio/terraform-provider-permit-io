@@ -3,6 +3,7 @@ package provider
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
@@ -11,6 +12,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
 	"github.com/hashicorp/terraform-plugin-testing/plancheck"
 	"github.com/hashicorp/terraform-plugin-testing/terraform"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/proxy_configs"
 )
 
 // testAccMappingRule is a proxy config mapping rule as the acceptance test writes it
@@ -111,15 +113,18 @@ func TestAccProxyConfigMappingRules(t *testing.T) {
 	})
 }
 
-// testAccCheckProxyConfigRules reads the proxy config with this key through the SDK
+// testAccCheckProxyConfigRules reads the proxy config with this key as the provider
+// does, through its own HTTP client, which reads the secret of every auth mechanism,
 // and fails unless Permit holds exactly the rules want, in that order.
 func testAccCheckProxyConfigRules(key string, want []testAccMappingRule) resource.TestCheckFunc {
 	return func(*terraform.State) error {
-		client, err := testAccPermitClient()
+		ctx := context.Background()
+		api, err := testAccAPIClient(ctx)
 		if err != nil {
 			return fmt.Errorf("building the client to read proxy config %s: %w", key, err)
 		}
-		proxyConfig, err := client.Api.ProxyConfigs.Get(context.Background(), key)
+		var proxyConfig proxy_configs.ProxyConfigRead
+		err = api.Do(ctx, http.MethodGet, api.FactsURL("proxy_configs", key), nil, &proxyConfig)
 		if err != nil {
 			return fmt.Errorf("reading proxy config %s: %w", key, err)
 		}
@@ -139,4 +144,98 @@ func testAccCheckProxyConfigRules(key string, want []testAccMappingRule) resourc
 		}
 		return nil
 	}
+}
+
+// TestAccProxyConfigHeaders checks against the Permit API that a proxy config with
+// Headers authentication can be created, read back with its headers, imported,
+// updated with other headers, switched to Bearer and back to Headers in place, and
+// destroyed, with no change left to plan after each step. The API returns the
+// Headers secret as an object of header values to an API key that may update the
+// proxy config, which the import reads back in full.
+func TestAccProxyConfigHeaders(t *testing.T) {
+	testID := acctest.RandomWithPrefix(testAccKeyPrefix)
+	resourceKey := testID + "-invoice"
+	proxyKey := testID + "-billing"
+	const address = "permitio_proxy_config.billing"
+
+	config := func(mechanism, secret string) string {
+		return providerConfig + fmt.Sprintf(`
+			resource "permitio_resource" "invoice" {
+				key  = %q
+				name = "Invoice"
+				actions = {
+					read = { name = "Read" }
+				}
+			}
+			resource "permitio_proxy_config" "billing" {
+				key            = %q
+				name           = "Billing API"
+				auth_mechanism = %q
+				auth_secret = {
+					%s
+				}
+				mapping_rules = [
+					{
+						url         = "https://billing.example.com/v1/invoices"
+						http_method = "get"
+						resource    = permitio_resource.invoice.key
+						action      = "read"
+					},
+				]
+			}`, resourceKey, proxyKey, mechanism, secret)
+	}
+	updateStep := func(
+		mechanism, secret string, checks ...resource.TestCheckFunc,
+	) resource.TestStep {
+		return resource.TestStep{
+			Config: config(mechanism, secret),
+			ConfigPlanChecks: resource.ConfigPlanChecks{
+				PreApply: []plancheck.PlanCheck{
+					plancheck.ExpectResourceAction(address, plancheck.ResourceActionUpdate),
+				},
+			},
+			Check: resource.ComposeAggregateTestCheckFunc(checks...),
+		}
+	}
+
+	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { testAccPreCheck(t) },
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		CheckDestroy:             testAccCheckDestroy,
+		Steps: []resource.TestStep{
+			{
+				Config: config("Headers", `headers = {
+					"x-api-key" = "tfacc-not-a-real-key"
+					"x-tenant"  = "tfacc"
+				}`),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(address, "auth_mechanism", "Headers"),
+					resource.TestCheckResourceAttr(address, "auth_secret.headers.%", "2"),
+					resource.TestCheckResourceAttr(address, "auth_secret.headers.x-api-key",
+						"tfacc-not-a-real-key"),
+					resource.TestCheckResourceAttr(address, "auth_secret.headers.x-tenant",
+						"tfacc"),
+				),
+			},
+			{
+				ResourceName:      address,
+				ImportState:       true,
+				ImportStateId:     proxyKey,
+				ImportStateVerify: true,
+			},
+			updateStep("Headers", `headers = { "x-api-key" = "tfacc-rotated-key" }`,
+				resource.TestCheckResourceAttr(address, "auth_secret.headers.%", "1"),
+				resource.TestCheckResourceAttr(address, "auth_secret.headers.x-api-key",
+					"tfacc-rotated-key"),
+			),
+			updateStep("Bearer", `bearer = "tfacc-not-a-real-token"`,
+				resource.TestCheckResourceAttr(address, "auth_mechanism", "Bearer"),
+				resource.TestCheckNoResourceAttr(address, "auth_secret.headers.%"),
+			),
+			updateStep("Headers", `headers = { "x-api-key" = "tfacc-not-a-real-key" }`,
+				resource.TestCheckResourceAttr(address, "auth_mechanism", "Headers"),
+				resource.TestCheckNoResourceAttr(address, "auth_secret.bearer"),
+			),
+		},
+	})
 }

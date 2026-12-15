@@ -1,0 +1,1 @@
+main.tf:15: auth_mechanism was set to `bearer` but auth_secret.bearer is not set: Set auth_secret.bearer to the secret the Permit Proxy sends, or set auth_mechanism to the one the secret is for.

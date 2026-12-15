@@ -3,6 +3,10 @@ package proxy_configs
 import (
 	"context"
 	"fmt"
+	"maps"
+	"math"
+	"slices"
+
 	"github.com/hashicorp/terraform-plugin-framework-validators/int64validator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/resourcevalidator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
@@ -14,11 +18,8 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/permitio/permit-golang/pkg/models"
-	"github.com/permitio/permit-golang/pkg/permit"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
-	"github.com/permitio/terraform-provider-permit-io/internal/provider/config"
-	"math"
-	"strings"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/providerdata"
 )
 
 var (
@@ -39,24 +40,16 @@ func (c *proxyConfigResource) Metadata(_ context.Context, req resource.MetadataR
 	resp.TypeName = req.ProviderTypeName + "_proxy_config"
 }
 
-func (c *proxyConfigResource) Configure(_ context.Context, request resource.ConfigureRequest, response *resource.ConfigureResponse) {
-	if request.ProviderData == nil {
+func (c *proxyConfigResource) Configure(
+	ctx context.Context, request resource.ConfigureRequest, response *resource.ConfigureResponse,
+) {
+	data := providerdata.Configure(ctx, request, response)
+	if data == nil {
 		return
 	}
-
-	permitClient, ok := request.ProviderData.(*permit.Client)
-
-	if !ok {
-		response.Diagnostics.AddError(
-			"Unexpected Resource Configure Type",
-			fmt.Sprintf("Expected *permit.Client, got: %T. Please report this issue to the provider developers.", request.ProviderData),
-		)
-		return
-	}
-
-	// The update goes through the connection the provider's Configure stored with
-	// the SDK client, not through the SDK.
-	c.client = proxyConfigClient{client: permitClient, api: config.GetAPI()}
+	// The create, read and update go through the provider's own connection, not
+	// through the SDK.
+	c.client = proxyConfigClient{client: data.Client, api: data.API}
 }
 
 func (c *proxyConfigResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
@@ -107,30 +100,32 @@ func (c *proxyConfigResource) Schema(_ context.Context, _ resource.SchemaRequest
 				Required:            true,
 			},
 			"auth_mechanism": schema.StringAttribute{
-				MarkdownDescription: "Enum: \"Bearer\" \"Basic\"\nProxy config auth mechanism will define the authentication mechanism that will be used to authenticate the request.\n\nBearer injects `auth_secret.bearer` into the Authorization header as a Bearer token,\n\nBasic injects `auth_secret.basic` into the Authorization header as a Basic user:password.\n\n" +
-					"Headers, which injects plain headers into the request, is not supported yet: " +
-					"the Permit API returns a Headers secret as an object, which the Go SDK the " +
-					"provider uses cannot read, so a plan that sets it fails.",
+				MarkdownDescription: "Enum: \"Bearer\" \"Basic\" \"Headers\"\n" +
+					"Proxy config auth mechanism will define the authentication mechanism " +
+					"that will be used to authenticate the request.\n\n" +
+					"Bearer injects `auth_secret.bearer` into the Authorization header as a " +
+					"Bearer token,\n\n" +
+					"Basic injects `auth_secret.basic` into the Authorization header as a " +
+					"Basic user:password.\n\n" +
+					"Headers injects each header of `auth_secret.headers` into the request.",
 				Required: true,
-				Validators: []validator.String{
-					authMechanismValidator{},
-				},
 			},
 			"auth_secret": schema.SingleNestedAttribute{
 				Required:  true,
 				Sensitive: true,
-				MarkdownDescription: "Proxy config secret is set to enable the Permit Proxy to make " +
-					"proxied requests to the backend service. Set the attribute that " +
-					"`auth_mechanism` names: `bearer` or `basic`. `headers` is for Headers " +
-					"authentication, which is not supported yet. Its values are sensitive: Terraform " +
-					"hides them in plan output, and an output that references one must be marked " +
-					"`sensitive = true`. Terraform still stores them in plain text in the state. " +
-					"Take them from a variable marked `sensitive = true` rather than writing them " +
-					"in the configuration. The Permit API returns the secret only to an API key " +
-					"that may update the proxy config, and `********` to any other. With such a " +
-					"key, the provider keeps the secret the state has, so Terraform doesn't " +
-					"detect a secret changed outside Terraform, and an import leaves " +
-					"`auth_secret` out of the state until the next apply sets it.",
+				MarkdownDescription: "Proxy config secret is set to enable the Permit Proxy to " +
+					"make proxied requests to the backend service. Set the attribute that " +
+					"`auth_mechanism` names: `bearer`, `basic` or `headers`; only one of them " +
+					"may be set. Its values are sensitive: Terraform " +
+					"hides them in plan output, and an output that references one must be " +
+					"marked `sensitive = true`. Terraform still stores them in plain text in " +
+					"the state. Take them from a variable marked `sensitive = true` rather " +
+					"than writing them in the configuration. The Permit API returns the " +
+					"secret only to an API key that may update the proxy config, and " +
+					"`********` to any other. With any other key, the provider keeps the " +
+					"secret the state has, so Terraform doesn't detect a secret changed " +
+					"outside Terraform, and an import leaves `auth_secret` out of the state " +
+					"until the next apply sets it.",
 				Attributes: map[string]schema.Attribute{
 					"bearer": schema.StringAttribute{
 						Optional: true,
@@ -147,10 +142,9 @@ func (c *proxyConfigResource) Schema(_ context.Context, _ resource.SchemaRequest
 					"headers": schema.MapAttribute{
 						Optional:    true,
 						ElementType: types.StringType,
-						MarkdownDescription: "The headers for Headers authentication, which is " +
-							"not supported yet. Only one of `bearer`, `basic` and `headers` may " +
-							"be set, and `auth_mechanism` needs the one it names, so a " +
-							"configuration cannot use `headers` yet.",
+						MarkdownDescription: "The headers the Permit Proxy sends to the " +
+							"backend service, by header name. Required when `auth_mechanism` " +
+							"is `Headers`. A value cannot be null.",
 					},
 				},
 			},
@@ -164,7 +158,10 @@ func (c *proxyConfigResource) Schema(_ context.Context, _ resource.SchemaRequest
 					"list's order: an update also removes the rules added outside Terraform. " +
 					"Terraform does not detect rules reordered outside Terraform: the state keeps " +
 					"the list's order, and the next update of the proxy config restores it in " +
-					"Permit.",
+					"Permit. To group the rules by application, build the list from a map of " +
+					"applications with a for expression and `flatten()`, as the example shows: " +
+					"the `url` and `http_method` pair must then be unique across all " +
+					"applications.",
 				Validators: []validator.List{
 					uniqueMappingRulesValidator{},
 				},
@@ -257,9 +254,19 @@ func (c *proxyConfigResource) ConfigValidators(context.Context) []resource.Confi
 	}
 }
 
-// ValidateConfig checks that auth_secret has the secret auth_mechanism names. It
-// reads only those two attributes, and skips the check while either is unknown,
-// as Terraform's validate walk holds a value from a variable or another resource.
+// secretAttributes maps each auth mechanism to the attribute of auth_secret that
+// holds its secret.
+var secretAttributes = map[models.AuthMechanism]string{
+	models.BEARER:  "bearer",
+	models.BASIC:   "basic",
+	models.HEADERS: "headers",
+}
+
+// ValidateConfig checks that auth_mechanism is one the API takes, that auth_secret
+// has the secret it names, and that no header of auth_secret.headers is null. It
+// reads only those two attributes, and skips each check while a value it needs is
+// unknown, as Terraform's validate walk holds a value from a variable or another
+// resource.
 func (c *proxyConfigResource) ValidateConfig(
 	ctx context.Context, req resource.ValidateConfigRequest, resp *resource.ValidateConfigResponse,
 ) {
@@ -267,26 +274,39 @@ func (c *proxyConfigResource) ValidateConfig(
 	var secret types.Object
 	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("auth_mechanism"), &mechanism)...)
 	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("auth_secret"), &secret)...)
-	if resp.Diagnostics.HasError() || mechanism.IsUnknown() || secret.IsUnknown() || secret.IsNull() {
-		return
-	}
-
-	var field string
-	switch {
-	case strings.EqualFold(mechanism.ValueString(), string(models.BASIC)):
-		field = "basic"
-	case strings.EqualFold(mechanism.ValueString(), string(models.BEARER)):
-		field = "bearer"
-	default:
-		return
-	}
-	var value types.String
-	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("auth_secret").AtName(field),
-		&value)...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	if value.IsNull() {
+	if !mechanism.IsUnknown() && !mechanism.IsNull() &&
+		!models.AuthMechanism(mechanism.ValueString()).IsValid() {
+		resp.Diagnostics.AddAttributeError(
+			path.Root("auth_mechanism"),
+			"Invalid auth_mechanism",
+			fmt.Sprintf("auth_mechanism must be Bearer, Basic or Headers, got %s",
+				mechanism.ValueString()),
+		)
+		return
+	}
+	if secret.IsUnknown() || secret.IsNull() {
+		return
+	}
+	if headers, ok := secret.Attributes()["headers"].(types.Map); ok && !headers.IsUnknown() {
+		for _, name := range slices.Sorted(maps.Keys(headers.Elements())) {
+			if headers.Elements()[name].IsNull() {
+				resp.Diagnostics.AddAttributeError(
+					path.Root("auth_secret").AtName("headers").AtMapKey(name),
+					"Null header value",
+					fmt.Sprintf("auth_secret.headers[%q] is null. Set it to the value the "+
+						"Permit Proxy sends in the header, or remove the header.", name),
+				)
+			}
+		}
+	}
+	if mechanism.IsUnknown() || mechanism.IsNull() {
+		return
+	}
+	field := secretAttributes[models.AuthMechanism(mechanism.ValueString())]
+	if value, ok := secret.Attributes()[field]; ok && value.IsNull() {
 		resp.Diagnostics.AddError(
 			fmt.Sprintf("auth_mechanism was set to `%s` but auth_secret.%s is not set", field, field),
 			fmt.Sprintf("Set auth_secret.%s to the secret the Permit Proxy sends, or set "+
@@ -342,7 +362,7 @@ func (c *proxyConfigResource) Read(ctx context.Context, request resource.ReadReq
 		return
 	}
 
-	read, err := c.client.read(ctx, model)
+	read, masked, err := c.client.read(ctx, model)
 
 	if err != nil {
 		if common.IsNotFoundErr(err) {
@@ -356,13 +376,21 @@ func (c *proxyConfigResource) Read(ctx context.Context, request resource.ReadReq
 		return
 	}
 
-	if read.AuthSecret == nil {
+	switch {
+	case read.AuthSecret == nil && masked:
 		response.Diagnostics.AddWarning(
 			"The proxy config's secret could not be read",
-			fmt.Sprintf("The Permit API returned the secret of proxy config %q masked, "+
-				"because the API key may not update the proxy config, so the state has no "+
+			fmt.Sprintf("The Permit API returned the secret of proxy config %q masked, as it "+
+				"does to an API key that may not update the proxy config, so the state has no "+
 				"auth_secret. Set auth_secret in the configuration: the next apply sends it "+
 				"to Permit.", read.Key.ValueString()),
+		)
+	case read.AuthSecret == nil:
+		response.Diagnostics.AddWarning(
+			"The proxy config has no secret in Permit",
+			fmt.Sprintf("The Permit API returned proxy config %q without a secret, so the "+
+				"state has no auth_secret. The next apply sends the auth_secret of the "+
+				"configuration to Permit.", read.Key.ValueString()),
 		)
 	}
 
@@ -430,8 +458,8 @@ func (c *proxyConfigResource) Delete(ctx context.Context, request resource.Delet
 }
 
 // ImportState imports a proxy config by its key. Read fills in the mapping rules
-// in the order the API holds them, and the secret, which the API returns only to
-// an API key that may update the proxy config.
+// in the order the API holds them, and the secret of any auth mechanism, which the
+// API returns only to an API key that may update the proxy config.
 func (c *proxyConfigResource) ImportState(
 	ctx context.Context, request resource.ImportStateRequest, response *resource.ImportStateResponse,
 ) {

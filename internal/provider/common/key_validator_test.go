@@ -74,3 +74,28 @@ func TestKeyNotID(t *testing.T) {
 		})
 	}
 }
+
+// TestSameID checks that SameID matches an ID with and without the dashes of a
+// UUID, in any case, and does not match another ID, a key or an empty value.
+func TestSameID(t *testing.T) {
+	const id = "4f6c1e2a7b3d4c5e9f8a1b2c3d4e5f60"
+	for _, tt := range []struct {
+		name string
+		a, b string
+		want bool
+	}{
+		{name: "same form", a: id, b: id, want: true},
+		{name: "dashes", a: id, b: "4f6c1e2a-7b3d-4c5e-9f8a-1b2c3d4e5f60", want: true},
+		{name: "upper case with dashes", a: "4F6C1E2A-7B3D-4C5E-9F8A-1B2C3D4E5F60", b: id,
+			want: true},
+		{name: "another ID", a: id, b: "4f6c1e2a7b3d4c5e9f8a1b2c3d4e5f61"},
+		{name: "a key", a: id, b: "billing"},
+		{name: "empty", a: id, b: ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := SameID(tt.a, tt.b); got != tt.want {
+				t.Errorf("SameID(%q, %q) = %v, want %v", tt.a, tt.b, got, tt.want)
+			}
+		})
+	}
+}

@@ -19,7 +19,8 @@ resource "permitio_resource" "document" {
       description = "Create or change a document"
     }
     delete = {
-      name = "Delete"
+      name       = "Delete"
+      attributes = jsonencode({ risk = "high" })
     }
   }
   attributes = {
@@ -29,6 +30,14 @@ resource "permitio_resource" "document" {
     }
     classified = {
       type = "bool"
+    }
+    reviewer = {
+      type        = "object"
+      description = "The user who reviewed the document, with their team and role"
+    }
+    approvers = {
+      type        = "object_array"
+      description = "The users who approved the document, each with their role"
     }
   }
 }

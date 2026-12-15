@@ -3,7 +3,6 @@ package resource_instance_role_assignments
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -18,8 +17,8 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/permitio/terraform-provider-permit-io/internal/acctest/mockpermit"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/apiclient"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
-	"github.com/permitio/terraform-provider-permit-io/internal/provider/config"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/httpclient"
 )
 
@@ -58,13 +57,21 @@ func otherInstances(n int) []string {
 	return instances
 }
 
-// testAPI returns a connection to url through httpClient, with the API key "key",
-// in the project proj and the environment env.
-func testAPI(httpClient *http.Client, url string) *config.API {
-	return &config.API{
-		HTTPClient: httpClient, URL: url, Key: "key", ProjectID: "proj", EnvironmentID: "env",
-	}
+// testAPI returns a client that sends its requests to url through httpClient, with
+// key, in the project proj and the environment env.
+func testAPI(httpClient *http.Client, url, key string) *apiclient.Client {
+	return apiclient.New(apiclient.Config{
+		HTTPClient: httpClient, URL: url, Key: key, ProjectID: "proj", EnvironmentID: "env",
+	})
 }
+
+// listPrefix starts the errors of a failed list of alice's assignments of the
+// reader role in acme on the handbook.
+const listPrefix = `list role assignments of role "reader" to user "alice" in tenant "acme" ` +
+	`on "document:handbook": `
+
+// listRequest is the list request of Read, as its errors name it.
+const listRequest = "GET /v2/facts/proj/env/role_assignments: "
 
 // wantListQuery is the query of a list of alice's assignments of the reader role in
 // acme on the handbook, without the page number.
@@ -94,13 +101,14 @@ func listedPage(r *http.Request) (int, error) {
 func TestHTTPRoutesMatchTheClient(t *testing.T) {
 	mockpermit.CheckHTTPRoutes(t, mockpermit.RoleAssignments,
 		map[string]func(ctx context.Context, url string){
-			"resource_instance_role_assignments.listAssignmentsPage (HTTP)": func(
+			"resource_instance_role_assignments.Read (HTTP)": func(
 				ctx context.Context, url string,
 			) {
-				client := resourceInstanceRoleAssignmentClient{api: &config.API{
+				api := apiclient.New(apiclient.Config{
 					HTTPClient: httpclient.New("test"), URL: url, Key: mockpermit.APIKey,
 					ProjectID: mockpermit.ProjectID, EnvironmentID: mockpermit.EnvironmentID,
-				}}
+				})
+				client := resourceInstanceRoleAssignmentClient{api: api}
 				_, _ = client.Read(ctx, handbookReader)
 			},
 		})
@@ -175,7 +183,7 @@ func TestRead(t *testing.T) {
 			instances: []string{handbook},
 			errOn:     1,
 			errStatus: http.StatusInternalServerError,
-			wantErr: "list role assignments (page 1): API request failed with status 500: " +
+			wantErr: listPrefix + "page 1: API request failed with status 500: " +
 				`{"detail": "Internal Server Error"}`,
 			wantPages: []int{1},
 		},
@@ -185,7 +193,7 @@ func TestRead(t *testing.T) {
 			ignoreFilter: true,
 			errOn:        2,
 			errStatus:    http.StatusInternalServerError,
-			wantErr:      "list role assignments (page 2): ",
+			wantErr:      listPrefix + "page 2: ",
 			wantPages:    []int{1, 2},
 		},
 		{
@@ -193,20 +201,20 @@ func TestRead(t *testing.T) {
 			instances: []string{handbook},
 			errOn:     1,
 			errStatus: http.StatusNotFound,
-			wantErr:   "list role assignments (page 1): API request failed with status 404",
+			wantErr:   listPrefix + "page 1: API request failed with status 404",
 			notFound:  true,
 			wantPages: []int{1},
 		},
 		{
 			name:      "not a list",
 			body:      `{"detail": "not a list"}`,
-			wantErr:   "list role assignments (page 1): failed to parse response: ",
+			wantErr:   listPrefix + "page 1: decoding the answer to " + listRequest,
 			wantPages: []int{1},
 		},
 		{
 			name:      "assignment without its required fields",
 			body:      `[{"resource_instance": "document:handbook"}]`,
-			wantErr:   "list role assignments (page 1): failed to parse response: ",
+			wantErr:   listPrefix + "page 1: decoding the answer to " + listRequest,
 			wantPages: []int{1},
 		},
 	}
@@ -259,7 +267,7 @@ func TestRead(t *testing.T) {
 			}))
 			defer server.Close()
 			client := resourceInstanceRoleAssignmentClient{
-				api: testAPI(server.Client(), server.URL),
+				api: testAPI(server.Client(), server.URL, "key"),
 			}
 
 			got, err := client.Read(t.Context(), handbookReader)
@@ -319,12 +327,14 @@ func TestReadStopsAtThePageLimit(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	client := resourceInstanceRoleAssignmentClient{api: testAPI(server.Client(), server.URL)}
+	client := resourceInstanceRoleAssignmentClient{
+		api: testAPI(server.Client(), server.URL, "key"),
+	}
 
 	_, err := client.Read(t.Context(), handbookReader)
 
-	want := `stopped after 1000 pages of up to 100 assignments of role "reader" to user ` +
-		`"alice" in tenant "acme" on "document:handbook" without reaching the last page`
+	want := listPrefix + "stopped after 1000 pages of up to 100 items without reaching " +
+		"the last page"
 	if err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("Read() error = %v, want one containing %q", err, want)
 	}
@@ -334,34 +344,6 @@ func TestReadStopsAtThePageLimit(t *testing.T) {
 	if len(pages) != maxAssignmentPages || pages[0] != 1 ||
 		pages[len(pages)-1] != maxAssignmentPages {
 		t.Errorf("Read() listed %d pages, want pages 1 to %d", len(pages), maxAssignmentPages)
-	}
-}
-
-// TestReadNeedsTheProviderConfiguration checks that a client the provider has not
-// configured fails Read without sending a request, with an error that does not
-// count as not found.
-func TestReadNeedsTheProviderConfiguration(t *testing.T) {
-	tests := []struct {
-		name string
-		api  *config.API
-		want error
-	}{
-		{name: "not configured", want: errNotConfigured},
-		{
-			name: "no HTTP client",
-			api: &config.API{
-				URL: "https://api.example.com", Key: "key", ProjectID: "proj", EnvironmentID: "env",
-			},
-			want: errNotConfigured,
-		},
-	}
-	for _, tt := range tests {
-		client := resourceInstanceRoleAssignmentClient{api: tt.api}
-		_, err := client.Read(t.Context(), handbookReader)
-		if !errors.Is(err, tt.want) || common.IsNotFoundErr(err) {
-			t.Errorf("%s: Read() error = %v, want %v, not counted as not found", tt.name, err,
-				tt.want)
-		}
 	}
 }
 
@@ -378,15 +360,15 @@ func TestReadFailsWhenTheRequestFails(t *testing.T) {
 	defer truncated.Close()
 	tests := []struct {
 		name string
-		api  *config.API
+		api  *apiclient.Client
 		want string
 	}{
-		{"bad URL", testAPI(http.DefaultClient, "http://api.example.com\x7f"),
-			"list role assignments (page 1): failed to create request: "},
-		{"server unreachable", testAPI(closed.Client(), closed.URL),
-			"list role assignments (page 1): failed to execute request: "},
-		{"answer cut short", testAPI(truncated.Client(), truncated.URL),
-			"list role assignments (page 1): failed to read response body: "},
+		{"bad URL", testAPI(http.DefaultClient, "http://api.example.com\x7f", "key"),
+			listPrefix + "page 1: creating the GET request: "},
+		{"server unreachable", testAPI(closed.Client(), closed.URL, "key"),
+			listPrefix + "page 1: sending the request: "},
+		{"answer cut short", testAPI(truncated.Client(), truncated.URL, "key"),
+			listPrefix + "page 1: reading the answer to " + listRequest},
 	}
 	for _, tt := range tests {
 		client := resourceInstanceRoleAssignmentClient{api: tt.api}
@@ -408,8 +390,7 @@ func TestReadErrorsRedactCredentials(t *testing.T) {
 		_, _ = io.WriteString(w, mockpermit.CredentialsBody)
 	}))
 	defer server.Close()
-	api := testAPI(server.Client(), server.URL)
-	api.Key = mockpermit.APIKey
+	api := testAPI(server.Client(), server.URL, mockpermit.APIKey)
 	client := resourceInstanceRoleAssignmentClient{api: api}
 
 	_, err := client.Read(t.Context(), handbookReader)

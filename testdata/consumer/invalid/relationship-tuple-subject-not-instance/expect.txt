@@ -1,0 +1,1 @@
+main.tf:11: Invalid resource instance: subject is "policies". Write the instance as resource_key:instance_key

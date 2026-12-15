@@ -1,0 +1,1 @@
+main.tf:10: Missing project: An API key with object_type "project" belongs to a project, so it needs project: set it to the key of the project.

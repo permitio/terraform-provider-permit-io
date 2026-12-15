@@ -3,12 +3,36 @@ package common
 import (
 	"context"
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
-	"github.com/permitio/permit-golang/pkg/models"
 )
+
+// AttributeTypes are the types of attribute that Permit has. The SDK's AttributeType
+// enum lacks object and object_array, so the provider keeps its own list.
+var AttributeTypes = []string{
+	"bool", "number", "string", "time", "array", "json", "object", "object_array",
+}
+
+// AttributeTypeDescription is the markdown description of an attribute's type
+// argument, made from AttributeTypes so that the documentation lists the types the
+// validator accepts.
+var AttributeTypeDescription = attributeTypeDescription()
+
+// attributeTypeDescription returns "The type of the attribute: " and AttributeTypes,
+// each in backticks, the last after "or".
+func attributeTypeDescription() string {
+	quoted := make([]string, len(AttributeTypes))
+	for i, attributeType := range AttributeTypes {
+		quoted[i] = "`" + attributeType + "`"
+	}
+	last := len(quoted) - 1
+	return "The type of the attribute: " + strings.Join(quoted[:last], ", ") + " or " +
+		quoted[last] + "."
+}
 
 // AttributeTypeValidator rejects an attribute type that Permit does not have. It
 // validates the type of a user attribute, the type argument of
@@ -19,7 +43,7 @@ import (
 type AttributeTypeValidator struct{}
 
 func (v AttributeTypeValidator) Description(context.Context) string {
-	return fmt.Sprintf("value must be one of: %q", models.AllowedAttributeTypeEnumValues)
+	return fmt.Sprintf("value must be one of: %q", AttributeTypes)
 }
 
 func (v AttributeTypeValidator) MarkdownDescription(ctx context.Context) string {
@@ -41,10 +65,10 @@ func (v AttributeTypeValidator) ValidateString(
 		return
 	}
 	value := request.ConfigValue.ValueString()
-	if models.AttributeType(value).IsValid() {
+	if slices.Contains(AttributeTypes, value) {
 		return
 	}
-	allowed := fmt.Sprintf("the type must be one of: %q.", models.AllowedAttributeTypeEnumValues)
+	allowed := fmt.Sprintf("the type must be one of: %q.", AttributeTypes)
 	element := request.Path.ParentPath()
 	if step, _ := element.Steps().LastStep(); step != nil {
 		if key, ok := step.(path.PathStepElementKeyString); ok {

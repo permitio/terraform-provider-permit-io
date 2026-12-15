@@ -1,0 +1,2 @@
+main.tf:29: Invalid Attribute Value: Attribute mapping_rules[0].priority value must be between -2147483648 and 2147483647, got: 2147483648
+main.tf:16: Invalid Attribute Value: Attribute mapping_rules[0].priority value must be between -2147483648 and 2147483647, got: 2147483648

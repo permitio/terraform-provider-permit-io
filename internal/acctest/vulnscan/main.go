@@ -27,8 +27,11 @@
 // scan did not complete is also written to stderr as a GitHub Actions ::error
 // annotation, with the data escaped so no text from the vulnerability database can
 // end the command. The report goes to stdout and may hold that text unescaped, so a
-// workflow that prints it should wrap it in stop-commands. -slack FILE writes the
-// message for the weekly Slack post: this scan's verdict and, at most 15 findings.
+// workflow that prints it should wrap it in stop-commands. -json FILE writes the
+// verdict and every finding as JSON, for the weekly security message
+// (.github/scripts/security-slack.ts), which escapes the text from the vulnerability
+// database itself. -comment FILE writes the verdict as Markdown, for a pull request
+// comment, with that text escaped and at most 15 findings.
 //
 // govulncheck is the version in go.mod's tool directive (go tool govulncheck), so
 // run vulnscan in the module. Build it before use; go run reports every non-zero
@@ -76,8 +79,9 @@ const (
 // its binaries 32.
 var defaultMinModules = map[string]int{modeSource: 50, modeBinary: 25}
 
-// slackMaxFindings is the most findings the Slack message lists; the rest are counted.
-const slackMaxFindings = 15
+// commentMaxFindings is the most findings the pull request comment lists; the rest are
+// counted.
+const commentMaxFindings = 15
 
 var vulnIDPattern = regexp.MustCompile(`^GO-[0-9]{4}-[0-9]{4,}$`)
 
@@ -104,12 +108,13 @@ func goVulncheck(args []string) ([]byte, []byte, int, error) {
 
 // options is the parsed command line.
 type options struct {
-	mode       string
-	minModules int
-	binaries   int
-	slackPath  string
-	accepted   map[string]acceptEntry
-	targets    []string
+	mode        string
+	minModules  int
+	binaries    int
+	jsonPath    string
+	commentPath string
+	accepted    map[string]acceptEntry
+	targets     []string
 }
 
 // run parses the command line, scans every target and prints the report. A command
@@ -128,10 +133,25 @@ func run(args []string, stdout, stderr io.Writer, scan scanFunc) int {
 	}
 	r.print(stdout)
 	r.annotate(stderr)
-	if opts.slackPath != "" {
-		if err := os.WriteFile(opts.slackPath, []byte(r.slack()), 0o600); err != nil {
-			_, _ = fmt.Fprintf(stderr, "vulnscan: slack message: %v\nvulnscan: DID NOT COMPLETE\n", err)
-			writeAnnotation(stderr, "vulnscan: did not complete: slack message: "+err.Error())
+	messages := []struct {
+		path, name string
+		text       func() (string, error)
+	}{
+		{opts.jsonPath, "JSON report", r.json},
+		{opts.commentPath, "comment message", func() (string, error) { return r.comment(), nil }},
+	}
+	for _, message := range messages {
+		if message.path == "" {
+			continue
+		}
+		text, err := message.text()
+		if err == nil {
+			err = os.WriteFile(message.path, []byte(text), 0o600)
+		}
+		if err != nil {
+			_, _ = fmt.Fprintf(stderr, "vulnscan: %s: %v\nvulnscan: DID NOT COMPLETE\n",
+				message.name, err)
+			writeAnnotation(stderr, "vulnscan: did not complete: "+message.name+": "+err.Error())
 			return exitDidNotRun
 		}
 	}
@@ -154,17 +174,19 @@ func parseArgs(args []string, stderr io.Writer) (options, error) {
 		"the fewest modules each scan must find (default %d for source, %d for binary)",
 		defaultMinModules[modeSource], defaultMinModules[modeBinary]))
 	binaries := flags.Int("binaries", 0, "the number of binaries given, in binary mode")
-	slackPath := flags.String("slack", "", "write this scan's Slack message to FILE")
+	jsonPath := flags.String("json", "", "write this scan's verdict and findings as JSON to FILE")
+	commentPath := flags.String("comment", "", "write this scan's pull request comment to FILE")
 	if err := flags.Parse(args); err != nil {
 		return options{}, err
 	}
 	opts := options{
-		mode:       *mode,
-		minModules: *minModules,
-		binaries:   *binaries,
-		slackPath:  *slackPath,
-		accepted:   map[string]acceptEntry{},
-		targets:    flags.Args(),
+		mode:        *mode,
+		minModules:  *minModules,
+		binaries:    *binaries,
+		jsonPath:    *jsonPath,
+		commentPath: *commentPath,
+		accepted:    map[string]acceptEntry{},
+		targets:     flags.Args(),
 	}
 
 	switch opts.mode {
@@ -363,10 +385,11 @@ type report struct {
 	problems []string
 	// unaccepted are the vulnerabilities that fail the scan, in ID order.
 	unaccepted []*vuln
+	// accepted are the vulnerabilities the accept file accepts, in ID order.
+	accepted []*vuln
 	// stale are the accept entries whose vulnerability the scan no longer reports.
-	stale    []string
-	accepted int
-	code     int
+	stale []string
+	code  int
 }
 
 func (r *report) logf(format string, args ...any) {
@@ -528,7 +551,7 @@ func (r *report) print(w io.Writer) {
 	for _, id := range slices.Sorted(maps.Keys(r.vulns)) {
 		v := r.vulns[id]
 		if r.printVuln(&out, v) {
-			r.accepted++
+			r.accepted = append(r.accepted, v)
 		} else {
 			r.unaccepted = append(r.unaccepted, v)
 		}
@@ -566,7 +589,7 @@ func (r *report) print(w io.Writer) {
 	}
 	_, _ = fmt.Fprintf(&out, "\nvulnscan: %s: %d to fix, %d accepted, %d stale accept entries, "+
 		"%d of %d scans complete\n",
-		verdict[r.code], len(r.unaccepted), r.accepted, len(r.stale), r.scanned,
+		verdict[r.code], len(r.unaccepted), len(r.accepted), len(r.stale), r.scanned,
 		len(r.opts.targets))
 	_, _ = io.WriteString(w, out.String())
 }
@@ -586,9 +609,15 @@ func (r *report) annotate(w io.Writer) {
 	for _, problem := range r.problems {
 		writeAnnotation(w, "scan did not complete: "+problem)
 	}
-	if r.exit3 && len(r.unaccepted) == 0 && len(r.stale) == 0 && len(r.problems) == 0 {
+	if r.onlyExit3() {
 		writeAnnotation(w, "govulncheck reported vulnerabilities; see the report")
 	}
+}
+
+// onlyExit3 reports whether govulncheck exited 3 and no other finding explains the
+// failed scan, so the report has nothing to list.
+func (r *report) onlyExit3() bool {
+	return r.exit3 && len(r.unaccepted) == 0 && len(r.stale) == 0 && len(r.problems) == 0
 }
 
 // fixedText says which version fixes a vulnerability, if any is known.
@@ -599,10 +628,103 @@ func fixedText(v *vuln) string {
 	return "fixed in " + v.fixed
 }
 
-// slack returns the Slack message for this scan: its verdict, then up to
-// slackMaxFindings findings, each with its advisory link, and the reasons a scan
-// did not complete.
-func (r *report) slack() string {
+// jsonVuln is one vulnerability in the JSON report.
+type jsonVuln struct {
+	ID      string `json:"id"`
+	Module  string `json:"module"`
+	Version string `json:"version"`
+	// Fixed is the version that fixes it, or "" when none is known.
+	Fixed   string `json:"fixed"`
+	Summary string `json:"summary"`
+	// Level is how far govulncheck traced it: called, imported or required.
+	Level string `json:"level"`
+	// Reason is the accept file's reason, for an accepted vulnerability only.
+	Reason string `json:"reason,omitempty"`
+}
+
+// jsonReport is what -json writes: the scan's verdict and everything behind it.
+type jsonReport struct {
+	Mode string `json:"mode"`
+	// Result is pass, fail or did-not-complete, as the exit code says.
+	Result        string     `json:"result"`
+	ExitCode      int        `json:"exit_code"`
+	ScansComplete int        `json:"scans_complete"`
+	ScansTotal    int        `json:"scans_total"`
+	ToFix         []jsonVuln `json:"to_fix"`
+	Accepted      []jsonVuln `json:"accepted"`
+	Stale         []string   `json:"stale"`
+	Problems      []string   `json:"problems"`
+	// Unlisted is true when govulncheck exited 3 and nothing else explains the failure.
+	Unlisted bool `json:"unlisted"`
+}
+
+// levelKey is the JSON report's word for a level.
+func levelKey(l level) string {
+	switch l {
+	case levelRequired:
+		return "required"
+	case levelImported:
+		return "imported"
+	case levelCalled:
+		return "called"
+	}
+	return fmt.Sprintf("level-%d", int(l))
+}
+
+// jsonVulns returns the vulnerabilities for the JSON report, with the accept file's
+// reason when withReason is set.
+func (r *report) jsonVulns(vulns []*vuln, withReason bool) []jsonVuln {
+	out := make([]jsonVuln, 0, len(vulns))
+	for _, v := range vulns {
+		entry := jsonVuln{
+			ID: v.id, Module: v.module, Version: v.version, Fixed: v.fixed,
+			Summary: v.summary, Level: levelKey(v.level),
+		}
+		if withReason {
+			entry.Reason = r.opts.accepted[v.id].reason
+		}
+		out = append(out, entry)
+	}
+	return out
+}
+
+// json returns the JSON report: the verdict, every finding, accepted or not, the stale
+// accept entries and the reasons a scan did not complete. Text from the vulnerability
+// database is written as it is; whoever shows it escapes it.
+func (r *report) json() (string, error) {
+	results := map[int]string{
+		exitClean:     "pass",
+		exitFindings:  "fail",
+		exitDidNotRun: "did-not-complete",
+	}
+	data, err := json.MarshalIndent(jsonReport{
+		Mode:          r.opts.mode,
+		Result:        results[r.code],
+		ExitCode:      r.code,
+		ScansComplete: r.scanned,
+		ScansTotal:    len(r.opts.targets),
+		ToFix:         r.jsonVulns(r.unaccepted, false),
+		Accepted:      r.jsonVulns(r.accepted, true),
+		Stale:         append([]string{}, r.stale...),
+		Problems:      append([]string{}, r.problems...),
+		Unlisted:      r.onlyExit3(),
+	}, "", "  ")
+	if err != nil {
+		return "", fmt.Errorf("encode: %w", err)
+	}
+	return string(data) + "\n", nil
+}
+
+// markdownEscaper backslash-escapes the characters that GitHub Markdown reads as markup,
+// so text from the vulnerability database prints as written and mentions nobody.
+var markdownEscaper = strings.NewReplacer(
+	`\`, `\\`, "`", "\\`", "*", `\*`, "_", `\_`, "[", `\[`, "]", `\]`, "<", `\<`,
+	">", `\>`, "@", `\@`, "|", `\|`, "~", `\~`, "&", `\&`, "#", `\#`,
+)
+
+// comment returns the pull request comment for this scan: the same verdict as the
+// Slack message, as Markdown, with up to commentMaxFindings findings.
+func (r *report) comment() string {
 	label := "Source"
 	if r.opts.mode == modeBinary {
 		label = "Release binaries"
@@ -610,28 +732,38 @@ func (r *report) slack() string {
 	var b strings.Builder
 	switch r.code {
 	case exitClean:
-		_, _ = fmt.Fprintf(&b, "%s: passed, %d accepted.", label, r.accepted)
+		_, _ = fmt.Fprintf(&b, "**%s vulnerability scan: passed**, %d accepted.",
+			label, len(r.accepted))
 	case exitFindings:
-		_, _ = fmt.Fprintf(&b, "%s: %d to fix, %d accepted, %d stale accept entries.",
-			label, len(r.unaccepted), r.accepted, len(r.stale))
+		_, _ = fmt.Fprintf(&b, "**%s vulnerability scan: %d to fix**, %d accepted, "+
+			"%d stale accept entries.", label, len(r.unaccepted), len(r.accepted), len(r.stale))
 	case exitDidNotRun:
-		_, _ = fmt.Fprintf(&b, "%s: did not complete.", label)
+		_, _ = fmt.Fprintf(&b, "**%s vulnerability scan did not complete.**", label)
 	}
 	for i, v := range r.unaccepted {
-		if i == slackMaxFindings {
-			_, _ = fmt.Fprintf(&b, "\n  and %d more; see the run.", len(r.unaccepted)-i)
+		if i == commentMaxFindings {
+			_, _ = fmt.Fprintf(&b, "\n- and %d more; see the job summary.", len(r.unaccepted)-i)
 			break
 		}
-		_, _ = fmt.Fprintf(&b, "\n  %s %s %s, %s: %s <https://pkg.go.dev/vuln/%s|%s>",
-			v.id, v.module, v.version, fixedText(v), v.summary, v.id, v.id)
+		_, _ = fmt.Fprintf(&b, "\n- [%s](https://pkg.go.dev/vuln/%s) %s %s, %s: %s",
+			markdownEscaper.Replace(v.id), v.id, markdownEscaper.Replace(v.module),
+			markdownEscaper.Replace(v.version), fixedText(v), markdownEscaper.Replace(v.summary))
 	}
 	for _, id := range r.stale {
-		_, _ = fmt.Fprintf(&b, "\n  stale accept entry: %s", id)
+		_, _ = fmt.Fprintf(&b, "\n- stale accept entry: %s", markdownEscaper.Replace(id))
 	}
 	for _, problem := range r.problems {
-		_, _ = fmt.Fprintf(&b, "\n  %s", problem)
+		_, _ = fmt.Fprintf(&b, "\n- %s", markdownEscaper.Replace(oneLine(problem)))
 	}
-	return b.String()
+	if r.onlyExit3() {
+		b.WriteString("\n- govulncheck reported vulnerabilities; see the job summary.")
+	}
+	return b.String() + "\n"
+}
+
+// oneLine joins the lines of text with single spaces, so a list item stays one line.
+func oneLine(text string) string {
+	return strings.Join(strings.Fields(text), " ")
 }
 
 // printVuln writes one vulnerability and reports whether it is accepted.

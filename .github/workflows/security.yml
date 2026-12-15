@@ -1,0 +1,455 @@
+# Scans for security problems twice a week, since new vulnerabilities are published and
+# secrets leak between releases, and posts the result to the security channel through
+# the organization secret PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL
+# (.github/scripts/security-slack.ts). The parts, one job each but the alerts, which the
+# notify job reads:
+# - govulncheck on the source of the default branch, and on the binaries of every platform
+#   in the latest published release, which is what users install (internal/acctest/vulnscan;
+#   a vulnerability that .github/vulnscan-accept.txt does not accept fails the build and
+#   the release, so it is an alert here);
+# - the latest release's signature, checked against the release key;
+# - gitleaks and TruffleHog on the whole git history, since a secret committed long ago can
+#   still be live. gitleaks's findings go to code scanning. TruffleHog reports only the
+#   secrets it verifies, which means it calls the service a candidate secret belongs to with
+#   that secret: whoever watches the provider's auth alerts should know before a run;
+# - the open Dependabot and code scanning alerts, and the open Dependabot pull requests.
+# Each scan job fails when its scan did not complete, a verified secret is found or the
+# signature does not verify; findings that a person triages are reported, not failed on.
+name: Security
+
+on:
+  schedule:
+    - cron: '17 6 * * 1,4'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash --noprofile --norc -euo pipefail {0}
+
+env:
+  # The number of platforms each release has a zip for.
+  PLATFORMS: 13
+
+jobs:
+  # govulncheck on the source. It passes on findings, which the message carries, and
+  # fails when the scan did not complete. vulnscan's report on stdout holds text from the
+  # vulnerability database, so it is printed inside stop-commands; its stderr holds only
+  # the annotations it escapes itself.
+  source:
+    name: govulncheck (source)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
+        with:
+          go-version-file: 'go.mod'
+          cache: false
+      - run: go build -o "$RUNNER_TEMP/vulnscan" ./internal/acctest/vulnscan
+      - name: Scan the source
+        run: |
+          mkdir -p "$RUNNER_TEMP/govulncheck"
+          status=0
+          "$RUNNER_TEMP/vulnscan" -mode source -accept .github/vulnscan-accept.txt \
+            -json "$RUNNER_TEMP/govulncheck/source.json" ./... \
+            >"$RUNNER_TEMP/source.txt" 2>"$RUNNER_TEMP/source.err" || status=$?
+          .github/scripts/report-print-guarded.sh "$RUNNER_TEMP/source.txt"
+          cat "$RUNNER_TEMP/source.err"
+          if ((status == 2)); then exit 2; fi
+      # The report the message reads, also when the scan did not complete.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: govulncheck-source
+          path: ${{ runner.temp }}/govulncheck/source.json
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # govulncheck on the latest release's binaries, as the source job does. It downloads
+  # every zip of the latest release, checks them against the release's checksums and
+  # unzips the binaries; a failure there fails the job before the scan.
+  release:
+    name: govulncheck (latest release)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.download.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
+        with:
+          go-version-file: 'go.mod'
+          cache: false
+      - run: go build -o "$RUNNER_TEMP/vulnscan" ./internal/acctest/vulnscan
+      - name: Download the latest release
+        id: download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
+          delimiter="TAG_$(openssl rand -hex 16)"
+          {
+            echo "tag<<$delimiter"
+            echo "$tag"
+            echo "$delimiter"
+          } >>"$GITHUB_OUTPUT"
+          release="$RUNNER_TEMP/release"
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir "$release" \
+            --pattern '*.zip' --pattern '*_SHA256SUMS' --pattern '*_manifest.json'
+          (cd "$release" && sha256sum --check --strict ./*_SHA256SUMS)
+          .github/scripts/release-unpack-binaries.sh "$release"/*.zip
+      - name: Scan the latest release
+        run: |
+          mkdir -p "$RUNNER_TEMP/govulncheck"
+          status=0
+          "$RUNNER_TEMP/vulnscan" -mode binary -binaries "$PLATFORMS" \
+            -accept .github/vulnscan-accept.txt -json "$RUNNER_TEMP/govulncheck/release.json" \
+            bin/*/terraform-provider-permit-io_v* \
+            >"$RUNNER_TEMP/release.txt" 2>"$RUNNER_TEMP/release.err" || status=$?
+          .github/scripts/report-print-guarded.sh "$RUNNER_TEMP/release.txt"
+          cat "$RUNNER_TEMP/release.err"
+          if ((status == 2)); then exit 2; fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: govulncheck-release
+          path: ${{ runner.temp }}/govulncheck/release.json
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # Checks that the latest release's checksums are signed by the release key, the key the
+  # Terraform Registry lists for the namespace, and not by another. The fingerprint is the
+  # one SECURITY.md gives. A signature that does not verify is an incident; keys that
+  # cannot be read give status 2, not checked. Either fails the job.
+  signature:
+    name: Release signature
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      status: ${{ steps.verify.outputs.status }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download the latest release's checksums and signature
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/release" \
+            --pattern '*_SHA256SUMS' --pattern '*_SHA256SUMS.sig'
+      - name: Verify the latest release's signature
+        id: verify
+        env:
+          RELEASE_KEY_FINGERPRINT: 0EB5DFC6BE9CF8F6194D60C1F20232E8EB0BCD67
+        run: .github/scripts/ci-verify-latest-release-signature.sh
+      - name: Fail when the signature was not verified
+        env:
+          STATUS: ${{ steps.verify.outputs.status }}
+        run: exit "${STATUS:-2}"
+
+  # gitleaks on the whole history, with the repository's rules and allowlist. Its findings
+  # go to code scanning, where a person triages them, so they do not fail the job.
+  gitleaks:
+    name: gitleaks (whole history)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      security-events: write  # uploads the findings to code scanning
+    outputs:
+      findings: ${{ steps.scan.outputs.findings }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          # Every commit of every branch, so the scan sees the whole history.
+          fetch-depth: 0
+          persist-credentials: false
+      # The pin of .github/scripts/ci-install-gitleaks.sh and the prek hook: change them
+      # together.
+      - name: Install gitleaks
+        env:
+          GITLEAKS_VERSION: 8.30.1
+          GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          base="https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}"
+          .github/scripts/report-install-tool.sh \
+            "$base/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" "$GITLEAKS_SHA256" gitleaks \
+            "$RUNNER_TEMP/bin"
+      - name: Scan the history
+        id: scan
+        run: |
+          sarif="$RUNNER_TEMP/gitleaks.sarif"
+          "$RUNNER_TEMP/bin/gitleaks" git --config .gitleaks.toml --redact --no-banner \
+            --exit-code 0 --report-format sarif --report-path "$sarif"
+          echo "findings=$(jq '[.runs[].results[]] | length' "$sarif")" >>"$GITHUB_OUTPUT"
+      - name: Upload the findings to code scanning
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934  # v4.39.5
+        with:
+          sarif_file: ${{ runner.temp }}/gitleaks.sarif
+          category: gitleaks
+
+  # TruffleHog on the history, keeping only verified secrets
+  # (.github/scripts/trufflehog-verified.sh). A verified secret fails the job. The log is
+  # as public as the repository, so it gives only how many secrets there are and their
+  # detectors; the job posts each one's file, line and commit to Slack. Nothing shows the
+  # secret.
+  trufflehog:
+    name: TruffleHog (verified secrets)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      verified: ${{ steps.scan.outputs.verified }}
+      # How the post of where the verified secrets are ended, for the scan's message.
+      locations_post: ${{ steps.locations.outcome }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # Dependabot does not update this pin. To move it, take the version and the
+      # linux_amd64 archive's line of trufflehog_<version>_checksums.txt from
+      # https://github.com/trufflesecurity/trufflehog/releases.
+      - name: Install TruffleHog
+        env:
+          TRUFFLEHOG_VERSION: 3.100.1
+          TRUFFLEHOG_SHA256: b2460688116f29ce33f1afe16d14fef3fa3db928e74ba55a6c9fed392c60ad69
+        run: |
+          base="https://github.com/trufflesecurity/trufflehog/releases/download/v${TRUFFLEHOG_VERSION}"
+          .github/scripts/report-install-tool.sh \
+            "$base/trufflehog_${TRUFFLEHOG_VERSION}_linux_amd64.tar.gz" "$TRUFFLEHOG_SHA256" \
+            trufflehog "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >>"$GITHUB_PATH"
+      - name: Scan the history for verified secrets
+        id: scan
+        env:
+          LOCATIONS_FILE: ${{ runner.temp }}/trufflehog-locations.txt
+        run: .github/scripts/trufflehog-verified.sh
+      # Where each verified secret is, which the scan left out of the log, goes to Slack
+      # (.github/scripts/security-slack.ts), which never prints the webhook. It runs when
+      # the scan failed, and posts when the scan wrote a location.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        if: ${{ failure() }}
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Post where the verified secrets are to Slack
+        id: locations
+        if: ${{ failure() }}
+        env:
+          SLACK_NOTICE: verified-secrets
+          LOCATIONS_FILE: ${{ runner.temp }}/trufflehog-locations.txt
+          PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL: >-
+            ${{ secrets.PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL }}
+        run: node .github/scripts/security-slack.ts
+
+  # Words and posts the result (.github/scripts/security-slack.ts): an alert for a
+  # vulnerability to fix, a stale accept entry, a HIGH or CRITICAL alert, a verified
+  # secret, a signature that does not verify, or any part that failed, was cancelled or
+  # did not run, each marked :x:; a notice for anything else found; nothing only when
+  # every part ran and found nothing.
+  #
+  # always(): the job runs after the jobs it needs failed or were cancelled, the run
+  # cancelled included, since that is when a silent Slack would hide a run with no scan.
+  # Each step's `if:` starts with always() as well, so that a step runs after a cancel or
+  # a failed step before it. The steps before the post that can fail without stopping it
+  # set continue-on-error and give the post their outcome; when the post fails, the last
+  # step says the run failed.
+  notify:
+    name: Notify Slack
+    needs: [source, release, signature, gitleaks, trufflehog]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    # About 20 seconds.
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read  # counts the open Dependabot pull requests
+      vulnerability-alerts: read  # reads the open Dependabot alerts
+      security-events: read  # reads the open code scanning alerts
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        if: ${{ always() }}
+        with:
+          persist-credentials: false
+      # Node runs the script as it is; it needs no package (.github/scripts/slack.ts).
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        if: ${{ always() }}
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      # The govulncheck jobs' reports. A job that wrote none leaves its file missing, and
+      # the message says so rather than implying a clean scan.
+      - name: Download the govulncheck reports
+        id: download
+        if: ${{ always() }}
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          pattern: govulncheck-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/govulncheck
+      # The open alerts as a list of {severity, subject, source, url, summary}. A failure
+      # leaves no file, and the message says the alerts were not read. gitleaks's alerts
+      # are left out of code scanning's: the gitleaks part counts them.
+      - name: Read the open Dependabot alerts
+        if: ${{ always() }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/dependabot/alerts?state=open&per_page=100" \
+            --jq '.[] | {severity: .security_advisory.severity, subject: .dependency.package.name,
+              source: .security_advisory.ghsa_id, url: .html_url,
+              summary: .security_advisory.summary}' |
+            jq -s . >"$RUNNER_TEMP/dependabot-alerts.partial"
+          mv "$RUNNER_TEMP/dependabot-alerts.partial" "$RUNNER_TEMP/dependabot-alerts.json"
+      - name: Read the open code scanning alerts
+        if: ${{ always() }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/code-scanning/alerts?state=open&per_page=100" \
+            --jq '.[] | select(.tool.name != "gitleaks") | {severity: .rule.security_severity_level,
+              subject: .rule.id, source: .tool.name, url: .html_url,
+              summary: .rule.description}' |
+            jq -s . >"$RUNNER_TEMP/code-scanning-alerts.partial"
+          mv "$RUNNER_TEMP/code-scanning-alerts.partial" "$RUNNER_TEMP/code-scanning-alerts.json"
+      # How many Dependabot pull requests wait for review, and the oldest one's age. A
+      # failure leaves the counts empty and the message says they were not counted.
+      - name: Count the Dependabot queue
+        id: queue
+        if: ${{ always() }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/dependabot-queue.sh
+      # A post Slack rejects fails the job, and so does a missing
+      # PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL on permitio/terraform-provider-permit-io. A fork
+      # without it posts nothing and logs a notice.
+      - name: Post the results to Slack
+        id: post
+        if: ${{ always() }}
+        env:
+          SLACK_NOTICE: scan
+          REPORTS_DOWNLOAD: ${{ steps.download.outcome }}
+          SOURCE_RESULT: ${{ needs.source.result }}
+          SOURCE_REPORT: ${{ runner.temp }}/govulncheck/source.json
+          RELEASE_RESULT: ${{ needs.release.result }}
+          RELEASE_REPORT: ${{ runner.temp }}/govulncheck/release.json
+          RELEASE_TAG: ${{ needs.release.outputs.tag }}
+          SIGNATURE_RESULT: ${{ needs.signature.result }}
+          SIGNATURE: ${{ needs.signature.outputs.status }}
+          GITLEAKS_RESULT: ${{ needs.gitleaks.result }}
+          GITLEAKS_FINDINGS: ${{ needs.gitleaks.outputs.findings }}
+          TRUFFLEHOG_RESULT: ${{ needs.trufflehog.result }}
+          TRUFFLEHOG_VERIFIED: ${{ needs.trufflehog.outputs.verified }}
+          TRUFFLEHOG_LOCATIONS_POST: ${{ needs.trufflehog.outputs.locations_post }}
+          DEPENDABOT_ALERTS: ${{ runner.temp }}/dependabot-alerts.json
+          CODE_SCANNING_ALERTS: ${{ runner.temp }}/code-scanning-alerts.json
+          DEPENDABOT_OPEN: ${{ steps.queue.outputs.open }}
+          DEPENDABOT_OLDEST_DAYS: ${{ steps.queue.outputs.oldest_days }}
+          PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL: >-
+            ${{ secrets.PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL }}
+        run: node .github/scripts/security-slack.ts
+
+      # The post above did not succeed: the checkout or Node failed, the script could not
+      # build or post the message, or the run was cancelled. This posts that the run failed,
+      # with its link, from this step alone, so it needs nothing the checkout brings. Its bash
+      # is the same in every notify job (internal/acctest/workflowfacts checks that, and
+      # .github/scripts/run-failed-step.test.ts runs it). Like slack.ts, it
+      # posts only to an https://hooks.slack.com/services/ URL, never prints it, fails
+      # without it on permitio/terraform-provider-permit-io, and logs a notice without it
+      # elsewhere. RESULT_OF and RESULT, when set, add how that job ended, in words. Its
+      # lines are the baseline's byte for byte, so a few run past 100 characters.
+      - name: Post that the run failed
+        if: ${{ always() && steps.post.outcome != 'success' }}
+        shell: bash
+        env:
+          WEBHOOK: ${{ secrets.PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL }}
+          SECRET_NAME: PERMITIO_SECURITY_ALERTS_SLACK_WEBHOOK_URL
+          TITLE: ":rotating_light: Security alert: the security scan failed"
+          DETAIL: >-
+            The security scan of ${{ github.repository }} (${{ github.ref_name }})
+            could not post its results, so nothing is known about this scan.
+        run: |
+          set -euo pipefail
+          run_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          webhook=""
+          read -r webhook <<<"${WEBHOOK}" || true
+          not_set="${SECRET_NAME} is not set, so Slack was not told that this run failed."
+          if [[ -z ${webhook} ]]; then
+            if [[ ${GITHUB_REPOSITORY} == "permitio/terraform-provider-permit-io" && ${GITHUB_EVENT_NAME} != pull_request* ]]; then
+              echo "::error title=Slack not configured::${not_set}"
+              exit 1
+            fi
+            echo "::notice title=Slack not configured::${not_set}"
+            exit 0
+          fi
+          if [[ ! ${webhook} =~ ^https://hooks\.slack\.com/services/[A-Za-z0-9_/-]+$ ]]; then
+            echo "::error title=Slack post failed::${SECRET_NAME} is not an https://hooks.slack.com/services/ URL."
+            exit 1
+          fi
+          payload="${RUNNER_TEMP}/slack-run-failed.json"
+          detail=${DETAIL}
+          # RESULT_OF names a job whose result, RESULT, the message gives in words.
+          if [[ -n ${RESULT_OF:-} ]]; then
+            case ${RESULT:-} in
+              success) ended="passed" ;;
+              failure) ended="failed" ;;
+              cancelled) ended="was cancelled" ;;
+              skipped) ended="did not run" ;;
+              *) ended="has no result" ;;
+            esac
+            detail="${detail} ${RESULT_OF} ${ended}."
+          fi
+          # DETAIL can hold a tag or a branch name. As escapeMrkdwn in slack.ts does, it is
+          # kept on one line, and can neither ping, link nor format itself. It is cut after
+          # escaping, to 1400 characters, so it fits in Slack's 3000 even when each
+          # character is an emoji, which counts as two.
+          jq -n --arg title "${TITLE}" --arg detail "${detail}" --arg run "${run_url}" '
+            def inert:
+              gsub("[\t\n\r\u000b\u000c]+"; " ") | gsub("[[:cntrl:]]|\\p{Cf}"; "")
+              | gsub("&"; "&amp;") | gsub("<"; "&lt;") | gsub(">"; "&gt;")
+              | gsub("@(?<m>channel|here|everyone)"; "@" + ([8203] | implode) + .m; "i")
+              | gsub("`"; [8217] | implode) | gsub("\\*"; [8727] | implode)
+              | gsub("_"; [65343] | implode) | gsub("~"; [65374] | implode);
+            def fit:
+              if length > 1400 then (.[:1399] | sub("&[a-z]*$"; "")) + ([8230] | implode)
+              else . end;
+            {
+              text: $title,
+              blocks: [
+                {type: "header", text: {type: "plain_text", text: $title, emoji: true}},
+                {type: "section", text: {type: "mrkdwn", text: ($detail | inert | fit)}},
+                {type: "context", elements: [{type: "mrkdwn", text: "<\($run)|View the run>"}]}
+              ],
+              unfurl_links: false,
+              unfurl_media: false
+            }' >"${payload}"
+          if ! curl --silent --show-error --fail --proto '=https' --max-time 10 --retry 2 \
+            --header 'Content-Type: application/json' --data-binary "@${payload}" \
+            "${webhook}" >/dev/null; then
+            echo "::error title=Slack post failed::Slack did not take the message that this run failed. Check the ${SECRET_NAME} secret."
+            exit 1
+          fi
+          echo "Posted that the run failed to Slack."

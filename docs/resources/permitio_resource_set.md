@@ -58,7 +58,7 @@ resource "permitio_resource_set" "classified_documents" {
 ### Optional
 
 - `description` (String) an optional longer description of the set. Removing it clears the description in Permit.
-- `parent_id` (String) The parent condition set id. Allows creating a nested condition set hierarchy. A plan that removes it from a set that has a parent fails unless the plan also replaces the set: the provider cannot detach a set from its parent in place. To remove it from such a set, run `terraform taint` on the set and apply: Terraform replaces the set, which deletes its condition set rules. `terraform apply -replace` fails with the same error.
+- `parent_id` (String) The parent condition set id. Allows creating a nested condition set hierarchy. Removing it detaches the set from its parent in place, including a parent set outside Terraform.
 
 ### Read-Only
 

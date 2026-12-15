@@ -3,13 +3,10 @@ package main
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
-
-	"github.com/permitio/permit-golang/pkg/models"
 )
 
 // decodeSchemas parses component schemas written as JSON.
@@ -50,7 +47,11 @@ func TestCheckUnit(t *testing.T) {
 	    "color": {"$ref": "#/components/schemas/Color"},
 	    "secret": {"anyOf": [{"type": "Weird"}, {"type": "string"}]}}},
 	  "Unbuildable": {"type": "object", "properties": {
-	    "secret": {"anyOf": [{"type": "Weird"}, {"type": "Odd"}]}}}
+	    "secret": {"anyOf": [{"type": "Weird"}, {"type": "Odd"}]}}},
+	  "Nested": {"type": "object", "properties": {
+	    "secret": {"anyOf": [
+	      {"type": "string", "enum": ["a", "b"]},
+	      {"type": "object", "properties": {"color": {"type": "string", "enum": ["red", "blue"]}}}]}}}
 	}`)
 
 	t.Run("a failing default is replaced, so a failure is down to its choice", func(t *testing.T) {
@@ -68,6 +69,24 @@ func TestCheckUnit(t *testing.T) {
 		want = []string{"", "Color=blue", "Color=green", "Thing.secret as Weird"}
 		if !slices.Equal(labels, want) {
 			t.Errorf("fixtures = %q, want %q", labels, want)
+		}
+	})
+
+	t.Run("the choices inside a failing alternative are not varied", func(t *testing.T) {
+		unit := &decodeUnit{goType: reflect.TypeFor[*testSecretThing](),
+			schema: map[string]any{"$ref": "#/components/schemas/Nested"}}
+		results := checkUnit(schemas, unit)
+		labels := make([]string, len(results))
+		for i, result := range results {
+			labels[i] = result.label
+		}
+		want := []string{"", "Nested.secret as object", "Nested.secret=b"}
+		if !slices.Equal(labels, want) {
+			t.Errorf("fixtures = %q, want %q", labels, want)
+		}
+		want = []string{"Nested.secret as object"}
+		if got := failing(t, results); !slices.Equal(got, want) {
+			t.Errorf("failing fixtures = %q, want %q", got, want)
 		}
 	})
 
@@ -151,27 +170,6 @@ func TestFixtures(t *testing.T) {
 	}
 }
 
-// TestSDKCannotReadHeadersSecret pins an SDK defect the decode check cannot reach.
-// The spec types a proxy config's secret with names that are not JSON Schema
-// types, so no fixture of it can be built, and the SDK reads secret as a string,
-// so it cannot read a Headers secret, an object. When the SDK can, this fails:
-// remove it and fix the ProxyConfigRead.secret notes in coverage/operations.yaml.
-func TestSDKCannotReadHeadersSecret(t *testing.T) {
-	goType := reflect.TypeFor[*models.ProxyConfigRead]()
-	if err := decodeInto(goType, map[string]any{"key": "k", "secret": "token"}); err != nil {
-		t.Fatalf("a string secret: %v", err)
-	}
-	headers := map[string]any{"key": "k", "secret": map[string]any{"X-Api-Key": "token"}}
-	err := decodeInto(goType, headers)
-	// The error's Field, not its text: Go 1.27 no longer names the SDK's struct in it.
-	var typeErr *json.UnmarshalTypeError
-	if !errors.As(err, &typeErr) || typeErr.Field != "secret" {
-		t.Errorf("decoding a Headers secret: error %v, want the SDK to reject secret; if the "+
-			"SDK reads it now, remove this test and fix the notes in coverage/operations.yaml",
-			err)
-	}
-}
-
 func TestCheckDecodingUnits(t *testing.T) {
 	s, err := parseSpec([]byte(testSpec))
 	if err != nil {
@@ -192,5 +190,18 @@ func TestCheckDecodingUnits(t *testing.T) {
 	}
 	if len(check.findings) > 0 || check.fixtures != 4 {
 		t.Errorf("findings %q and %d fixtures, want none and 4", check.findings, check.fixtures)
+	}
+
+	models := testFacts().models
+	create := route{"POST", "/v2/things"}.key()
+	models[create] = append(models[create], reflect.TypeFor[*testOpenThing]())
+	check = checkDecoding(s, []string{"create_thing", "get_thing"}, models, nil)
+	units = nil
+	for _, unit := range check.units {
+		units = append(units, unit.model+" "+strings.Join(unit.operations, ","))
+	}
+	want = []string{"*main.testThing create_thing,get_thing", "*main.testOpenThing create_thing"}
+	if !slices.Equal(units, want) {
+		t.Errorf("units of a route with two types = %q, want %q", units, want)
 	}
 }

@@ -1,0 +1,1 @@
+main.tf:14: Invalid Elements settings: settings must be a JSON object, such as jsonencode({ configureType = "RBAC" }) returns, not an array

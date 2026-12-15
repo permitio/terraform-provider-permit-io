@@ -18,9 +18,10 @@ import (
 // finds no object, such as a list of role assignments without the one it reads.
 var ErrNotFound = errors.New("not found")
 
-// APIStatusError is a failed response to a request the provider sends itself with
-// net/http instead of through the SDK. NewAPIStatusError is the only way to make
-// one outside this package, so its body never holds a credential.
+// APIStatusError is a failed response to a request the provider sends itself,
+// through apiclient, instead of through the SDK. NewAPIStatusError is the only way
+// to make one outside this package, so its body never holds a credential. One with
+// status 404 matches ErrNotFound with errors.Is.
 type APIStatusError struct {
 	statusCode int
 	body       string
@@ -51,6 +52,11 @@ func (e *APIStatusError) StatusCode() int {
 	return e.statusCode
 }
 
+// Is reports whether target is ErrNotFound and the response's status is 404.
+func (e *APIStatusError) Is(target error) bool {
+	return target == ErrNotFound && e.statusCode == http.StatusNotFound
+}
+
 // IsNotFoundErr reports whether err says the Permit API has no such object. It
 // decides from the error's type and status code, never from its message, so an
 // error that only mentions "not found", such as a missing API token, does not count.
@@ -58,10 +64,10 @@ func (e *APIStatusError) StatusCode() int {
 //   - the SDK's PermitError with the NotFound error code, which the SDK returns
 //     for a 404 on most calls;
 //   - the SDK's GenericOpenAPIError for a 404, which calls such as
-//     ResourceAttributes.Get return unwrapped, with the response's status line as
+//     ResourceAttributes.Delete return unwrapped, with the response's status line as
 //     the message and no status code field;
-//   - an APIStatusError with status 404;
-//   - an error that wraps ErrNotFound.
+//   - an error that wraps ErrNotFound, which an APIStatusError with status 404
+//     matches.
 func IsNotFoundErr(err error) bool {
 	if errors.Is(err, ErrNotFound) {
 		return true
@@ -69,10 +75,6 @@ func IsNotFoundErr(err error) bool {
 	var permitErr permitErrors.PermitError
 	if errors.As(err, &permitErr) {
 		return permitErr.ErrorCode == permitErrors.NotFound
-	}
-	var statusErr *APIStatusError
-	if errors.As(err, &statusErr) {
-		return statusErr.statusCode == http.StatusNotFound
 	}
 	var openAPIErr *openapi.GenericOpenAPIError
 	if errors.As(err, &openAPIErr) {
@@ -104,10 +106,11 @@ const maxMessageLength = 1000
 // response's HTTP status and the message in its body, or the body itself when it
 // has no message, cut to maxMessageLength bytes. For any other error, including one
 // about a successful response, such as a body the SDK cannot decode, the detail
-// ends with err's text. Both the body and the detail are redacted by
-// RedactCredentials with the provider's API key, whichever error they come from:
-// the SDK's, the generated client's that ResourceAttributes returns, or an
-// APIStatusError. Request headers are never read. An empty key is left out.
+// ends with err's text. Both the body and the detail are redacted as
+// RedactCredentials redacts them, of the API key of every provider configuration
+// that AddRedactedAPIKey added, whichever error they come from: the SDK's, the
+// generated client's that ResourceAttributes returns, or an APIStatusError.
+// Request headers are never read. An empty key is left out.
 func APIErrorDetail(operation, objectType, key string, err error) string {
 	object := objectType
 	if key != "" {
@@ -124,10 +127,10 @@ func describeError(err error) string {
 	if err == nil {
 		return "unknown error"
 	}
-	apiKey := providerAPIKey()
+	apiKeys := providerAPIKeys()
 	status, body, apiErrText := findAPIResponse(err)
 	if status < http.StatusMultipleChoices {
-		return RedactCredentials(err.Error(), apiKey)
+		return redactCredentials(err.Error(), apiKeys)
 	}
 	// Keep the context that the provider's own wrapping put in front of the API error.
 	prefix, wrapped := strings.CutSuffix(err.Error(), apiErrText)
@@ -137,10 +140,10 @@ func describeError(err error) string {
 	text := fmt.Sprintf("%s%d %s", prefix, status, http.StatusText(status))
 	// The body is redacted before its message is taken out of it, since the JSON
 	// keys that name credentials are gone from the message.
-	if message := apiMessage(RedactCredentials(body, apiKey)); message != "" {
+	if message := apiMessage(redactCredentials(body, apiKeys)); message != "" {
 		text += ": " + message
 	}
-	return RedactCredentials(text, apiKey)
+	return redactCredentials(text, apiKeys)
 }
 
 // findAPIResponse returns the HTTP status and body of the API response in err's
@@ -164,9 +167,17 @@ func findAPIResponse(err error) (status int, body, apiErrText string) {
 
 // apiMessage returns the message of an API error body: the "message" of the
 // Permit API's error details, the "detail" of a validation error, or else the
-// whole body.
+// whole body. A body that is a JSON document is shown as bodyDocument gives it,
+// and one that only looks like a JSON document is not shown at all, since
+// redaction by field name could not read it.
 func apiMessage(body string) string {
 	body = strings.TrimSpace(body)
+	if !json.Valid([]byte(body)) {
+		if strings.HasPrefix(body, "{") || strings.HasPrefix(body, "[") {
+			return ""
+		}
+		return shorten(body)
+	}
 	var fields struct {
 		Message string          `json:"message"`
 		Detail  json.RawMessage `json:"detail"`
@@ -179,16 +190,59 @@ func apiMessage(body string) string {
 			return shorten(detail)
 		}
 	}
-	return shorten(body)
+	return shorten(bodyDocument(body))
+}
+
+// bodyDocument returns the JSON document body decoded and encoded again, compact,
+// without its members named "input" at any depth, where a validation error echoes
+// the value it rejected, which can be a header value or a private key. Decoding
+// also drops the earlier of two members with the same name and removes JSON
+// escapes, so an API key written with escapes is plain text that the caller's
+// redaction finds. It returns "" when body cannot be decoded or encoded.
+func bodyDocument(body string) string {
+	decoder := json.NewDecoder(strings.NewReader(body))
+	decoder.UseNumber()
+	var document any
+	if decoder.Decode(&document) != nil {
+		return ""
+	}
+	encoded, err := encodeJSON(withoutInputs(document))
+	if err != nil {
+		return ""
+	}
+	return encoded
+}
+
+// withoutInputs returns value with every object member named "input" removed, at
+// any depth.
+func withoutInputs(value any) any {
+	switch typed := value.(type) {
+	case map[string]any:
+		delete(typed, "input")
+		for name, item := range typed {
+			typed[name] = withoutInputs(item)
+		}
+	case []any:
+		for i, item := range typed {
+			typed[i] = withoutInputs(item)
+		}
+	}
+	return value
 }
 
 // validationDetail returns the "detail" of a validation error body, which is a
-// string or a list of problems, each with a field's location and a message. A list
-// is returned as "location: message" pairs.
+// string, an object with a message, or a list of problems, each with a field's
+// location and a message. A list is returned as "location: message" pairs.
 func validationDetail(detail json.RawMessage) string {
 	var text string
 	if json.Unmarshal(detail, &text) == nil {
 		return text
+	}
+	var object struct {
+		Message string `json:"message"`
+	}
+	if json.Unmarshal(detail, &object) == nil {
+		return object.Message
 	}
 	var problems []struct {
 		Loc []any  `json:"loc"`

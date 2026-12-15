@@ -13,7 +13,8 @@
 // A call site is a call in the provider's non-test source that sends requests: a
 // method of the SDK's Api, an operation of the SDK's generated client, any other
 // function or method of the SDK that calls them, such as permit.Client.SyncUser,
-// or a net/http request the provider builds itself. apicoverage loads the
+// or a request the provider builds itself and sends through apiclient (or with
+// net/http). apicoverage loads the
 // provider and the SDK's packages with go/packages, follows each SDK call through
 // the SDK's source to the generated client operations it calls, and reads each
 // operation's method and path from its Execute method. It leaves out the API key
@@ -36,13 +37,17 @@
 // coverage/operations.yaml triages every operation of the spec: covered (a call
 // site sends it, with the calls that do), equivalent, inline, planned (with a
 // note on what is planned) or excluded, with the Terraform surface it is for and a
-// reason from a fixed vocabulary. It also lists the decode failures that are
-// known.
+// reason from a fixed vocabulary. An operation no surface manages yet is excluded
+// as deferred, with a note that names what would bring it in. It also lists the
+// decode failures that are known.
 //
 // The decode check builds, for each covered operation whose response the SDK
 // decodes into a model, a fixture from the spec with a field the spec does not
 // have, and a fixture for every enum value and every anyOf or oneOf alternative,
-// and decodes each as the SDK's generated client does.
+// and decodes each as the SDK's generated client does. The response of a request
+// the provider builds itself and decodes into a type of its own, which
+// providerModels lists, is decoded into that type instead of the SDK's model. A
+// route that several calls decode into different types is decoded into each.
 //
 // Exit codes:
 //
@@ -52,15 +57,16 @@
 //	   no call site sends, a call the entry does not list, an unknown reason, an
 //	   exclusion as not-ga or deprecated that the spec no longer backs, an EAP or
 //	   deprecated operation excluded for another reason or covered without a
-//	   note, a planned operation without a note), a call sends a route the spec
-//	   does not have or has no route in mockpermit, a decode failure is not known
-//	   or a known one no longer fails, or the live spec drifted
+//	   note, a planned or deferred operation without a note), a call sends a
+//	   route the spec does not have or has no route in mockpermit, a decode
+//	   failure is not known or a known one no longer fails, or the live spec
+//	   drifted
 //	2  the check did not run: the spec is unreadable, truncated, not the one the
 //	   lock file pins or not in the vendored form, the triage file cannot be
 //	   read or lists a known decode failure without its variant, models, error
 //	   or note, or a variant of a model twice, the packages do not load, or a
-//	   sentinel fails (fewer than 250 operations or 40 tags in the spec, 50 SDK
-//	   call sites, 150 generated client operations, 14 resources or 5 data
+//	   sentinel fails (fewer than 250 operations or 40 tags in the spec, 28 SDK
+//	   call sites, 150 generated client operations, 26 resources or 6 data
 //	   sources)
 //
 // Run it from the root of the checkout it was built from: it reads the call sites
