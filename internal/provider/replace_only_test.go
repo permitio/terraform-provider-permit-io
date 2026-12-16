@@ -57,6 +57,16 @@ func TestReplaceOnlyResourcesReplaceOnEveryChange(t *testing.T) {
 	}
 }
 
+// replacementStatePath returns where the state holds the value of a changed
+// attribute: the attribute itself, except for one that is an object, whose changed
+// value is the one flag its change sets.
+func replacementStatePath(resourceType, attribute string) string {
+	if resourceType == "permitio_role_derivation" && attribute == "when" {
+		return "when.no_direct_roles_on_object"
+	}
+	return attribute
+}
+
 // replacementSteps returns a step that applies config with the base values, then
 // a step for each change that applies it with that value changed too, and checks
 // that Terraform plans to replace the resource of this type named "this" and that
@@ -78,7 +88,8 @@ func replacementSteps(resourceType string, config func(map[string]string) string
 						plancheck.ResourceActionDestroyBeforeCreate),
 				},
 			},
-			Check: resource.TestCheckResourceAttr(address, change.attribute, change.value),
+			Check: resource.TestCheckResourceAttr(address,
+				replacementStatePath(resourceType, change.attribute), change.value),
 		})
 	}
 	return steps
