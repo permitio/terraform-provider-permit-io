@@ -11,7 +11,7 @@ resource "permitio_user_set" "engineering" {
   description = "Users in the engineering department"
   conditions = jsonencode({
     allOf = [
-      { allOf = [{ "subject.department" = { equals = "engineering" } }] },
+      { allOf = [{ "user.department" = { equals = "engineering" } }] },
     ]
   })
 }

@@ -28,7 +28,7 @@ resource "permitio_user_set" "interns" {
   key  = "interns"
   name = "Interns"
   conditions = jsonencode({
-    allOf = [{ allOf = [{ "subject.role" = { equals = "intern" } }] }]
+    allOf = [{ allOf = [{ "user.role" = { equals = "intern" } }] }]
     resource = "a nested key, not the user set's argument"
   })
 }

@@ -37,7 +37,7 @@ resource "permitio_user_set" "reviewers" {
   # resource = "a commented-out argument is not reported"
   # expect-next: B9 INFO
   conditions = <<EOT
-{"allOf": [{"allOf": [{"subject.team": {"equals": "review"}}]}]}
+{"allOf": [{"allOf": [{"user.team": {"equals": "review"}}]}]}
 EOT
 
   lifecycle {

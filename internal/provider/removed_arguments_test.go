@@ -286,7 +286,7 @@ resource "permitio_user_set" "this" {
   key  = "this"
   name = "This"
   conditions = jsonencode({
-    allOf = [{ allOf = [{ "subject.intern" = { equals = true } }] }]
+    allOf = [{ allOf = [{ "user.intern" = { equals = true } }] }]
   })
   %s
 }
@@ -295,7 +295,7 @@ resource "permitio_user_set" "parent" {
   key  = "parent"
   name = "Parent"
   conditions = jsonencode({
-    allOf = [{ allOf = [{ "subject.employed" = { equals = true } }] }]
+    allOf = [{ allOf = [{ "user.employed" = { equals = true } }] }]
   })
 }
 `

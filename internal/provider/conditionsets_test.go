@@ -58,7 +58,7 @@ func TestAccUserSetWithContains(t *testing.T) {
 								{
 									"allOf" : [
 										{
-											"subject.email" : {
+											"user.email" : {
 												"contains" : "@test.com"
 											}
 										}
@@ -71,7 +71,7 @@ func TestAccUserSetWithContains(t *testing.T) {
 					resource.TestCheckResourceAttr(address, "key", key),
 					resource.TestCheckResourceAttr(address, "name", name),
 					resource.TestCheckResourceAttr(address, "conditions",
-						`{"allOf":[{"allOf":[{"subject.email":{"contains":"@test.com"}}]}]}`),
+						`{"allOf":[{"allOf":[{"user.email":{"contains":"@test.com"}}]}]}`),
 				),
 			},
 			{
@@ -91,7 +91,7 @@ func TestAccUserSetWithContains(t *testing.T) {
 								{
 									"allOf" : [
 										{
-											"subject.email" : {
+											"user.email" : {
 												"contains" : "@updated.com"
 											}
 										}
@@ -104,7 +104,7 @@ func TestAccUserSetWithContains(t *testing.T) {
 					resource.TestCheckResourceAttr(address, "key", key),
 					resource.TestCheckResourceAttr(address, "name", updatedName),
 					resource.TestCheckResourceAttr(address, "conditions",
-						`{"allOf":[{"allOf":[{"subject.email":{"contains":"@updated.com"}}]}]}`),
+						`{"allOf":[{"allOf":[{"user.email":{"contains":"@updated.com"}}]}]}`),
 				),
 			},
 		},
@@ -133,7 +133,7 @@ func TestAccUserSetWithParentId(t *testing.T) {
 								{
 									"allOf" : [
 										{
-											"subject.email" : {
+											"user.email" : {
 												"equals" : "admin@test.com"
 											}
 										}
@@ -152,7 +152,7 @@ func TestAccUserSetWithParentId(t *testing.T) {
 								{
 									"allOf" : [
 										{
-											"subject.email" : {
+											"user.email" : {
 												"contains" : "@child.com"
 											}
 										}
@@ -305,12 +305,12 @@ func TestAccUserSetMultipleOperators(t *testing.T) {
 						conditions = jsonencode({
 							"allOf" : [
 								{
-									"subject.email" : {
+									"user.email" : {
 										"contains" : "@company.com"
 									}
 								},
 								{
-									"subject.key" : {
+									"user.key" : {
 										"equals" : "engineering_user"
 									}
 								}
@@ -321,8 +321,8 @@ func TestAccUserSetMultipleOperators(t *testing.T) {
 					resource.TestCheckResourceAttr(address, "key", key),
 					resource.TestCheckResourceAttr(address, "name", name),
 					resource.TestCheckResourceAttr(address, "conditions",
-						`{"allOf":[{"subject.email":{"contains":"@company.com"}},`+
-							`{"subject.key":{"equals":"engineering_user"}}]}`),
+						`{"allOf":[{"user.email":{"contains":"@company.com"}},`+
+							`{"user.key":{"equals":"engineering_user"}}]}`),
 				),
 			},
 		},

@@ -75,7 +75,7 @@ resource "permitio_user_set" "this" {
   key  = %q
   name = "Reviewers"
   conditions = jsonencode({
-    allOf = [{ allOf = [{ "subject.team" = { equals = "review" } }] }]
+    allOf = [{ allOf = [{ "user.team" = { equals = "review" } }] }]
   })
 }
 `, v["key"])
