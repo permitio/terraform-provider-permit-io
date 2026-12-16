@@ -146,6 +146,10 @@ var upgradeExpectations = map[string]upgradeExpectation{
 	},
 	"permitio_tenant.acme":    noChange,
 	"permitio_tenant.sandbox": noChange,
+	"permitio_tenant_attribute.tier": {
+		excluded: true,
+		why:      "added in 1.2.0: earlier releases have no permitio_tenant_attribute",
+	},
 	"permitio_user.ci": {
 		excluded: true, why: "added in 1.1.0: earlier releases have no permitio_user resource",
 	},

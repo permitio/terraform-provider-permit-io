@@ -260,11 +260,11 @@ resource "permitio_group_resource_instance_role_assignment" "this" {
 			config: derivationsConfig,
 			base: map[string]string{
 				"role": "manager", "on_resource": "folder", "to_role": "editor",
-				"resource": "file", "linked_by": "parent",
+				"resource": "file", "linked_by": "parent", "when": "true",
 			},
 			changes: []attributeChange{
 				{"role", "owner"}, {"to_role", "viewer"}, {"linked_by", "home"},
-				{"resource", "note"}, {"on_resource", "drive"},
+				{"resource", "note"}, {"on_resource", "drive"}, {"when", "false"},
 			},
 		},
 		{
@@ -660,10 +660,13 @@ resource "permitio_role_derivation" "this" {
   on_resource = %q
   role        = %q
   linked_by   = %q
+  when = {
+    no_direct_roles_on_object = %s
+  }
 
   depends_on = [%s]
 }
-`, v["resource"], v["to_role"], v["on_resource"], v["role"], v["linked_by"],
+`, v["resource"], v["to_role"], v["on_resource"], v["role"], v["linked_by"], v["when"],
 		strings.Join(dependencies, ", "))
 	return config.String()
 }

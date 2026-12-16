@@ -129,6 +129,20 @@ resource "permitio_proxy_config" "this" {
 			changes: []attributeChange{{"key", "payments"}},
 		},
 		{
+			resourceType: "permitio_tenant_attribute",
+			routes:       []mockpermit.Routes{mockpermit.TenantAttributes},
+			config: func(v map[string]string) string {
+				return fmt.Sprintf(`
+resource "permitio_tenant_attribute" "this" {
+  key  = %q
+  type = "string"
+}
+`, v["key"])
+			},
+			base:    map[string]string{"key": "tier"},
+			changes: []attributeChange{{"key", "plan"}},
+		},
+		{
 			resourceType: "permitio_user_attribute",
 			routes:       []mockpermit.Routes{mockpermit.ResourceAttributes},
 			config: func(v map[string]string) string {

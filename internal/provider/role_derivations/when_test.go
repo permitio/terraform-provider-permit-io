@@ -145,7 +145,8 @@ func TestRoleDerivationWithoutWhenPlansClean(t *testing.T) {
 
 // TestRoleDerivationWhenDrift creates a derivation with when set to true, resets
 // its when to false in the mock the way a change outside Terraform would, and
-// checks that the next plan replaces the derivation rather than leaving it alone.
+// checks that the next plan replaces the derivation rather than leaving it alone;
+// the step applies that replacement, so the plan after it is empty.
 func TestRoleDerivationWhenDrift(t *testing.T) {
 	m := whenMock(t)
 
@@ -160,9 +161,7 @@ func TestRoleDerivationWhenDrift(t *testing.T) {
 						t.Fatal(err)
 					}
 				},
-				Config:             derivationWhenConfig(whenBlock(true)),
-				PlanOnly:           true,
-				ExpectNonEmptyPlan: true,
+				Config: derivationWhenConfig(whenBlock(true)),
 				ConfigPlanChecks: resource.ConfigPlanChecks{
 					PreApply: []plancheck.PlanCheck{
 						plancheck.ExpectResourceAction(whenDerivationAddr,

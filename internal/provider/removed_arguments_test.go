@@ -682,6 +682,21 @@ resource "permitio_role" "this" {
 			want:     `null`,
 		},
 		{
+			argument: "permitio_tenant_attribute.description",
+			routes:   []mockpermit.Routes{mockpermit.TenantAttributes},
+			config: `
+resource "permitio_tenant_attribute" "this" {
+  key  = "this"
+  type = "string"
+  %s
+}
+`,
+			set:       `description = "Plan"`,
+			keep:      "its description: leaving it out keeps the current description",
+			attribute: "description",
+			kept:      "Plan",
+		},
+		{
 			argument: "permitio_user_attribute.description",
 			routes:   []mockpermit.Routes{mockpermit.ResourceAttributes},
 			config: `
