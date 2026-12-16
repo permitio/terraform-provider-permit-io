@@ -55,6 +55,9 @@ var keyOnlyArguments = map[string][]string{
 	"permitio_api_key": {},
 	// A policy repository's project takes a key or an ID.
 	"permitio_policy_repo": {},
+	// An email configuration's project and environment take a key or an ID, and
+	// email_provider_type is an enum, not a key.
+	"permitio_email_configuration": {},
 	// These types took a key or an ID in 1.0, and a minor release cannot reject what
 	// 1.0 accepted: a role's and a resource set's resource still take either.
 	"permitio_resource":       {},

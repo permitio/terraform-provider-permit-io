@@ -387,6 +387,8 @@ func TestURLs(t *testing.T) {
 			"https://api.example.com/v2/schema/p%2F1/e%201"},
 		{"facts", client.FactsURL("proxy_configs", "a:b"),
 			"https://api.example.com/v2/facts/p%2F1/e%201/proxy_configs/a:b"},
+		{"environment facts", client.EnvironmentFactsURL("proj 2", "env/2", "email_configurations"),
+			"https://api.example.com/v2/facts/proj%202/env%2F2/email_configurations"},
 		{"elements", client.ElementsURL("config", "c1"),
 			"https://api.example.com/v2/elements/p%2F1/e%201/config/c1"},
 		{"projects", client.ProjectsURL("p/1", "envs"),
