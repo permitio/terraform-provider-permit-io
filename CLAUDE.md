@@ -1,7 +1,7 @@
 # Claude Code Project Context
 
 ## Project
-Terraform provider for Permit.io - manages Permit.io objects via Terraform: 26 resource types and 6 data sources. Most work in the environment the provider manages (policy, users, groups, tenants, relationship tuples, role assignments, proxy and Elements configs); `permitio_project`, `permitio_environment`, `permitio_api_key`, `permitio_policy_repo` and the `permitio_environment_api_key` data source work outside it; most of their operations need a project-level or organization-level key, and each page says which key it needs. `templates/index.md.tmpl` lists them by area.
+Terraform provider for Permit.io - manages Permit.io objects via Terraform: 29 resource types and 8 data sources. Most work in the environment the provider manages (policy, users, groups, tenants, relationship tuples, role assignments, proxy and Elements configs); `permitio_project`, `permitio_environment`, `permitio_api_key`, `permitio_policy_repo` and the `permitio_environment_api_key` data source work outside it; most of their operations need a project-level or organization-level key, and each page says which key it needs. `templates/index.md.tmpl` lists them by area.
 
 ## Build & Test
 ```bash

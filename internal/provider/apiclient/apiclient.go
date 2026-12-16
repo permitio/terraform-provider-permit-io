@@ -84,6 +84,16 @@ func (c *Client) ElementsURL(segments ...string) string {
 	return c.scopedURL("elements", segments)
 }
 
+// EnvironmentFactsURL returns the URL of segments under /v2/facts in the project
+// and environment that project and environment name, each by key or ID, with each
+// segment escaped as one path segment. Unlike FactsURL, which works in the
+// provider's own project and environment, it works in the ones a resource's own
+// arguments give.
+func (c *Client) EnvironmentFactsURL(project, environment string, segments ...string) string {
+	return c.config.URL + "/v2/facts" +
+		joinSegments(append([]string{project, environment}, segments...))
+}
+
 // ProjectsURL returns the URL of segments under /v2/projects, with each segment
 // escaped as one path segment. The project is not added: it is the first segment
 // of a URL that needs one.

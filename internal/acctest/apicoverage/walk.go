@@ -26,6 +26,7 @@ import (
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/apiclient"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/conditionsets"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/elements_configs"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/email_configurations"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/email_templates"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/group_resource_instance_role_assignments"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/policy_repos"
@@ -304,8 +305,10 @@ var providerModels = map[string]reflect.Type{
 	"elements_configs.read (HTTP)":   reflect.TypeFor[*elements_configs.ConfigRead](),
 	"elements_configs.update (HTTP)": nil,
 
-	"email_templates.read (HTTP)":  reflect.TypeFor[*email_templates.EmailTemplateRead](),
-	"email_templates.write (HTTP)": reflect.TypeFor[*email_templates.EmailTemplateRead](),
+	"email_templates.read (HTTP)":        reflect.TypeFor[*email_templates.EmailTemplateRead](),
+	"email_templates.write (HTTP)":       reflect.TypeFor[*email_templates.EmailTemplateRead](),
+	"email_configurations.read (HTTP)":   reflect.TypeFor[*emailConfigurationRead](),
+	"email_configurations.upsert (HTTP)": reflect.TypeFor[*emailConfigurationRead](),
 
 	"group_resource_instance_role_assignments.findRole (HTTP)":    reflect.TypeFor[*groupRolePage](),
 	"group_resource_instance_role_assignments.groupTenant (HTTP)": reflect.TypeFor[*groupTenantRead](),
@@ -353,6 +356,10 @@ var providerModels = map[string]reflect.Type{
 	"tenant_attributes.Read (HTTP)":   reflect.TypeFor[*tenant_attributes.AttributeRead](),
 	"tenant_attributes.Update (HTTP)": reflect.TypeFor[*tenant_attributes.AttributeRead](),
 }
+
+// emailConfigurationRead is the answer the provider reads an email configuration's
+// upsert and read into.
+type emailConfigurationRead = email_configurations.EmailConfigurationRead
 
 // tuplePage is a page of the relationship tuple list as the provider reads it.
 type tuplePage = apiclient.Page[relationship_tuples.TupleRead]

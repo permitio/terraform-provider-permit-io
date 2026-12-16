@@ -335,6 +335,144 @@
         }
       }
     },
+    "permitio_email_configuration": {
+      "version": 0,
+      "description": "Manages the email provider configuration of one Permit environment: the SMTP or Mailgun server that Permit sends email through for the environment, such as the invitations and approval requests of its Elements components. An environment has one email configuration, so this resource is one per project and environment.\n\nThe Permit API has no delete for an email configuration: `terraform destroy`, and anything that replaces the resource, removes it from the Terraform state only, and the configuration stays in Permit. Its create and update are the same API call, an upsert.\n\nThe SMTP password and the Mailgun API key are sensitive and write-only: Permit never returns them, so the state keeps the value last applied, a change made outside Terraform does not show, and an imported configuration has neither until the next apply. Each is stored in plain text in the state: take it from a variable marked `sensitive = true` rather than writing it in the configuration. See [the documentation](https://api.permit.io/v2/redoc#tag/Email-Configurations) for more information.",
+      "validate_config": true,
+      "import_state": true,
+      "attributes": {
+        "email_provider_type": {
+          "type": "string",
+          "required": true,
+          "description": "The email provider the configuration is for: `smtp` or `mailgun`. Set the block of the same name. Changing it updates the configuration in place.",
+          "validators": [
+            "stringvalidator.oneOfValidator: value must be one of: [\"smtp\" \"mailgun\"]"
+          ]
+        },
+        "environment_id": {
+          "type": "string",
+          "required": true,
+          "description": "The key or ID of the environment the email configuration is of. Changing it replaces the configuration, as does changing it between the key and the ID of the same environment.",
+          "plan_modifiers": [
+            "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
+          ],
+          "validators": [
+            "stringvalidator.lengthAtLeastValidator: string length must be at least 1"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "computed": true,
+          "description": "The ID Permit assigns to the email configuration.",
+          "plan_modifiers": [
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
+          ]
+        },
+        "mailgun": {
+          "type": "single_nested",
+          "optional": true,
+          "description": "The Mailgun account to send email through. Set it when `email_provider_type` is `mailgun`, and leave it out otherwise."
+        },
+        "mailgun.api_key": {
+          "type": "string",
+          "required": true,
+          "sensitive": true,
+          "description": "The Mailgun API key. Permit never returns it, so the state keeps the value last applied. It is sensitive and stored in plain text in the state.",
+          "validators": [
+            "stringvalidator.lengthAtLeastValidator: string length must be at least 1"
+          ]
+        },
+        "mailgun.domain": {
+          "type": "string",
+          "required": true,
+          "description": "The Mailgun sending domain.",
+          "validators": [
+            "stringvalidator.lengthAtLeastValidator: string length must be at least 1"
+          ]
+        },
+        "mailgun.from_address": {
+          "type": "string",
+          "required": true,
+          "description": "The email address Permit sends email from.",
+          "validators": [
+            "stringvalidator.lengthAtLeastValidator: string length must be at least 1"
+          ]
+        },
+        "mailgun.region": {
+          "type": "string",
+          "required": true,
+          "description": "The Mailgun region, such as `us` or `eu`.",
+          "validators": [
+            "stringvalidator.lengthAtLeastValidator: string length must be at least 1"
+          ]
+        },
+        "organization_id": {
+          "type": "string",
+          "computed": true,
+          "description": "The ID of the organization the configuration is in.",
+          "plan_modifiers": [
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
+          ]
+        },
+        "project_id": {
+          "type": "string",
+          "required": true,
+          "description": "The key or ID of the project the email configuration is of. Changing it replaces the configuration, as does changing it between the key and the ID of the same project.",
+          "plan_modifiers": [
+            "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
+          ],
+          "validators": [
+            "stringvalidator.lengthAtLeastValidator: string length must be at least 1"
+          ]
+        },
+        "smtp": {
+          "type": "single_nested",
+          "optional": true,
+          "description": "The SMTP server to send email through. Set it when `email_provider_type` is `smtp`, and leave it out otherwise."
+        },
+        "smtp.from_address": {
+          "type": "string",
+          "required": true,
+          "description": "The email address Permit sends email from.",
+          "validators": [
+            "stringvalidator.lengthAtLeastValidator: string length must be at least 1"
+          ]
+        },
+        "smtp.host": {
+          "type": "string",
+          "required": true,
+          "description": "The host name of the SMTP server.",
+          "validators": [
+            "stringvalidator.lengthAtLeastValidator: string length must be at least 1"
+          ]
+        },
+        "smtp.password": {
+          "type": "string",
+          "required": true,
+          "sensitive": true,
+          "description": "The password to authenticate to the SMTP server with. Permit never returns it, so the state keeps the value last applied. It is sensitive and stored in plain text in the state.",
+          "validators": [
+            "stringvalidator.lengthAtLeastValidator: string length must be at least 1"
+          ]
+        },
+        "smtp.port": {
+          "type": "number",
+          "required": true,
+          "description": "The port of the SMTP server, from 1 to 65535.",
+          "validators": [
+            "int64validator.betweenValidator: value must be between 1 and 65535"
+          ]
+        },
+        "smtp.username": {
+          "type": "string",
+          "required": true,
+          "description": "The username to authenticate to the SMTP server with.",
+          "validators": [
+            "stringvalidator.lengthAtLeastValidator: string length must be at least 1"
+          ]
+        }
+      }
+    },
     "permitio_email_template": {
       "version": 0,
       "description": "A Permit.io email template: the email Permit sends for one template type in the environment the provider manages. The API has no create or delete for a template, only a read and an update. Applying this resource updates the template's fields; destroying it removes the template from Terraform state only and leaves it in Permit unchanged. See [the documentation](https://api.permit.io/v2/redoc#tag/Email-Templates) for more information.",

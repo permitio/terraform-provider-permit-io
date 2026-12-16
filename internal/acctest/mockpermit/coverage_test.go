@@ -27,6 +27,7 @@ var routeSets = map[string]Routes{
 	"ConditionSets":            ConditionSets,
 	"ElementsConfigs":          ElementsConfigs,
 	"EmailTemplates":           EmailTemplates,
+	"EmailConfigurations":      EmailConfigurations,
 	"Environments":             Environments,
 	"GroupMembers":             GroupMembers,
 	"GroupNesting":             GroupNesting,

@@ -221,8 +221,8 @@ operations:
   bulk_replace_resource_instances: {status: equivalent, surface: [permitio_resource_instance], reason: bulk-variant}
   bulk_delete_resource_instances: {status: equivalent, surface: [permitio_resource_instance], reason: bulk-variant}
   # Email Configurations
-  get_email_configuration: {status: excluded, reason: deferred, note: "Deferred until a user asks for it: the API has no delete for it."}
-  create_or_update_email_configuration: {status: excluded, reason: deferred, note: "Deferred until a user asks for it: the API has no delete for it."}
+  get_email_configuration: {status: covered, surface: [permitio_email_configuration], calls: ["email_configurations.read (HTTP)"]}
+  create_or_update_email_configuration: {status: covered, surface: [permitio_email_configuration], calls: ["email_configurations.upsert (HTTP)"]}
   send_test_email: {status: excluded, reason: imperative}
   # Email Templates
   list_templates: {status: equivalent, surface: [permitio_email_template, data.permitio_email_template], reason: list-variant}

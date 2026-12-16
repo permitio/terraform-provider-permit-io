@@ -18,7 +18,7 @@ description: |-
 | Relationships | `permitio_relation`, `permitio_role_derivation`, `permitio_role_derivation_conditions`, `permitio_resource_instance`, `permitio_relationship_tuple` | |
 | Users, groups and tenants | `permitio_tenant`, `permitio_user`, `permitio_group`, `permitio_group_member`, `permitio_group_nesting` | `permitio_user` |
 | Role assignments | `permitio_role_assignment`, `permitio_resource_instance_role_assignment`, `permitio_group_resource_instance_role_assignment` | |
-| Applications | `permitio_proxy_config`, `permitio_elements_config` (early access), `permitio_email_template` | `permitio_email_template` |
+| Applications | `permitio_proxy_config`, `permitio_elements_config` (early access), `permitio_email_configuration`, `permitio_email_template` | `permitio_email_template` |
 | Projects and environments | `permitio_project`, `permitio_environment`, `permitio_api_key`, `permitio_policy_repo` | `permitio_environment_api_key` |
 
 The resource types and data sources of the first five areas work in the environment the provider manages. Those of projects and environments work outside it, and each page says which API key it needs: creating a project needs an organization-level key, creating an environment and managing a policy repository a project-level or organization-level key, and creating an API key an admin key whose scope covers the new key.

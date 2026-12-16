@@ -70,6 +70,11 @@ func importCases() map[string]importCase {
 			id:           mockpermit.ProjectID + ":policies",
 			verifyIgnore: []string{"credentials.private_key"},
 		},
+		// The SMTP password, which the API never returns, is left out of the import.
+		"email configuration": {
+			id:           mockpermit.ProjectID + ":" + mockpermit.EnvironmentID,
+			verifyIgnore: []string{"smtp.password"},
+		},
 	}
 }
 
@@ -95,7 +100,7 @@ func TestImportEveryResource(t *testing.T) {
 
 			resource.UnitTest(t, resource.TestCase{
 				ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
-				CheckDestroy:             m.CheckStored(c.kept...),
+				CheckDestroy:             m.CheckStored(c.afterDestroy()...),
 				Steps: []resource.TestStep{
 					{
 						Config: c.config,
@@ -207,6 +212,10 @@ func TestImportRejectsMalformedIDs(t *testing.T) {
 		"permitio_policy_repo": {
 			ids:    []string{"", "policies", "billing:policies:x", ":policies", "billing:"},
 			format: `"project:key"`,
+		},
+		"permitio_email_configuration": {
+			ids:    []string{"", "project", "project:env:x", ":env", "project:"},
+			format: `"project_id:environment_id"`,
 		},
 		// The IDs below are checked against the example of the format that the
 		// errors of these resource types give.

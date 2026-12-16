@@ -96,7 +96,7 @@ func TestUpdateErrorsShowStatusAndMessage(t *testing.T) {
 
 			resource.UnitTest(t, resource.TestCase{
 				ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
-				CheckDestroy:             m.CheckStored(c.kept...),
+				CheckDestroy:             m.CheckStored(c.afterDestroy()...),
 				Steps: []resource.TestStep{
 					{
 						Config: c.config,
@@ -418,6 +418,17 @@ func apiErrorCases() map[string]apiErrorCase {
 		"policy repository": {
 			object:     `policy repository "policies"`,
 			createPath: mockPolicyReposPath,
+		},
+		// The create and the update are the same upsert POST.
+		"email configuration": {
+			object: `email configuration "` + mockpermit.ProjectID + "/" +
+				mockpermit.EnvironmentID + `"`,
+			createPath: mockFactsPath + "/email_configurations",
+			update: &configUpdate{
+				path:   mockFactsPath + "/email_configurations",
+				method: http.MethodPost,
+				from:   "smtp.example.com", to: "smtp2.example.com",
+			},
 		},
 	}
 }

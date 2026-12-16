@@ -767,8 +767,8 @@ data "permitio_role" "admin" {
 // provider has no environment.
 func TestConfigureWithoutEnvironment(t *testing.T) {
 	withoutEnvironment := []string{
-		"permitio_api_key", "permitio_environment", "permitio_policy_repo",
-		"permitio_project", "data.permitio_environment_api_key",
+		"permitio_api_key", "permitio_email_configuration", "permitio_environment",
+		"permitio_policy_repo", "permitio_project", "data.permitio_environment_api_key",
 	}
 	data := &providerdata.Data{
 		Client: permit.NewPermit(permitConfig.NewConfigBuilder(mockpermit.APIKey).Build()),

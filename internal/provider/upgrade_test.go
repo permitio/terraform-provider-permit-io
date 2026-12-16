@@ -88,6 +88,10 @@ var upgradeExpectations = map[string]upgradeExpectation{
 	"permitio_email_template.user_management": {
 		excluded: true, why: "added in 1.2.0: earlier releases have no permitio_email_template",
 	},
+	"permitio_email_configuration.smtp": {
+		excluded: true,
+		why:      "added in 1.2.0: earlier releases have no permitio_email_configuration",
+	},
 	"permitio_group_resource_instance_role_assignment.developers": noChange,
 	"permitio_proxy_config.billing":                               noChange,
 	"permitio_proxy_config.ledger":                                noChange,
