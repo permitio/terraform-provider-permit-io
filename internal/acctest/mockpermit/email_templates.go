@@ -7,10 +7,6 @@ import (
 	"strings"
 )
 
-// emailTemplatesPackage is the provider package that sends the email template
-// requests itself, through apiclient.
-const emailTemplatesPackage = "email_templates"
-
 // emailTemplateTypes are the template types the API defines. The mock serves a
 // template for each, and answers 404 for any other.
 var emailTemplateTypes = []string{"approval_flows", "user_management", "test_email"}
@@ -29,11 +25,11 @@ var emailTemplateTypes = []string{"approval_flows", "user_management", "test_ema
 var EmailTemplates = Routes{
 	{
 		"GET /v2/facts/{proj_id}/{env_id}/email_templates/{template_type}",
-		emailTemplatesPackage + ".read (HTTP)", (*Server).getEmailTemplate,
+		"email_templates.read (HTTP)", (*Server).getEmailTemplate,
 	},
 	{
 		"POST /v2/facts/{proj_id}/{env_id}/email_templates/{template_type}",
-		emailTemplatesPackage + ".write (HTTP)", (*Server).updateEmailTemplate,
+		"email_templates.write (HTTP)", (*Server).updateEmailTemplate,
 	},
 }
 

@@ -115,3 +115,20 @@ func TestEmailTemplateUpdateRejectsMissingField(t *testing.T) {
 		t.Errorf("POST without url_ttl or subject: status %d, want 422; body %s", status, body)
 	}
 }
+
+// TestEmailTemplateIDsFollowTypeOrder checks that each template type has its own
+// stable ID, counting up from ObjectID(900) in the order the API lists the types, so
+// that two templates never share an ID.
+func TestEmailTemplateIDsFollowTypeOrder(t *testing.T) {
+	m := New(t, EmailTemplates)
+
+	for i, templateType := range []string{"approval_flows", "user_management", "test_email"} {
+		status, body := call(t, m, http.MethodGet, emailTemplatesBase+templateType, bearer, "")
+		if status != http.StatusOK {
+			t.Fatalf("GET of %s: status %d, body %s", templateType, status, body)
+		}
+		if got, want := decodeEmailTemplate(t, body)["id"], ObjectID(900+i); got != want {
+			t.Errorf("template %s has ID %v, want %s", templateType, got, want)
+		}
+	}
+}

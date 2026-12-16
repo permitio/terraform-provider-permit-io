@@ -10,9 +10,6 @@ import (
 
 const (
 	emailConfigurationCollection = "email_configurations"
-	// emailConfigurationsPackage is the provider package that sends the email
-	// configuration requests itself, through apiclient.
-	emailConfigurationsPackage = "email_configurations"
 	// emailConfigurationKey is the key the fake stores the environment's one email
 	// configuration under. An environment has a single email configuration, so the
 	// collection holds one object.
@@ -54,11 +51,11 @@ var emailConfigurationFields = map[string][]string{
 var EmailConfigurations = Routes{
 	{
 		"POST /v2/facts/{proj_id}/{env_id}/email_configurations",
-		emailConfigurationsPackage + ".upsert (HTTP)", (*Server).upsertEmailConfiguration,
+		"email_configurations.upsert (HTTP)", (*Server).upsertEmailConfiguration,
 	},
 	{
 		"GET /v2/facts/{proj_id}/{env_id}/email_configurations",
-		emailConfigurationsPackage + ".read (HTTP)", (*Server).getEmailConfiguration,
+		"email_configurations.read (HTTP)", (*Server).getEmailConfiguration,
 	},
 }
 

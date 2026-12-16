@@ -25,8 +25,8 @@ const (
 	stored         = "email_configurations/config"
 	factsPath      = "/v2/facts/" + mockpermit.ProjectID + "/" + mockpermit.EnvironmentID
 	configsPath    = factsPath + "/email_configurations"
-	smtpSecret     = "smtp-pass-fake"
-	mailgunSecret  = "mg-key-fake"
+	smtpSecret     = "smtp-pass-fake" //nolint:gosec // G101: a placeholder the mock takes.
+	mailgunSecret  = "mg-key-fake"    //nolint:gosec // G101: a placeholder the mock takes.
 	scopeArguments = `
   project_id     = "` + mockpermit.ProjectID + `"
   environment_id = "` + mockpermit.EnvironmentID + `"`
@@ -238,6 +238,54 @@ resource "permitio_email_configuration" "this" {%s
 			})
 		})
 	}
+}
+
+// TestEmailConfigurationCreateErrorSetsNoState checks that a 4xx on the upsert the
+// create sends surfaces a diagnostic and leaves nothing in state.
+func TestEmailConfigurationCreateErrorSetsNoState(t *testing.T) {
+	m := mockpermit.New(t, mockpermit.EmailConfigurations)
+	m.FailRequests(http.MethodPost, configsPath, http.StatusBadRequest, 0)
+
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: providerFactories,
+		CheckDestroy:             m.CheckEmpty,
+		Steps: []resource.TestStep{
+			{
+				Config: smtpConfig("smtp.example.com"),
+				ExpectError: regexp.MustCompile(
+					wordsPattern(`Unable to create email configuration`)),
+			},
+		},
+	})
+}
+
+// TestEmailConfigurationReadErrorKeepsState checks that a 4xx other than a 404 on the
+// read of a created configuration surfaces a diagnostic, and that the configuration
+// is read again once the API answers.
+func TestEmailConfigurationReadErrorKeepsState(t *testing.T) {
+	m := mockpermit.New(t, mockpermit.EmailConfigurations)
+	var stop func()
+
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: providerFactories,
+		CheckDestroy:             checkConfigurationKept(m),
+		Steps: []resource.TestStep{
+			{Config: smtpConfig("smtp.example.com")},
+			{
+				PreConfig: func() {
+					stop = m.FailRequests(http.MethodGet, configsPath, http.StatusBadRequest, 0)
+				},
+				Config: smtpConfig("smtp.example.com"),
+				ExpectError: regexp.MustCompile(
+					wordsPattern(`Unable to read email configuration`)),
+			},
+			{
+				PreConfig: func() { stop() },
+				Config:    smtpConfig("smtp.example.com"),
+				Check:     resource.TestCheckResourceAttr(address, "smtp.host", "smtp.example.com"),
+			},
+		},
+	})
 }
 
 // checkConfigurationKept is a CheckDestroy that fails unless the mock still holds
