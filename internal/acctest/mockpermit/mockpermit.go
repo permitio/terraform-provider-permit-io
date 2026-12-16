@@ -155,6 +155,11 @@ type Server struct {
 	// deletedEnvironmentKeys maps "project ID:environment key" to the ID of the
 	// environment with that key that Environments deleted; see Environments.
 	deletedEnvironmentKeys map[string]string
+	// emailTemplates holds the email templates a POST has updated, by template type.
+	// They are kept apart from objects, so StoredKeys and CheckEmpty do not count
+	// them: the API has no delete for a template, so one a destroy leaves behind is
+	// not a leak. See EmailTemplates.
+	emailTemplates map[string]map[string]any
 }
 
 // New starts a fake Permit API that serves the API key scope and the given route

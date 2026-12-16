@@ -225,9 +225,9 @@ operations:
   create_or_update_email_configuration: {status: excluded, reason: deferred, note: "Deferred until a user asks for it: the API has no delete for it."}
   send_test_email: {status: excluded, reason: imperative}
   # Email Templates
-  list_templates: {status: excluded, reason: deferred, note: "Deferred until a user asks for it: the API has no create or delete for a template, only an update of each type's."}
-  get_template_by_type: {status: excluded, reason: deferred, note: "Deferred until a user asks for it: the API has no create or delete for a template, only an update of each type's."}
-  update_template_by_type: {status: excluded, reason: deferred, note: "Deferred until a user asks for it: the API has no create or delete for a template, only an update of each type's."}
+  list_templates: {status: equivalent, surface: [permitio_email_template, data.permitio_email_template], reason: list-variant}
+  get_template_by_type: {status: covered, surface: [permitio_email_template, data.permitio_email_template], calls: ["email_templates.read (HTTP)"]}
+  update_template_by_type: {status: covered, surface: [permitio_email_template], calls: ["email_templates.write (HTTP)"]}
   send_test_email_by_type: {status: excluded, reason: imperative}
   # Relationship tuples
   list_relationship_tuples_detailed: {status: equivalent, surface: [permitio_relationship_tuple], reason: list-variant}

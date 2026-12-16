@@ -29,6 +29,7 @@ import (
 	conditionsetrules "github.com/permitio/terraform-provider-permit-io/internal/provider/conditionset_rules"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/conditionsets"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/elements_configs"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/email_templates"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/environments"
 	group_resource_instance_role_assignments "github.com/permitio/terraform-provider-permit-io/internal/provider/group_resource_instance_role_assignments"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/groups"
@@ -566,6 +567,7 @@ func (p *PermitProvider) Resources(_ context.Context) []func() resource.Resource
 		groups.NewGroupResource,
 		role_derivations.NewRoleDerivationConditionsResource,
 		elements_configs.NewElementsConfigResource,
+		email_templates.NewEmailTemplateResource,
 		environments.NewEnvironmentResource,
 		groups.NewMemberResource,
 		groups.NewNestingResource,
@@ -584,6 +586,7 @@ func (p *PermitProvider) DataSources(_ context.Context) []func() datasource.Data
 		user_attributes.NewUserAttributeDataSource,
 		tenant_attributes.NewTenantAttributeDataSource,
 		api_keys.NewEnvironmentKeyDataSource,
+		email_templates.NewEmailTemplateDataSource,
 	}
 }
 

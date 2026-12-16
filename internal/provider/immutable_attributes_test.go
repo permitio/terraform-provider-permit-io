@@ -377,6 +377,28 @@ resource "permitio_resource_instance" "this" {
 				{"key", "guide"}, {"resource", "folder"}, {"tenant", "globex"},
 			},
 		},
+		{
+			// The template type names the template in the URL, so changing it
+			// replaces the resource. The API has no delete, so the destroy at the end
+			// sends no request and leaves the template in the mock, which CheckEmpty
+			// ignores because the mock does not count email templates.
+			resourceType: "permitio_email_template",
+			routes:       []mockpermit.Routes{mockpermit.EmailTemplates},
+			config: func(v map[string]string) string {
+				return fmt.Sprintf(`
+resource "permitio_email_template" "this" {
+  template_type = %q
+  from_address  = "noreply@example.com"
+  redirect_to   = "https://app.example.com"
+  url_ttl       = "3600"
+  subject       = "Welcome"
+  messages      = { test_email = "Hello" }
+}
+`, v["template_type"])
+			},
+			base:    map[string]string{"template_type": "user_management"},
+			changes: []attributeChange{{"template_type", "approval_flows"}},
+		},
 	}
 }
 

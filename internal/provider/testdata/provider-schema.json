@@ -335,6 +335,84 @@
         }
       }
     },
+    "permitio_email_template": {
+      "version": 0,
+      "description": "A Permit.io email template: the email Permit sends for one template type in the environment the provider manages. The API has no create or delete for a template, only a read and an update. Applying this resource updates the template's fields; destroying it removes the template from Terraform state only and leaves it in Permit unchanged. See [the documentation](https://api.permit.io/v2/redoc#tag/Email-Templates) for more information.",
+      "import_state": true,
+      "attributes": {
+        "environment_id": {
+          "type": "string",
+          "computed": true,
+          "description": "The ID of the environment the template is in.",
+          "plan_modifiers": [
+            "stringplanmodifier.useStateForUnknownModifier: Once set, the value of this attribute in state will not change."
+          ]
+        },
+        "from_address": {
+          "type": "string",
+          "required": true,
+          "description": "The email address the template's email is sent from."
+        },
+        "id": {
+          "type": "string",
+          "computed": true,
+          "description": "The ID Permit assigns to the email template.",
+          "plan_modifiers": [
+            "stringplanmodifier.useStateForUnknownModifier: Once set, the value of this attribute in state will not change."
+          ]
+        },
+        "messages": {
+          "type": "map(string)",
+          "required": true,
+          "description": "The template's messages, as a map from message type to its content. Each key is one of `approval_flows_deny`, `approval_flows_approve`, `approval_flows_request`, `user_management_invite` or `test_email`; which keys a template needs depends on its `template_type`.",
+          "validators": [
+            "mapvalidator.keysAreValidator: key must satisfy all validations: value must be one of: [\"approval_flows_deny\" \"approval_flows_approve\" \"approval_flows_request\" \"user_management_invite\" \"test_email\"]"
+          ]
+        },
+        "organization_id": {
+          "type": "string",
+          "computed": true,
+          "description": "The ID of the organization the template is in.",
+          "plan_modifiers": [
+            "stringplanmodifier.useStateForUnknownModifier: Once set, the value of this attribute in state will not change."
+          ]
+        },
+        "project_id": {
+          "type": "string",
+          "computed": true,
+          "description": "The ID of the project the template is in.",
+          "plan_modifiers": [
+            "stringplanmodifier.useStateForUnknownModifier: Once set, the value of this attribute in state will not change."
+          ]
+        },
+        "redirect_to": {
+          "type": "string",
+          "required": true,
+          "description": "The URL the email's action link redirects to."
+        },
+        "subject": {
+          "type": "string",
+          "required": true,
+          "description": "The subject line of the template's email."
+        },
+        "template_type": {
+          "type": "string",
+          "required": true,
+          "description": "The template type, which identifies the template in the environment: one of `approval_flows`, `user_management` or `test_email`. Changing it replaces the resource.",
+          "plan_modifiers": [
+            "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
+          ],
+          "validators": [
+            "stringvalidator.oneOfValidator: value must be one of: [\"approval_flows\" \"user_management\" \"test_email\"]"
+          ]
+        },
+        "url_ttl": {
+          "type": "string",
+          "required": true,
+          "description": "How long the email's action link stays valid, as a string the API accepts."
+        }
+      }
+    },
     "permitio_environment": {
       "version": 0,
       "description": "Manages an environment of a Permit.io project, such as one for each stage of a deployment. Permit adds a default tenant, the built-in resources and a PDP API key to each environment it creates. Destroying the environment, or replacing it, deletes it in Permit with everything in it, such as its policy, tenants, users and role assignments. To keep Terraform from doing so, set `prevent_destroy` in the resource's `lifecycle` block, as the example does. After an environment is deleted, wait an hour before you create another with its key in the same project, such as when you destroy a configuration and apply it again.\n\nCreating an environment needs a project-level or organization-level API key of its project. An environment-level key can import, update and delete its own environment, but not create one. The environment's settings and JWKS are not arguments: Terraform leaves them as they are in Permit. See [the documentation](https://api.permit.io/v2/redoc#tag/Environments) for more information.",
@@ -2338,6 +2416,65 @@
           "optional": true,
           "computed": true,
           "description": "`userset` for a user set or `resourceset` for a resource set. Setting it does not filter the lookup: Permit's value replaces it."
+        }
+      }
+    },
+    "permitio_email_template": {
+      "version": 0,
+      "description": "Fetches a Permit.io email template by its template type, in the environment the provider manages. See [the documentation](https://api.permit.io/v2/redoc#tag/Email-Templates) for more information.",
+      "attributes": {
+        "environment_id": {
+          "type": "string",
+          "computed": true,
+          "description": "The ID of the environment the template is in."
+        },
+        "from_address": {
+          "type": "string",
+          "computed": true,
+          "description": "The email address the template's email is sent from."
+        },
+        "id": {
+          "type": "string",
+          "computed": true,
+          "description": "The ID Permit assigns to the email template."
+        },
+        "messages": {
+          "type": "map(string)",
+          "computed": true,
+          "description": "The template's messages, as a map from message type to its content."
+        },
+        "organization_id": {
+          "type": "string",
+          "computed": true,
+          "description": "The ID of the organization the template is in."
+        },
+        "project_id": {
+          "type": "string",
+          "computed": true,
+          "description": "The ID of the project the template is in."
+        },
+        "redirect_to": {
+          "type": "string",
+          "computed": true,
+          "description": "The URL the email's action link redirects to."
+        },
+        "subject": {
+          "type": "string",
+          "computed": true,
+          "description": "The subject line of the template's email."
+        },
+        "template_type": {
+          "type": "string",
+          "required": true,
+          "description": "The template type to fetch: one of `approval_flows`, `user_management` or `test_email`.",
+          "validators": [
+            "stringvalidator.oneOfValidator: value must be one of: [\"approval_flows\" \"user_management\" \"test_email\"]"
+          ]
+        },
+        "url_ttl": {
+          "type": "string",
+          "computed": true,
+          "description": "How long the email's action link stays valid, as a string."
         }
       }
     },

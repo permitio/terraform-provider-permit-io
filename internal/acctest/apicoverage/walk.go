@@ -26,6 +26,7 @@ import (
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/apiclient"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/conditionsets"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/elements_configs"
+	"github.com/permitio/terraform-provider-permit-io/internal/provider/email_templates"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/group_resource_instance_role_assignments"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/policy_repos"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/proxy_configs"
@@ -302,6 +303,9 @@ var providerModels = map[string]reflect.Type{
 	"elements_configs.create (HTTP)": nil,
 	"elements_configs.read (HTTP)":   reflect.TypeFor[*elements_configs.ConfigRead](),
 	"elements_configs.update (HTTP)": nil,
+
+	"email_templates.read (HTTP)":  reflect.TypeFor[*email_templates.EmailTemplateRead](),
+	"email_templates.write (HTTP)": reflect.TypeFor[*email_templates.EmailTemplateRead](),
 
 	"group_resource_instance_role_assignments.findRole (HTTP)":    reflect.TypeFor[*groupRolePage](),
 	"group_resource_instance_role_assignments.groupTenant (HTTP)": reflect.TypeFor[*groupTenantRead](),

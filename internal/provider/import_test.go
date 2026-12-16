@@ -133,6 +133,10 @@ func TestImportRejectsMalformedIDs(t *testing.T) {
 		"permitio_tenant_attribute": {ids: []string{""}, format: keyFormat},
 		"permitio_user":             {ids: []string{""}, format: keyFormat},
 		"permitio_elements_config":  {ids: []string{""}, format: keyFormat},
+		"permitio_email_template": {
+			ids:    []string{""},
+			format: `Expected an import ID in the format "template_type", got ""`,
+		},
 		"permitio_relation": {
 			ids:    []string{"", "file", "file:parent:x", ":parent", "file:"},
 			format: `"object_resource:key"`,

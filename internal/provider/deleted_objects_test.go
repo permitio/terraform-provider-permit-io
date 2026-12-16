@@ -233,14 +233,25 @@ func TestReadAndDeleteFailOnOtherErrors(t *testing.T) {
 	}
 }
 
+// updateOnlyResourceTypes are the resource types the Permit API has no delete for:
+// it ships the object and only reads and updates it. The deleted object tests do
+// not cover them, because destroying one sends no request and leaves it in Permit,
+// so there is no out-of-band deletion to detect. Their replacement and no-op-delete
+// behaviour is covered in their own packages and in immutableAttributesCases.
+var updateOnlyResourceTypes = map[string]bool{"permitio_email_template": true}
+
 // TestDeletedObjectCasesCoverEveryResource checks that the tests above have a case
-// for each resource type the provider serves, and only for those.
+// for each resource type the provider serves, apart from the update-only ones, and
+// only for those.
 func TestDeletedObjectCasesCoverEveryResource(t *testing.T) {
 	var served []string
 	for _, newResource := range (&PermitProvider{}).Resources(context.Background()) {
 		var metadata fwresource.MetadataResponse
 		newResource().Metadata(context.Background(),
 			fwresource.MetadataRequest{ProviderTypeName: "permitio"}, &metadata)
+		if updateOnlyResourceTypes[metadata.TypeName] {
+			continue
+		}
 		served = append(served, metadata.TypeName)
 	}
 	var covered []string

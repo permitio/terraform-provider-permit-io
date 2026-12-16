@@ -5,16 +5,16 @@
 Permit.io is a cloud-based authorization service that allows you to define and manage permissions for your application.
 In order to make it easier and safer to manage your objects and policies in Permit.io, we have created a Terraform provider.
 
-The provider has 26 resource types and 6 data sources. With an environment-level API key, it
+The provider has 27 resource types and 7 data sources. With an environment-level API key, it
 manages the policy of the key's environment (resources, action groups, roles, relations, role
 derivations, condition sets and their rules, user attributes and proxy configs), its tenants,
-users, groups, resource instances, relationship tuples, role assignments and Elements
-configurations. It also manages projects, their environments, API keys and policy
-repositories; most of these operations need a project-level or organization-level key, and each
-page says which key it needs. With a project-level or organization-level key, the `project` and
-`environment` arguments name the environment whose objects the provider manages. The
-[docs index](https://registry.terraform.io/providers/permitio/permit-io/latest/docs) lists the
-resource types and data sources by area.
+users, groups, resource instances, relationship tuples, role assignments, Elements
+configurations and email templates. It also manages projects, their environments, API keys and
+policy repositories; most of these operations need a project-level or organization-level key,
+and each page says which key it needs. With a project-level or organization-level key, the
+`project` and `environment` arguments name the environment whose objects the provider manages.
+The [docs index](https://registry.terraform.io/providers/permitio/permit-io/latest/docs)
+lists the resource types and data sources by area.
 
 ## Documentation
 
