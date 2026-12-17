@@ -25,6 +25,8 @@ The resource types and data sources of the first five areas work in the environm
 
 1.1.0 adds `permitio_user`, `permitio_group`, `permitio_group_member`, `permitio_group_nesting`, `permitio_relationship_tuple`, `permitio_resource_action_group`, `permitio_role_derivation_conditions`, `permitio_elements_config`, `permitio_project`, `permitio_environment`, `permitio_api_key` and `permitio_policy_repo`, and the `permitio_environment_api_key` data source.
 
+1.2.0 adds `permitio_tenant_attribute`, `permitio_email_template` and `permitio_email_configuration`, and the `permitio_tenant_attribute` and `permitio_email_template` data sources.
+
 ## API keys and environments
 
 The provider manages one environment. Which one depends on the level of its API key, set in `api_key` or in the `PERMITIO_API_KEY` environment variable, and on `project` and `environment`, or the `PERMITIO_PROJECT` and `PERMITIO_ENVIRONMENT` environment variables, each the key or ID of a project or an environment:

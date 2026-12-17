@@ -46,6 +46,15 @@ constraint selects it. Read
 the upgrade guide: it lists the 1.0.x known issues that 1.1.0 fixes, and the one change that
 can fail a run that passes on 1.0.x.
 
+## Upgrading from 1.1.x to 1.2.0
+
+1.2.0 adds the `permitio_tenant_attribute`, `permitio_email_template` and
+`permitio_email_configuration` resource types, and the `permitio_tenant_attribute` and
+`permitio_email_template` data sources. It removes or renames nothing, and a `~> 1.1` constraint
+selects it. Read
+[Upgrading from 1.1.x to 1.2.0](docs/guides/version-1-upgrade.md#upgrading-from-11x-to-120) in
+the upgrade guide: it asks you to check user set conditions written with the `subject.` prefix.
+
 ## Usage
 
 The [examples directory](./examples) contains a number of examples of how to use the provider.

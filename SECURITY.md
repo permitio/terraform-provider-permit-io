@@ -29,8 +29,9 @@ Security fixes go into the latest release only. To get them, upgrade to the late
 
 | Version | Security fixes |
 |---------|----------------|
-| 1.1.x | Yes, in the latest 1.1.x release |
-| 1.0.x | No: upgrade to 1.1.x, which a `~> 1.0` constraint selects |
+| 1.2.x | Yes, in the latest 1.2.x release |
+| 1.1.x | No: upgrade to 1.2.x, which a `~> 1.1` constraint selects |
+| 1.0.x | No: upgrade to 1.2.x, which a `~> 1.0` constraint selects |
 | 0.0.x | No: upgrade with the [version 1 upgrade guide](docs/guides/version-1-upgrade.md) |
 
 ## Verifying a release
