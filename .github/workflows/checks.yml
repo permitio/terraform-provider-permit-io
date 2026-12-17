@@ -664,7 +664,7 @@ jobs:
         if: env.HAS_PERMIT_SECRETS == 'true'
         env:
           TF_ACC: "1"
-          PERMITIO_TIMEOUT: 20
+          PERMITIO_TIMEOUT: 60
         run: |
           # The test output carries Permit API responses, so it prints inside stop-commands.
           token=$(openssl rand -hex 16)
@@ -684,7 +684,7 @@ jobs:
         env:
           TF_ACC: "1"
           PERMITIO_PROJECT_API_KEY: ${{ secrets.PERMITIO_SDK_CI_PROJECT_API_KEY }}
-          PERMITIO_TIMEOUT: 20
+          PERMITIO_TIMEOUT: 60
         run: |
           export TF_ACC_NEW_ENVIRONMENT_KEY="${TF_ACC_ENVIRONMENT_KEY}-env"
           echo "TF_ACC_NEW_ENVIRONMENT_KEY=${TF_ACC_NEW_ENVIRONMENT_KEY}" >>"$GITHUB_ENV"
