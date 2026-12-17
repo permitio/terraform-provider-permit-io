@@ -165,7 +165,7 @@ jobs:
   offline:
     name: Offline tests (${{ matrix.cli }} ${{ matrix.version }}, ${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 35
     permissions:
       contents: read
     strategy:
@@ -280,7 +280,7 @@ jobs:
           export TF_ACC_TERRAFORM_PATH="$RUNNER_TEMP/cli/$CLI$exe"
           "$TF_ACC_TERRAFORM_PATH" version
           go build -o "$RUNNER_TEMP/checkgotest$exe" ./internal/acctest/checkgotest
-          go test -count=1 -json -skip '^TestAcc[A-Z]' ./... |
+          go test -count=1 -timeout 25m -json -skip '^TestAcc[A-Z]' ./... |
             "$RUNNER_TEMP/checkgotest$exe" -require "$REQUIRED_TEST" \
               -require "$REQUIRED_UPGRADE_TEST" -require "$REQUIRED_CONSUMER_TEST" \
               -require "$REQUIRED_EXAMPLES_TEST"

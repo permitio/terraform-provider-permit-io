@@ -103,12 +103,13 @@ jobs:
       # The gate stops the run when a test process without a mutant takes more than
       # half of -cap, so that a mutant cannot reach the cap, and count as killed,
       # only because its package's tests are slow. internal/provider's are the
-      # slowest: its offline run took 120 to 162 seconds across checks.yml's
-      # offline matrix, and its coverage run takes at least as long. Half of
-      # 10 minutes, 300 seconds, leaves room for that spread and for the suite to
-      # grow. A mutant reaches the cap only when it stops a retry loop from ending,
-      # 0 to 2 per run so far, so the longer cap adds at most a few minutes to a
-      # run that takes about 17 of its 60.
+      # slowest: its offline run took 295 to 340 seconds on Linux and macOS across
+      # checks.yml's offline matrix, and its coverage run takes longer, so half of
+      # 10 minutes, 300 seconds, stopped the run. Half of 20 minutes, 600 seconds,
+      # leaves room for that spread and for the suite to grow. A mutant reaches the
+      # cap only when it stops a retry loop from ending, 0 to 2 per run so far, so
+      # the longer cap adds at most a few minutes per such mutant to a run that
+      # takes about 17 of its 60.
       - name: Run the mutation tests
         env:
           EVENT: ${{ github.event_name }}
@@ -121,4 +122,4 @@ jobs:
             scope=(-all -threshold 0 -coverage-threshold 0)
           fi
           "$RUNNER_TEMP/mutationgate" "${scope[@]}" -gremlins "$RUNNER_TEMP/gremlins/gremlins" \
-            -workers 2 -timeout-coefficient 5 -cap 10m -memory-mib 4096
+            -workers 2 -timeout-coefficient 5 -cap 20m -memory-mib 4096
