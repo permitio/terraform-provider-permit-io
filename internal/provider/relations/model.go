@@ -24,7 +24,18 @@ type relationModel struct {
 
 var invalidModel = relationModel{}
 
-func tfModelFromSDK(m models.RelationRead, priorDescription types.String) relationModel {
+// relationRead is a relation as the API answers. The provider decodes the answer into
+// it, not into the SDK's models.RelationRead alone, because that model reads a
+// relation with no description and one whose description is "" alike as "", while the
+// state of a relation whose description is "" must hold "" after an import, where no
+// prior description tells the two apart. Description shadows the model's field, so
+// the answer's null stays nil and its "" stays "".
+type relationRead struct {
+	models.RelationRead
+	Description *string `json:"description"`
+}
+
+func tfModelFromSDK(m relationRead, priorDescription types.String) relationModel {
 	r := relationModel{}
 	r.Id = types.StringValue(m.ID)
 	r.Key = types.StringValue(m.Key)
@@ -43,18 +54,14 @@ func tfModelFromSDK(m models.RelationRead, priorDescription types.String) relati
 	return r
 }
 
-// descriptionValue reconciles the description the API returns with the planned or
-// prior one. The v2 SDK reads a relation with no description as an empty string,
-// which the API also returns for a description the configuration set to "", so the
-// API answer alone cannot tell the two apart. An explicit empty string stays "", so
-// it round-trips; a description the configuration left out, which is null or
-// unknown, stays null.
-func descriptionValue(apiDescription string, prior types.String) types.String {
-	if apiDescription != "" {
-		return types.StringValue(apiDescription)
+// descriptionValue returns the description of a relation that the API answered
+// with, where prior is the planned or prior description. A description of "" is sent
+// and returned as "", so it round-trips, and when prior is "" and the API answers
+// with no description, the value stays "" and matches the plan. A description the
+// configuration left out stays null.
+func descriptionValue(api *string, prior types.String) types.String {
+	if api == nil && prior.Equal(types.StringValue("")) {
+		return prior
 	}
-	if !prior.IsNull() && !prior.IsUnknown() && prior.ValueString() == "" {
-		return types.StringValue("")
-	}
-	return types.StringNull()
+	return types.StringPointerValue(api)
 }

@@ -118,7 +118,7 @@ operations:
   # Resource Relations
   list_resource_relations: {status: equivalent, surface: [permitio_relation], reason: list-variant}
   create_resource_relation: {status: covered, surface: [permitio_relation], calls: ["relations.Create (HTTP)"]}
-  get_resource_relation: {status: covered, surface: [permitio_relation], calls: [ResourceRelations.Get]}
+  get_resource_relation: {status: covered, surface: [permitio_relation], calls: ["relations.Read (HTTP)"]}
   delete_resource_relation: {status: covered, surface: [permitio_relation], calls: [ResourceRelations.Delete]}
   # Resource Roles
   list_resource_roles: {status: equivalent, surface: [permitio_role, data.permitio_role], reason: list-variant}
@@ -183,8 +183,8 @@ operations:
   list_tenant_users: {status: excluded, reason: runtime-data}
   add_user_to_tenant: {status: excluded, reason: runtime-data}
   list_tenants: {status: equivalent, surface: [permitio_tenant], reason: list-variant}
-  create_tenant: {status: covered, surface: [permitio_tenant], calls: [Tenants.Create]}
-  get_tenant: {status: covered, surface: [permitio_tenant, permitio_group_resource_instance_role_assignment, permitio_group], calls: [Tenants.Get, "groups.tenantKey (HTTP)"]}
+  create_tenant: {status: covered, surface: [permitio_tenant], calls: ["tenants.Create (HTTP)"]}
+  get_tenant: {status: covered, surface: [permitio_tenant, permitio_group_resource_instance_role_assignment, permitio_group], calls: [Tenants.Get, "tenants.Read (HTTP)", "groups.tenantKey (HTTP)"]}
   delete_tenant: {status: covered, surface: [permitio_tenant], calls: [Tenants.Delete]}
   update_tenant: {status: covered, surface: [permitio_tenant], calls: ["tenants.Update (HTTP)"]}
   delete_tenant_user: {status: excluded, reason: runtime-data}

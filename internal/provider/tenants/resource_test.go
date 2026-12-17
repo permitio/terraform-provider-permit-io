@@ -244,6 +244,38 @@ resource "permitio_tenant" "test" {
 `, attributes)
 }
 
+// TestTenantEmptyDescriptionImports checks that a tenant whose description is the
+// empty string keeps it through an import, where no prior description tells an
+// answer of "" from none, and that the next plan shows no change.
+func TestTenantEmptyDescriptionImports(t *testing.T) {
+	m := mockpermit.New(t, mockpermit.Tenants)
+	const address = "permitio_tenant.test"
+	config := tenantConfig("Acme", "", `{ tier = "gold" }`)
+
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: providerFactories,
+		CheckDestroy:             m.CheckEmpty,
+		Steps: []resource.TestStep{
+			{
+				Config: config,
+				Check:  resource.TestCheckResourceAttr(address, "description", ""),
+			},
+			{
+				ResourceName:      address,
+				ImportState:       true,
+				ImportStateId:     "acme",
+				ImportStateVerify: true,
+			},
+			{
+				Config: config,
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
+				},
+			},
+		},
+	})
+}
+
 func tenantConfig(name, description, attributes string) string {
 	return fmt.Sprintf(`
 resource "permitio_tenant" "test" {

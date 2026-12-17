@@ -23,11 +23,22 @@ type tenantModel struct {
 	Attributes     jsontypes.Normalized `tfsdk:"attributes"`
 }
 
+// tenantRead is a tenant as the API answers. The provider decodes the answer into it,
+// not into the SDK's models.TenantRead alone, because that model reads a tenant with
+// no description and one whose description is "" alike as "", while the state of a
+// tenant whose description is "" must hold "" after an import, where no prior
+// description tells the two apart. Description shadows the model's field, so the
+// answer's null stays nil and its "" stays "".
+type tenantRead struct {
+	models.TenantRead
+	Description *string `json:"description"`
+}
+
 // tfModelFromTenantRead returns the model of the tenant the API answered with.
 // prior is the plan or the prior state. The model keeps prior's attributes when
 // the API holds the same attributes (see common.OptionalJSONObjectValue), and
 // prior's description as descriptionValue says.
-func tfModelFromTenantRead(m models.TenantRead, prior tenantModel) (tenantModel, error) {
+func tfModelFromTenantRead(m tenantRead, prior tenantModel) (tenantModel, error) {
 	r := tenantModel{}
 	r.Id = types.StringValue(m.ID)
 	r.Key = types.StringValue(m.Key)
@@ -50,17 +61,12 @@ func tfModelFromTenantRead(m models.TenantRead, prior tenantModel) (tenantModel,
 }
 
 // descriptionValue returns the description of a tenant that the API answered
-// with, where prior is the description of the plan or the prior state. The SDK
-// reads a missing description as "", so a tenant with no description and one whose
-// description is "" are the same here: the value is "" when prior is "", to match
-// a description the plan cleared with "", and null otherwise, so a tenant without
-// a description, and one the plan leaves out, stays null.
-func descriptionValue(api string, prior types.String) types.String {
-	if api == "" {
-		if prior.Equal(types.StringValue("")) {
-			return types.StringValue("")
-		}
-		return types.StringNull()
+// with, where prior is the description of the plan or the prior state. A
+// description is cleared by setting it to "", so when prior is "" and the API
+// answers with no description, the value stays "" and matches the plan.
+func descriptionValue(api *string, prior types.String) types.String {
+	if api == nil && prior.Equal(types.StringValue("")) {
+		return prior
 	}
-	return types.StringValue(api)
+	return types.StringPointerValue(api)
 }

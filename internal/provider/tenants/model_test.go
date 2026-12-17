@@ -13,10 +13,10 @@ import (
 // TestTenantModelReportsAttributesItCannotEncode checks that attributes that do
 // not encode as JSON give an error instead of the attributes "{}".
 func TestTenantModelReportsAttributesItCannotEncode(t *testing.T) {
-	_, err := tfModelFromTenantRead(models.TenantRead{
+	_, err := tfModelFromTenantRead(tenantRead{TenantRead: models.TenantRead{
 		Key:        "acme",
 		Attributes: models.Attributes{"score": math.Inf(1)},
-	}, tenantModel{Attributes: jsontypes.NewNormalizedNull()})
+	}}, tenantModel{Attributes: jsontypes.NewNormalizedNull()})
 
 	if err == nil || !strings.Contains(err.Error(), "encoding the attributes") {
 		t.Errorf("tfModelFromTenantRead = %v, want an error encoding the attributes", err)
@@ -24,31 +24,34 @@ func TestTenantModelReportsAttributesItCannotEncode(t *testing.T) {
 }
 
 // TestTenantModelDescription checks the description the model takes from the
-// API's answer and the description of the plan or prior state. The SDK reads a
-// missing description as "", so a planned "" that the API answers with "" stays
-// "", and the API's "" is otherwise null, which keeps a description the plan
-// leaves out null and reports one removed out of band as gone.
+// API's answer and the description of the plan or prior state. An answer of "" is
+// kept, so a description of "" survives an import, where prior is null; an answer
+// of null stays null, except that a planned "" is kept when the API answers with
+// none.
 func TestTenantModelDescription(t *testing.T) {
 	text := "A customer"
+	empty := ""
 	tests := []struct {
 		name  string
-		api   string
+		api   *string
 		prior types.String
 		want  types.String
 	}{
-		{"cleared with empty string, API answers empty string", "",
-			types.StringValue(""), types.StringValue("")},
-		{"none in prior, API answers empty string", "", types.StringNull(),
-			types.StringNull()},
-		{"unknown in plan, API answers empty string", "", types.StringUnknown(),
-			types.StringNull()},
-		{"set out of band", text, types.StringValue(""), types.StringValue(text)},
-		{"removed out of band", "", types.StringValue(text), types.StringNull()},
+		{"empty string, no prior (import)", &empty, types.StringNull(),
+			types.StringValue("")},
+		{"empty string, planned empty string", &empty, types.StringValue(""),
+			types.StringValue("")},
+		{"none, planned empty string", nil, types.StringValue(""), types.StringValue("")},
+		{"none, no prior", nil, types.StringNull(), types.StringNull()},
+		{"none, unknown in plan", nil, types.StringUnknown(), types.StringNull()},
+		{"set out of band", &text, types.StringValue(""), types.StringValue(text)},
+		{"removed out of band", nil, types.StringValue(text), types.StringNull()},
+		{"emptied out of band", &empty, types.StringValue(text), types.StringValue("")},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := tfModelFromTenantRead(models.TenantRead{
-				Key:         "acme",
+			got, err := tfModelFromTenantRead(tenantRead{
+				TenantRead:  models.TenantRead{Key: "acme"},
 				Description: tt.api,
 			}, tenantModel{Description: tt.prior, Attributes: jsontypes.NewNormalizedNull()})
 			if err != nil {

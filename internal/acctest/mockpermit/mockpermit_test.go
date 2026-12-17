@@ -291,7 +291,7 @@ func TestAssertRoutesHit(t *testing.T) {
 			t.Errorf("error %q does not name unhit route %q", got[0], rt.pattern)
 		}
 	}
-	for _, operation := range []string{"Tenants.Create", "Tenants.Get", "tenants.Update (HTTP)"} {
+	for _, operation := range []string{"tenants.Create (HTTP)", "Tenants.Get", "tenants.Update (HTTP)"} {
 		if rt := routeFor(t, Tenants, operation); strings.Contains(got[0], `"`+rt.pattern+`"`) {
 			t.Errorf("error %q names route %q, which was hit", got[0], rt.pattern)
 		}

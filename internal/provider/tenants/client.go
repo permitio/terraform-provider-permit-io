@@ -14,9 +14,21 @@ import (
 
 type tenantClient struct {
 	client *permit.Client
-	// api sends the update request. Its hand-built body sends the name even when
-	// it is empty, which the SDK's omitzero model would drop.
+	// api creates, reads and updates a tenant. Its answers keep a description of ""
+	// apart from none, and its bodies send a description and a name of "", which
+	// the SDK's models cannot do.
 	api *apiclient.Client
+}
+
+// tenantCreate is the body of a tenant create. The provider builds it instead of
+// using the SDK's model so that the v2 SDK's omitzero semantics do not drop a
+// description the configuration set to "": a description it leaves out is sent as a
+// nil pointer, which the request omits, and "" is sent as "".
+type tenantCreate struct {
+	Key         string            `json:"key"`
+	Name        string            `json:"name"`
+	Description *string           `json:"description,omitempty"`
+	Attributes  models.Attributes `json:"attributes,omitzero"`
 }
 
 func (c *tenantClient) Create(ctx context.Context, plan tenantModel) (tenantModel, error) {
@@ -25,32 +37,33 @@ func (c *tenantClient) Create(ctx context.Context, plan tenantModel) (tenantMode
 		return tenantModel{}, fmt.Errorf("attributes: %w", err)
 	}
 
-	tenantCreate := models.TenantCreate{
+	body := tenantCreate{
 		Key:         plan.Key.ValueString(),
 		Name:        plan.Name.ValueString(),
-		Description: plan.Description.ValueString(),
+		Description: common.KnownStringPointer(plan.Description),
 		Attributes:  attributes,
 	}
 
-	createdTenant, err := c.client.Tenants.Create(ctx, tenantCreate)
-
+	var created tenantRead
+	err = c.api.Do(ctx, http.MethodPost, c.api.FactsURL("tenants"), body, &created)
 	if err != nil {
 		return tenantModel{}, err
 	}
 
-	return tfModelFromTenantRead(*createdTenant, plan)
+	return tfModelFromTenantRead(created, plan)
 }
 
 // Read returns the tenant with the key of prior, the prior state; see
 // tfModelFromTenantRead.
 func (c *tenantClient) Read(ctx context.Context, prior tenantModel) (tenantModel, error) {
-	tenantRead, err := c.client.Tenants.Get(ctx, prior.Key.ValueString())
-
+	var read tenantRead
+	err := c.api.Do(ctx, http.MethodGet, c.api.FactsURL("tenants", prior.Key.ValueString()),
+		nil, &read)
 	if err != nil {
 		return tenantModel{}, err
 	}
 
-	return tfModelFromTenantRead(*tenantRead, prior)
+	return tfModelFromTenantRead(read, prior)
 }
 
 // tenantUpdate is the body of a tenant update. The provider builds it instead of
@@ -86,7 +99,7 @@ func (c *tenantClient) Update(ctx context.Context, plan tenantModel) (tenantMode
 		Attributes:  models.Some(models.Attributes(attributes)),
 	}
 
-	var updatedTenant models.TenantRead
+	var updatedTenant tenantRead
 	err = c.api.Do(ctx, http.MethodPatch, c.api.FactsURL("tenants", plan.Key.ValueString()),
 		body, &updatedTenant)
 	if err != nil {

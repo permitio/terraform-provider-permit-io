@@ -63,7 +63,7 @@
 //	   lock file pins or not in the vendored form, the triage file cannot be
 //	   read or lists a known decode failure without its variant, models, error
 //	   or note, or a variant of a model twice, the packages do not load, or a
-//	   sentinel fails (fewer than 250 operations or 40 tags in the spec, 26 SDK
+//	   sentinel fails (fewer than 250 operations or 40 tags in the spec, 23 SDK
 //	   call sites, 150 SDK operations, 29 resources or 8 data
 //	   sources)
 //

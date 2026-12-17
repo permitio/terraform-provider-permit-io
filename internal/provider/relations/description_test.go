@@ -126,6 +126,12 @@ resource "permitio_relation" "parent" {
 					PreApply: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
 				},
 			},
+			{
+				ResourceName:      address,
+				ImportState:       true,
+				ImportStateId:     "file:parent",
+				ImportStateVerify: true,
+			},
 		},
 	})
 }

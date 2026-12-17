@@ -51,8 +51,8 @@ func TestGatherFacts(t *testing.T) {
 		routes []route
 	}{
 		{
-			call: "Tenants.Create", pkg: "tenants", sdk: true,
-			routes: []route{{"POST", "/v2/facts/{proj_id}/{env_id}/tenants"}},
+			call: "Tenants.Delete", pkg: "tenants", sdk: true,
+			routes: []route{{"DELETE", "/v2/facts/{proj_id}/{env_id}/tenants/{tenant_id}"}},
 		},
 		{
 			call: "ProxyConfigs.Delete", pkg: "proxy_configs", sdk: true,

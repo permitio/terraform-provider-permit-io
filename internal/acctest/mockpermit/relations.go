@@ -18,7 +18,7 @@ const (
 // resources, as the API does.
 var ResourceRelations = Routes{
 	{"POST " + relationsPattern, "relations.Create (HTTP)", (*Server).createRelation},
-	{"GET " + relationPattern, "ResourceRelations.Get", (*Server).getRelation},
+	{"GET " + relationPattern, "relations.Read (HTTP)", (*Server).getRelation},
 	{"DELETE " + relationPattern, "ResourceRelations.Delete", (*Server).deleteRelation},
 }
 

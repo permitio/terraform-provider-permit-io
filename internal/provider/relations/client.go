@@ -6,15 +6,15 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	permit "github.com/permitio/permit-golang/v2"
-	"github.com/permitio/permit-golang/v2/models"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/apiclient"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
 )
 
 type relationClient struct {
 	client *permit.Client
-	// api sends the create request. Its hand-built body carries an explicit empty
-	// description, which the SDK's omitzero model would drop.
+	// api reads a relation and sends the create request. The read keeps a description
+	// of "" apart from none, and the create body carries an explicit empty
+	// description, which the SDK's models cannot do.
 	api *apiclient.Client
 }
 
@@ -37,7 +37,7 @@ func (c *relationClient) Create(ctx context.Context, plan relationModel) (relati
 		Description:     common.KnownStringPointer(plan.Description),
 		SubjectResource: plan.SubjectResource.ValueString(),
 	}
-	var created models.RelationRead
+	var created relationRead
 	err := c.api.Do(ctx, http.MethodPost,
 		c.api.SchemaURL("resources", plan.ObjectResource.ValueString(), "relations"),
 		body, &created)
@@ -50,13 +50,14 @@ func (c *relationClient) Create(ctx context.Context, plan relationModel) (relati
 func (c *relationClient) Read(
 	ctx context.Context, objectResourceKey, key string, prior types.String,
 ) (relationModel, error) {
-	readRelation, err := c.client.ResourceRelations.Get(ctx, objectResourceKey, key)
-
+	var read relationRead
+	err := c.api.Do(ctx, http.MethodGet,
+		c.api.SchemaURL("resources", objectResourceKey, "relations", key), nil, &read)
 	if err != nil {
 		return invalidModel, err
 	}
 
-	return tfModelFromSDK(*readRelation, prior), nil
+	return tfModelFromSDK(read, prior), nil
 }
 
 func (c *relationClient) Delete(ctx context.Context, objectResourceKey, key string) error {
