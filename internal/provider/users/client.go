@@ -6,7 +6,7 @@ import (
 	"net/http"
 
 	"github.com/hashicorp/terraform-plugin-framework-jsontypes/jsontypes"
-	"github.com/permitio/permit-golang/pkg/permit"
+	permit "github.com/permitio/permit-golang/v2"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/apiclient"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
 )
@@ -17,7 +17,7 @@ type userClient struct {
 }
 
 func (c *userClient) Read(ctx context.Context, key string) (userModel, error) {
-	userRead, err := c.client.Api.Users.Get(ctx, key)
+	userRead, err := c.client.Users.Get(ctx, key)
 	if err != nil {
 		return userModel{}, err
 	}

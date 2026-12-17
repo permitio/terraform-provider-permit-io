@@ -2,7 +2,7 @@ package relations
 
 import (
 	"github.com/hashicorp/terraform-plugin-framework/types"
-	"github.com/permitio/permit-golang/pkg/models"
+	"github.com/permitio/permit-golang/v2/models"
 )
 
 type relationModel struct {
@@ -26,17 +26,23 @@ var invalidModel = relationModel{}
 
 func tfModelFromSDK(m models.RelationRead) relationModel {
 	r := relationModel{}
-	r.Id = types.StringValue(m.Id)
+	r.Id = types.StringValue(m.ID)
 	r.Key = types.StringValue(m.Key)
 	r.Name = types.StringValue(m.Name)
-	r.Description = types.StringPointerValue(m.Description)
-	r.SubjectResourceId = types.StringValue(m.SubjectResourceId)
+	// The v2 SDK reads a relation with no description as an empty string, where v1
+	// read a nil pointer; keep the provider's null so an omitted description stays
+	// null in state.
+	r.Description = types.StringNull()
+	if m.Description != "" {
+		r.Description = types.StringValue(m.Description)
+	}
+	r.SubjectResourceId = types.StringValue(m.SubjectResourceID)
 	r.SubjectResource = types.StringValue(m.SubjectResource)
-	r.ObjectResourceId = types.StringValue(m.ObjectResourceId)
+	r.ObjectResourceId = types.StringValue(m.ObjectResourceID)
 	r.ObjectResource = types.StringValue(m.ObjectResource)
-	r.EnvironmentId = types.StringValue(m.EnvironmentId)
-	r.ProjectId = types.StringValue(m.ProjectId)
-	r.OrganizationId = types.StringValue(m.OrganizationId)
+	r.EnvironmentId = types.StringValue(m.EnvironmentID)
+	r.ProjectId = types.StringValue(m.ProjectID)
+	r.OrganizationId = types.StringValue(m.OrganizationID)
 	r.CreatedAt = types.StringValue(m.CreatedAt.String())
 	r.UpdatedAt = types.StringValue(m.UpdatedAt.String())
 

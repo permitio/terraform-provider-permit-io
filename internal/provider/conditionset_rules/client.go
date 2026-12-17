@@ -8,8 +8,8 @@ import (
 	"strings"
 
 	"github.com/hashicorp/terraform-plugin-framework/types"
-	"github.com/permitio/permit-golang/pkg/models"
-	"github.com/permitio/permit-golang/pkg/permit"
+	permit "github.com/permitio/permit-golang/v2"
+	"github.com/permitio/permit-golang/v2/models"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/apiclient"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
 )
@@ -33,8 +33,9 @@ type ConditionSetRuleModel struct {
 
 type ConditionSetRuleClient struct {
 	client *permit.Client
-	// api sends the create and delete requests: the SDK sends is_role and
-	// is_resource as false always.
+	// api sends the create and delete requests, so their bodies always carry
+	// is_role and is_resource, as the provider has always sent them; the SDK's
+	// ConditionSetRules.Create and Delete leave each out while it is false.
 	api *apiclient.Client
 }
 
@@ -68,9 +69,11 @@ func (c *ConditionSetRuleClient) Read(ctx context.Context, data ConditionSetRule
 	if data.IsResource.ValueBool() {
 		resourceSet = generatedSetKey(resourceSet)
 	}
-	rules, err := c.client.Api.ConditionSets.ListSetPermissions(
-		ctx, userSet, permissionFilterValue(data.Permission.ValueString()), resourceSet,
-	)
+	page, err := c.client.ConditionSetRules.List(ctx, &permit.ConditionSetRulesListOptions{
+		UserSet:     userSet,
+		Permission:  permissionFilterValue(data.Permission.ValueString()),
+		ResourceSet: resourceSet,
+	})
 
 	if err != nil {
 		return ConditionSetRuleModel{}, err
@@ -78,15 +81,15 @@ func (c *ConditionSetRuleClient) Read(ctx context.Context, data ConditionSetRule
 
 	// The list is filtered server-side by user_set/permission/resource_set, so an
 	// empty result means the rule was removed outside of Terraform.
-	if len(rules) == 0 {
+	if len(page.Data) == 0 {
 		return ConditionSetRuleModel{}, fmt.Errorf("condition set rule %w", common.ErrNotFound)
 	}
 
-	rule := rules[0]
-	data.Id = types.StringValue(rule.Id)
-	data.OrganizationId = types.StringValue(rule.OrganizationId)
-	data.ProjectId = types.StringValue(rule.ProjectId)
-	data.EnvironmentId = types.StringValue(rule.EnvironmentId)
+	rule := page.Data[0]
+	data.Id = types.StringValue(rule.ID)
+	data.OrganizationId = types.StringValue(rule.OrganizationID)
+	data.ProjectId = types.StringValue(rule.ProjectID)
+	data.EnvironmentId = types.StringValue(rule.EnvironmentID)
 
 	return data, nil
 }
@@ -102,10 +105,10 @@ func (c *ConditionSetRuleClient) Create(ctx context.Context, rulePlan *Condition
 		return errors.New("the API answered the create with no condition set rule")
 	}
 
-	rulePlan.Id = types.StringValue(ruleRead[0].Id)
-	rulePlan.OrganizationId = types.StringValue(ruleRead[0].OrganizationId)
-	rulePlan.ProjectId = types.StringValue(ruleRead[0].ProjectId)
-	rulePlan.EnvironmentId = types.StringValue(ruleRead[0].EnvironmentId)
+	rulePlan.Id = types.StringValue(ruleRead[0].ID)
+	rulePlan.OrganizationId = types.StringValue(ruleRead[0].OrganizationID)
+	rulePlan.ProjectId = types.StringValue(ruleRead[0].ProjectID)
+	rulePlan.EnvironmentId = types.StringValue(ruleRead[0].EnvironmentID)
 
 	return nil
 }
@@ -125,7 +128,7 @@ func generatedSetKey(key string) string {
 	return generatedSetPrefix + key
 }
 
-// permissionFilterValue normalizes a permission for the ListSetPermissions
+// permissionFilterValue normalizes a permission for the condition set rule list
 // filter, which matches on the action key or the resource-action id but not the
 // "{resource_key}:{action_key}" form. Strip the resource prefix so live rules
 // aren't read as deleted; ids and bare action keys pass through unchanged.

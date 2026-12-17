@@ -19,10 +19,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-log/tflog"
-	"github.com/permitio/permit-golang/pkg/api"
-	permitConfig "github.com/permitio/permit-golang/pkg/config"
-	"github.com/permitio/permit-golang/pkg/openapi"
-	"github.com/permitio/permit-golang/pkg/permit"
+	permit "github.com/permitio/permit-golang/v2"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/api_keys"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/apiclient"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
@@ -237,8 +234,14 @@ func (p *PermitProvider) Configure(ctx context.Context, req provider.ConfigureRe
 	ctx = tflog.MaskFieldValuesWithFieldKeys(ctx, "permitio_api_key")
 
 	tflog.Debug(ctx, "Instantiating Permit.io client")
-	clientConfig := newClientConfig(settings.apiKey, settings.apiURL, settings.timeout, p.version)
-	scope, organizationID, err := resolveAPIKeyScope(ctx, clientConfig)
+	// The SDK client and the requests the provider sends itself share this HTTP
+	// client, so both go to the same URL with the same key, retries and timeout.
+	connection := apiclient.Config{
+		HTTPClient: newHTTPClient(settings.timeout, p.version),
+		URL:        settings.apiURL,
+		Key:        settings.apiKey,
+	}
+	scope, organizationID, err := resolveAPIKeyScope(ctx, apiclient.New(connection))
 	if err != nil {
 		resp.Diagnostics.AddError("Unable to read the Permit.io API key scope",
 			common.RedactCredentials(
@@ -246,24 +249,22 @@ func (p *PermitProvider) Configure(ctx context.Context, req provider.ConfigureRe
 				settings.apiKey)+"\n\n"+scopeErrorHint(err))
 		return
 	}
-	// The requests the provider sends itself instead of through the SDK go through
-	// the SDK client's HTTP client, to the same URL with the same key.
-	connection := apiclient.Config{
-		HTTPClient:     clientConfig.GetHTTPClient(),
-		URL:            clientConfig.GetApiUrl(),
-		Key:            clientConfig.GetToken(),
-		OrganizationID: organizationID,
-	}
-	permitContext, diags := resolveTarget(ctx, apiclient.New(connection), scope, settings)
+	connection.OrganizationID = organizationID
+	target, diags := resolveTarget(ctx, apiclient.New(connection), scope, settings)
 	resp.Diagnostics.Append(diags...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	permitClient := permit.NewPermit(clientConfig.WithContext(permitContext).Build())
+	permitClient, err := newPermitClient(settings, connection.HTTPClient, target)
+	if err != nil {
+		resp.Diagnostics.AddError("Unable to create the Permit.io API client",
+			common.RedactCredentials(err.Error(), settings.apiKey))
+		return
+	}
 
 	// Both clients work in the same project and environment.
-	connection.ProjectID = permitContext.GetProject()
-	connection.EnvironmentID = permitContext.GetEnvironment()
+	connection.ProjectID = target.GetProject()
+	connection.EnvironmentID = target.GetEnvironment()
 	data := &providerdata.Data{Client: permitClient, API: apiclient.New(connection)}
 
 	resp.DataSourceData = data
@@ -458,17 +459,43 @@ func (apiURLValidator) ValidateString(
 	}
 }
 
-// newClientConfig returns the SDK configuration for the Permit API at apiURL. Its
-// HTTP client retries rate-limited and failed requests and names this provider
-// version in the User-Agent. The client is set before the timeout because
-// WithTimeout sets the timeout on the client the configuration has.
-func newClientConfig(
-	apiKey, apiURL string, timeout time.Duration, version string,
-) *permitConfig.PermitConfig {
-	return permitConfig.NewConfigBuilder(apiKey).
-		WithApiUrl(apiURL).
-		WithHTTPClient(httpclient.New(version)).
-		WithTimeout(timeout)
+// newHTTPClient returns the HTTP client that every request to the Permit API goes
+// through. It retries rate-limited and failed requests and names this provider
+// version in the User-Agent, and timeout bounds each request with its retries.
+func newHTTPClient(timeout time.Duration, version string) *http.Client {
+	client := httpclient.New(version)
+	client.Timeout = timeout
+	return client
+}
+
+// unusedPDPURL is the PDP URL that newPermitClient gives the SDK. The provider
+// never calls a PDP, but the SDK reads PERMIT_PDP_URL when no option gives a URL
+// and fails to build a client when that URL is invalid. An option keeps that
+// variable, which another program may set, from failing the provider.
+const unusedPDPURL = "http://localhost:7766"
+
+// newPermitClient returns the SDK client for the Permit API at settings.apiURL,
+// which works in the project and environment of target and sends its requests
+// through httpClient. The SDK sends each request once: httpClient retries, and the
+// SDK's own retries on top would multiply the attempts. settings.timeout bounds a
+// whole call, as it bounds each request of httpClient.
+func newPermitClient(
+	settings providerSettings, httpClient *http.Client, target *keyScope,
+) (*permit.Client, error) {
+	options := []permit.Option{
+		permit.WithAPIKey(settings.apiKey),
+		permit.WithAPIURL(settings.apiURL),
+		permit.WithPDPURL(unusedPDPURL),
+		permit.WithHTTPClient(httpClient),
+		permit.WithTimeout(settings.timeout),
+		permit.WithRetry(permit.RetryPolicy{}),
+	}
+	// An organization-level key without a project has no scope to give: the SDK
+	// rejects an empty project, and the calls that need one are not made.
+	if target.GetProject() != "" {
+		options = append(options, permit.WithScope(target.GetProject(), target.GetEnvironment()))
+	}
+	return permit.New(options...)
 }
 
 // apiKeyScopePath is where the Permit API reports an API key's scope.
@@ -485,33 +512,28 @@ const apiKeyScopePath = "/v2/api-key/scope" //nolint:gosec // G101: a URL path, 
 // without the API's message. An error answer is returned as a common.APIStatusError,
 // which holds its body with the credentials redacted, so that APIErrorDetail
 // describes it as it describes the errors of the provider's other requests.
-func resolveAPIKeyScope(
-	ctx context.Context, cfg *permitConfig.PermitConfig,
-) (*permitConfig.PermitContext, string, error) {
-	client := openapi.NewAPIClient(api.NewClientConfig(cfg))
-	scope, httpResp, err := client.APIKeysApi.GetApiKeyScope(ctx).Execute()
-	if err != nil {
-		var apiErr *openapi.GenericOpenAPIError
-		if httpResp != nil && httpResp.StatusCode >= http.StatusMultipleChoices &&
-			errors.As(err, &apiErr) {
-			err = common.NewAPIStatusError(httpResp.StatusCode, apiErr.Body(), cfg.GetToken())
-		}
+func resolveAPIKeyScope(ctx context.Context, api *apiclient.Client) (*keyScope, string, error) {
+	var scope struct {
+		OrganizationID string `json:"organization_id"`
+		ProjectID      string `json:"project_id"`
+		EnvironmentID  string `json:"environment_id"`
+	}
+	if err := api.Do(ctx, http.MethodGet, api.APIKeysURL("scope"), nil, &scope); err != nil {
 		return nil, "", fmt.Errorf("GET %s: %w", apiKeyScopePath, err)
 	}
-	organizationID := scope.GetOrganizationId()
-	projectID, environmentID := scope.GetProjectId(), scope.GetEnvironmentId()
+	organizationID := scope.OrganizationID
+	projectID, environmentID := scope.ProjectID, scope.EnvironmentID
 	// A scope with an environment and no project, which the API does not send,
 	// counts as organization-level.
 	switch {
 	case projectID != "" && environmentID != "":
-		return permitConfig.NewPermitContext(permitConfig.EnvironmentAPIKeyLevel, projectID,
-			environmentID), organizationID, nil
+		return &keyScope{APIKeyLevel: environmentAPIKeyLevel, project: projectID,
+			environment: environmentID}, organizationID, nil
 	case projectID != "":
-		return permitConfig.NewPermitContext(permitConfig.ProjectAPIKeyLevel, projectID, ""),
+		return &keyScope{APIKeyLevel: projectAPIKeyLevel, project: projectID},
 			organizationID, nil
 	default:
-		return permitConfig.NewPermitContext(permitConfig.OrganizationAPIKeyLevel, "", ""),
-			organizationID, nil
+		return &keyScope{APIKeyLevel: organizationAPIKeyLevel}, organizationID, nil
 	}
 }
 

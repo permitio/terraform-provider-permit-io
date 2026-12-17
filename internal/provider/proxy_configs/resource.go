@@ -17,7 +17,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
-	"github.com/permitio/permit-golang/pkg/models"
+	"github.com/permitio/permit-golang/v2/models"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/providerdata"
 )
@@ -188,7 +188,7 @@ func (c *proxyConfigResource) Schema(_ context.Context, _ resource.SchemaRequest
 								"valid regular expression, only when it creates the proxy " +
 								"config: an update stores `url` without checking it.",
 							Validators: []validator.String{
-								stringvalidator.OneOf(string(models.URLMatchTypeRegex)),
+								stringvalidator.OneOf(string(models.URLTypeRegex)),
 							},
 						},
 						"http_method": schema.StringAttribute{
@@ -257,9 +257,9 @@ func (c *proxyConfigResource) ConfigValidators(context.Context) []resource.Confi
 // secretAttributes maps each auth mechanism to the attribute of auth_secret that
 // holds its secret.
 var secretAttributes = map[models.AuthMechanism]string{
-	models.BEARER:  "bearer",
-	models.BASIC:   "basic",
-	models.HEADERS: "headers",
+	models.AuthMechanismBearer:  "bearer",
+	models.AuthMechanismBasic:   "basic",
+	models.AuthMechanismHeaders: "headers",
 }
 
 // ValidateConfig checks that auth_mechanism is one the API takes, that auth_secret
@@ -278,7 +278,7 @@ func (c *proxyConfigResource) ValidateConfig(
 		return
 	}
 	if !mechanism.IsUnknown() && !mechanism.IsNull() &&
-		!models.AuthMechanism(mechanism.ValueString()).IsValid() {
+		!models.AuthMechanism(mechanism.ValueString()).Known() {
 		resp.Diagnostics.AddAttributeError(
 			path.Root("auth_mechanism"),
 			"Invalid auth_mechanism",

@@ -2,14 +2,13 @@ package conditionsets
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 
 	"github.com/hashicorp/terraform-plugin-framework-jsontypes/jsontypes"
 	"github.com/hashicorp/terraform-plugin-framework/types"
-	"github.com/permitio/permit-golang/pkg/models"
-	"github.com/permitio/permit-golang/pkg/permit"
+	permit "github.com/permitio/permit-golang/v2"
+	"github.com/permitio/permit-golang/v2/models"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/apiclient"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
 )
@@ -82,8 +81,8 @@ func (c *ConditionSetClient) get(ctx context.Context, ident string) (*ConditionS
 // conditionSetTypes gives the name of each type of condition set and the
 // resource type that manages it.
 var conditionSetTypes = map[models.ConditionSetType]struct{ name, resourceType string }{
-	models.USERSET:     {name: "user set", resourceType: "permitio_user_set"},
-	models.RESOURCESET: {name: "resource set", resourceType: "permitio_resource_set"},
+	models.ConditionSetTypeUserSet:     {name: "user set", resourceType: "permitio_user_set"},
+	models.ConditionSetTypeResourceSet: {name: "resource set", resourceType: "permitio_resource_set"},
 }
 
 // wrongTypeError is the error of a read that finds a condition set of another
@@ -174,7 +173,7 @@ func (c *ConditionSetClient) Read(ctx context.Context, conditionSetType models.C
 // leaves out the type of a user set, its default.
 func typeOf(conditionSet *ConditionSetRead) models.ConditionSetType {
 	if conditionSet.Type == nil {
-		return models.USERSET
+		return models.ConditionSetTypeUserSet
 	}
 	return models.ConditionSetType(*conditionSet.Type)
 }
@@ -191,47 +190,47 @@ func (c *ConditionSetClient) NamesSetResource(ctx context.Context, setKey, resou
 	return current != nil && (resource == current.ID || resource == current.Key), nil
 }
 
+// conditionSetCreate is the body of a condition set create. Unlike the SDK's
+// model, its resource_id and parent_id are plain strings, as the API takes them,
+// and it leaves the description out the way the provider did with the SDK's
+// *string.
+type conditionSetCreate struct {
+	Key         string         `json:"key"`
+	Type        string         `json:"type,omitempty"`
+	ResourceID  *string        `json:"resource_id,omitempty"`
+	Name        string         `json:"name"`
+	Description *string        `json:"description,omitempty"`
+	Conditions  map[string]any `json:"conditions,omitempty"`
+	ParentID    *string        `json:"parent_id,omitempty"`
+}
+
 func (c *ConditionSetClient) Create(ctx context.Context, conditionSetType models.ConditionSetType, conditionSetPlan *ConditionSetModel) error {
 	conditions, err := common.DecodeJSONObject(conditionSetPlan.Conditions.ValueString())
 	if err != nil {
 		return fmt.Errorf("conditions: %w", err)
 	}
 
-	conditionSetCreate := models.ConditionSetCreate{
+	create := conditionSetCreate{
 		Key:         conditionSetPlan.Key.ValueString(),
 		Name:        conditionSetPlan.Name.ValueString(),
 		Description: common.KnownStringPointer(conditionSetPlan.Description),
-		Type:        &conditionSetType,
+		Type:        string(conditionSetType),
 		Conditions:  conditions,
 	}
 
 	if !conditionSetPlan.Resource.IsNull() {
-		var resourceId models.ResourceId
-
-		err = json.Unmarshal([]byte(conditionSetPlan.Resource.String()), &resourceId)
-
-		if err != nil {
-			return err
-		}
-
-		conditionSetCreate.ResourceId = &resourceId
+		resourceID := conditionSetPlan.Resource.ValueString()
+		create.ResourceID = &resourceID
 	}
 
 	// Only set parent_id if it's not null and not empty
 	if !conditionSetPlan.ParentId.IsNull() && conditionSetPlan.ParentId.ValueString() != "" {
-		var parentId models.ParentId
-		parentIdStr := conditionSetPlan.ParentId.ValueString()
-		err = json.Unmarshal([]byte(fmt.Sprintf("\"%s\"", parentIdStr)), &parentId)
-
-		if err != nil {
-			return err
-		}
-
-		conditionSetCreate.ParentId = &parentId
+		parentID := conditionSetPlan.ParentId.ValueString()
+		create.ParentID = &parentID
 	}
 
 	var conditionSetRead ConditionSetRead
-	err = c.api.Do(ctx, http.MethodPost, c.api.SchemaURL("condition_sets"), conditionSetCreate,
+	err = c.api.Do(ctx, http.MethodPost, c.api.SchemaURL("condition_sets"), create,
 		&conditionSetRead)
 	if err != nil {
 		return err
@@ -319,7 +318,7 @@ func (c *ConditionSetClient) Update(ctx context.Context, conditionSetPlan *Condi
 }
 
 func (c *ConditionSetClient) Delete(ctx context.Context, key string) error {
-	return c.client.Api.ConditionSets.Delete(ctx, key)
+	return c.client.ConditionSets.Delete(ctx, key)
 }
 
 // descriptionValue returns the description of a condition set that the API

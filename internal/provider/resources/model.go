@@ -2,10 +2,9 @@ package resources
 
 import "time"
 
-// ResourceRead is a resource as the API returns it. The provider reads it itself,
-// not with the SDK's model, because the SDK's AttributeType enum lacks object and
-// object_array and fails on a resource with an attribute of either type. It is
-// exported for apicoverage, which decodes the spec's answers into it.
+// ResourceRead is a resource as the API returns it. The provider reads it with this
+// type rather than the SDK's model. It is exported for apicoverage, which decodes
+// the spec's answers into it.
 type ResourceRead struct {
 	Key            string    `json:"key"`
 	ID             string    `json:"id"`

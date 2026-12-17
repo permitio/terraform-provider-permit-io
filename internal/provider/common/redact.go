@@ -9,10 +9,10 @@ import (
 	"sync"
 )
 
-// The rules of RedactCredentials are those that the SDK applies to the text and
-// ResponseBody of its own errors. The SDK keeps them in an internal package, which
-// the provider cannot import, so TestRedactCredentialsMatchesTheSDK compares the
-// two on every body the tests know.
+// The rules of RedactCredentials are the provider's own, for the errors of the
+// requests it sends itself and for the context it wraps around the SDK's errors.
+// The SDK redacts its own errors before it returns them, by rules of its own that
+// are broader, so a diagnostic shows both.
 
 // redactedMarker replaces each credential that RedactCredentials removes. The SDK
 // puts the same marker in its errors, so a diagnostic shows one marker whichever of
@@ -56,8 +56,7 @@ func isCredentialName(name string) bool {
 }
 
 // RedactCredentials returns text, such as an error or the body of an API response,
-// with each credential in it replaced by [REDACTED], the way the SDK redacts its
-// own errors:
+// with each credential in it replaced by [REDACTED]:
 //   - apiKey, when it has at least 16 characters, and every value that starts with
 //     permit_key_ are replaced wherever they appear;
 //   - in each JSON document that text starts with, every non-empty string and

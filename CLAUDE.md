@@ -66,4 +66,4 @@ GOTOOLCHAIN=auto go build -o /tmp/mutationgate ./internal/acctest/mutationgate &
 - `internal/provider/providerdata/` - what Configure gives each resource and data source, and the Configure helpers that require an environment or not
 - `internal/provider/httpclient/` - the HTTP client (retries, User-Agent) that `provider.go` builds
 - `internal/acctest/` - Test and CI tools: `mockpermit` (the fake Permit API), `checkgotest` (the CI test result checker), `providerschema` (schema snapshots and the diff that labels breaking changes), `schemadiff` (CI's schema change report), `datasourcetest` (checks a data source's schema against its model), `releasecheck` (the test of the release files check), `ciscripts`, `scripts` and `workflowfacts` (the tests of `.github/scripts`, above), and `apicoverage`, `vulnscan` and `mutationgate` (the commands above)
-- SDK: `github.com/permitio/permit-golang` v1.3.0
+- SDK: `github.com/permitio/permit-golang/v2` v2.0.0

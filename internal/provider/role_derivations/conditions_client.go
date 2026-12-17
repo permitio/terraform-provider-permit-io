@@ -8,7 +8,7 @@ import (
 )
 
 // conditionsClient sends the requests of permitio_role_derivation_conditions
-// through apiclient: the SDK has no call that sets the conditions.
+// through apiclient, with its own request bodies and types.
 type conditionsClient struct {
 	api *apiclient.Client
 }

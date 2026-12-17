@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/permitio/permit-golang/pkg/permit"
+	permit "github.com/permitio/permit-golang/v2"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/apiclient"
 )
 
@@ -111,7 +111,7 @@ func fromAPI(proxyConfig *ProxyConfigRead, want proxyConfigModel) (proxyConfigMo
 }
 
 func (c *proxyConfigClient) delete(ctx context.Context, model proxyConfigModel) error {
-	return c.client.Api.ProxyConfigs.Delete(ctx, ident(model))
+	return c.client.ProxyConfigs.Delete(ctx, ident(model))
 }
 
 func ident(model proxyConfigModel) string {

@@ -20,8 +20,8 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-go/tftypes"
 	"github.com/hashicorp/terraform-plugin-log/tflogtest"
-	"github.com/permitio/permit-golang/pkg/models"
-	"github.com/permitio/permit-golang/pkg/permit"
+	permit "github.com/permitio/permit-golang/v2"
+	"github.com/permitio/permit-golang/v2/models"
 	"github.com/permitio/terraform-provider-permit-io/internal/acctest/mockpermit"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/providerdata"
 )
@@ -98,8 +98,8 @@ func TestConfigureResolvesScopeOnce(t *testing.T) {
 	for i := range creates {
 		wg.Go(func() {
 			key := fmt.Sprintf("tenant-%d", i)
-			if _, err := client.Api.Tenants.Create(t.Context(),
-				*models.NewTenantCreate(key, key)); err != nil {
+			if _, err := client.Tenants.Create(t.Context(),
+				models.TenantCreate{Key: key, Name: key}); err != nil {
 				errs <- fmt.Errorf("creating %s: %w", key, err)
 			}
 		})
@@ -697,7 +697,7 @@ func TestConfigureAppliesTimeout(t *testing.T) {
 	client := configuredClient(t)
 
 	start := time.Now()
-	_, err := client.Api.Tenants.Get(t.Context(), "acme")
+	_, err := client.Tenants.Get(t.Context(), "acme")
 	elapsed := time.Since(start)
 
 	if err == nil {

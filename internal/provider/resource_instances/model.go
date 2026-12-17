@@ -5,7 +5,7 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-framework-jsontypes/jsontypes"
 	"github.com/hashicorp/terraform-plugin-framework/types"
-	"github.com/permitio/permit-golang/pkg/models"
+	"github.com/permitio/permit-golang/v2/models"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
 )
 
@@ -31,16 +31,16 @@ func tfModelFromResourceInstanceRead(m models.ResourceInstanceRead,
 	priorAttributes jsontypes.Normalized,
 ) (resourceInstanceModel, error) {
 	r := resourceInstanceModel{}
-	r.Id = types.StringValue(m.Id)
+	r.Id = types.StringValue(m.ID)
 	r.Key = types.StringValue(m.Key)
 	r.Resource = types.StringValue(m.Resource)
-	r.ResourceId = types.StringValue(m.ResourceId)
-	r.OrganizationId = types.StringValue(m.OrganizationId)
-	r.ProjectId = types.StringValue(m.ProjectId)
-	r.EnvironmentId = types.StringValue(m.EnvironmentId)
+	r.ResourceId = types.StringValue(m.ResourceID)
+	r.OrganizationId = types.StringValue(m.OrganizationID)
+	r.ProjectId = types.StringValue(m.ProjectID)
+	r.EnvironmentId = types.StringValue(m.EnvironmentID)
 	r.CreatedAt = types.StringValue(m.CreatedAt.String())
 	r.UpdatedAt = types.StringValue(m.UpdatedAt.String())
-	r.Tenant = types.StringPointerValue(m.Tenant)
+	r.Tenant = types.StringValue(m.Tenant)
 
 	attributes, err := common.OptionalJSONObjectValue(m.Attributes, priorAttributes)
 	if err != nil {

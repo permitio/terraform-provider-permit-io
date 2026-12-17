@@ -12,8 +12,7 @@ import (
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-framework/types"
-	"github.com/permitio/permit-golang/pkg/config"
-	"github.com/permitio/permit-golang/pkg/permit"
+	permit "github.com/permitio/permit-golang/v2"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
 )
 
@@ -59,12 +58,20 @@ func instances(n int) []string {
 }
 
 // newClient returns a client of the API at url, in the project proj and the
-// environment env.
-func newClient(url string) roleAssignmentClient {
-	return roleAssignmentClient{client: permit.NewPermit(
-		config.NewConfigBuilder("key").WithApiUrl(url).
-			WithContext(config.NewPermitContext(config.EnvironmentAPIKeyLevel, "proj", "env")).
-			Build())}
+// environment env, with the SDK's own retries off, as the provider configures it,
+// so that a walk sends each page once.
+func newClient(t *testing.T, url string) roleAssignmentClient {
+	t.Helper()
+	client, err := permit.New(
+		permit.WithAPIKey("key"),
+		permit.WithAPIURL(url),
+		permit.WithScope("proj", "env"),
+		permit.WithRetry(permit.RetryPolicy{}),
+	)
+	if err != nil {
+		t.Fatalf("building the client: %v", err)
+	}
+	return roleAssignmentClient{client: client}
 }
 
 func TestRead(t *testing.T) {
@@ -211,7 +218,7 @@ func TestRead(t *testing.T) {
 				}
 			}))
 			defer server.Close()
-			client := newClient(server.URL)
+			client := newClient(t, server.URL)
 
 			got, err := client.Read(t.Context(), aliceViewer)
 
@@ -269,7 +276,7 @@ func TestReadStopsAtThePageLimit(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	client := newClient(server.URL)
+	client := newClient(t, server.URL)
 
 	_, err := client.Read(t.Context(), aliceViewer)
 

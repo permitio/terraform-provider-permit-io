@@ -4,7 +4,7 @@ import (
 	"strings"
 
 	"github.com/hashicorp/terraform-plugin-framework/types"
-	"github.com/permitio/permit-golang/pkg/models"
+	"github.com/permitio/permit-golang/v2/models"
 )
 
 type ResourceInstanceRoleAssignmentModel struct {
@@ -23,18 +23,18 @@ type ResourceInstanceRoleAssignmentModel struct {
 func tfModelFromRoleAssignmentRead(assignment models.RoleAssignmentRead) ResourceInstanceRoleAssignmentModel {
 	resource := ""
 	resourceInstance := ""
-	if assignment.ResourceInstance != nil {
-		if parts := strings.SplitN(*assignment.ResourceInstance, ":", 2); len(parts) == 2 {
+	if assignment.ResourceInstance != "" {
+		if parts := strings.SplitN(assignment.ResourceInstance, ":", 2); len(parts) == 2 {
 			resource = parts[0]
 			resourceInstance = parts[1]
 		}
 	}
 
 	return ResourceInstanceRoleAssignmentModel{
-		Id:               types.StringValue(assignment.Id),
-		OrganizationId:   types.StringValue(assignment.OrganizationId),
-		ProjectId:        types.StringValue(assignment.ProjectId),
-		EnvironmentId:    types.StringValue(assignment.EnvironmentId),
+		Id:               types.StringValue(assignment.ID),
+		OrganizationId:   types.StringValue(assignment.OrganizationID),
+		ProjectId:        types.StringValue(assignment.ProjectID),
+		EnvironmentId:    types.StringValue(assignment.EnvironmentID),
 		User:             types.StringValue(assignment.User),
 		Role:             types.StringValue(assignment.Role),
 		Tenant:           types.StringValue(assignment.Tenant),

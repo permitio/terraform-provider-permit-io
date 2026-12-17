@@ -211,9 +211,12 @@ func TestRead(t *testing.T) {
 			wantErr:   listPrefix + "page 1: decoding the answer to " + listRequest,
 			wantPages: []int{1},
 		},
+		// The v2 SDK's RoleAssignmentRead is a plain struct, so, unlike v1's, it does
+		// not reject a reply that only omits required fields; a field of the wrong
+		// type is still a decode error.
 		{
-			name:      "assignment without its required fields",
-			body:      `[{"resource_instance": "document:handbook"}]`,
+			name:      "an assignment the SDK cannot decode",
+			body:      `[{"id": 123}]`,
 			wantErr:   listPrefix + "page 1: decoding the answer to " + listRequest,
 			wantPages: []int{1},
 		},

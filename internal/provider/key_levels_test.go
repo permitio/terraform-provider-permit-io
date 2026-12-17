@@ -21,9 +21,8 @@ import (
 	"github.com/hashicorp/terraform-plugin-testing/helper/acctest"
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
 	"github.com/hashicorp/terraform-plugin-testing/terraform"
-	permitConfig "github.com/permitio/permit-golang/pkg/config"
-	"github.com/permitio/permit-golang/pkg/models"
-	"github.com/permitio/permit-golang/pkg/permit"
+	permit "github.com/permitio/permit-golang/v2"
+	"github.com/permitio/permit-golang/v2/models"
 	"github.com/permitio/terraform-provider-permit-io/internal/acctest/mockpermit"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/apiclient"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/httpclient"
@@ -226,8 +225,8 @@ func TestConfigureByKeyLevel(t *testing.T) {
 			if tt.wantEnvironment == "" {
 				return
 			}
-			if _, err := data.Client.Api.Tenants.Create(t.Context(),
-				*models.NewTenantCreate("acme", "Acme")); err != nil {
+			if _, err := data.Client.Tenants.Create(t.Context(),
+				models.TenantCreate{Key: "acme", Name: "Acme"}); err != nil {
 				t.Fatalf("creating a tenant through the SDK client: %v", err)
 			}
 			tenants := "/v2/facts/" + tt.wantProject + "/" + tt.wantEnvironment + "/tenants"
@@ -582,8 +581,7 @@ func TestResolveTargetComparesTheEnvironmentsProject(t *testing.T) {
 	api := apiclient.New(apiclient.Config{
 		HTTPClient: server.Client(), URL: server.URL, Key: mockpermit.APIKey,
 	})
-	scope := permitConfig.NewPermitContext(permitConfig.ProjectAPIKeyLevel,
-		mockpermit.ProjectID, "")
+	scope := &keyScope{APIKeyLevel: projectAPIKeyLevel, project: mockpermit.ProjectID}
 	settings := providerSettings{
 		apiKey: mockpermit.APIKey,
 		environment: setting{
@@ -625,8 +623,8 @@ func TestCheckKeyProjectComparesTheProjectID(t *testing.T) {
 	api := apiclient.New(apiclient.Config{
 		HTTPClient: server.Client(), URL: server.URL, Key: mockpermit.APIKey,
 	})
-	scope := permitConfig.NewPermitContext(permitConfig.EnvironmentAPIKeyLevel,
-		mockpermit.ProjectID, mockpermit.EnvironmentID)
+	scope := &keyScope{APIKeyLevel: environmentAPIKeyLevel, project: mockpermit.ProjectID,
+		environment: mockpermit.EnvironmentID}
 	settings := providerSettings{
 		apiKey: mockpermit.APIKey,
 		project: setting{
@@ -770,8 +768,12 @@ func TestConfigureWithoutEnvironment(t *testing.T) {
 		"permitio_api_key", "permitio_email_configuration", "permitio_environment",
 		"permitio_policy_repo", "permitio_project", "data.permitio_environment_api_key",
 	}
+	client, err := permit.New(permit.WithAPIKey(mockpermit.APIKey))
+	if err != nil {
+		t.Fatalf("building the SDK client: %v", err)
+	}
 	data := &providerdata.Data{
-		Client: permit.NewPermit(permitConfig.NewConfigBuilder(mockpermit.APIKey).Build()),
+		Client: client,
 		API:    apiclient.New(apiclient.Config{ProjectID: mockpermit.ProjectID}),
 	}
 	ctx := t.Context()
@@ -853,7 +855,7 @@ func TestAccProviderEnvironmentKeyWithTarget(t *testing.T) {
 func testAccEnvironmentKeyTarget(t *testing.T) (project, environment string) {
 	t.Helper()
 	scope, api := testAccKeyScope(t)
-	if scope.APIKeyLevel != permitConfig.EnvironmentAPIKeyLevel {
+	if scope.APIKeyLevel != environmentAPIKeyLevel {
 		t.Fatalf("PERMITIO_API_KEY is %s key, want an environment-level key",
 			keyLevelName(scope.APIKeyLevel))
 	}
@@ -940,20 +942,17 @@ func testAccCheckKeyLevelDestroy(t *testing.T) resource.TestCheckFunc {
 
 // testAccKeyScope returns the scope of PERMITIO_API_KEY and a client of the API
 // with that key.
-func testAccKeyScope(t *testing.T) (*permitConfig.PermitContext, *apiclient.Client) {
+func testAccKeyScope(t *testing.T) (*keyScope, *apiclient.Client) {
 	t.Helper()
-	settings, diags := resolveSettings(PermitProviderModel{})
-	if diags.HasError() {
-		t.Fatalf("reading the provider settings: %v", diags)
+	_, connection, err := testAccConnection()
+	if err != nil {
+		t.Fatalf("reading the provider settings: %v", err)
 	}
-	cfg := newClientConfig(settings.apiKey, settings.apiURL, settings.timeout, "test")
-	scope, _, err := resolveAPIKeyScope(t.Context(), cfg)
+	scope, _, err := resolveAPIKeyScope(t.Context(), apiclient.New(connection))
 	if err != nil {
 		t.Fatalf("reading the API key scope: %v", err)
 	}
-	return scope, apiclient.New(apiclient.Config{
-		HTTPClient: cfg.GetHTTPClient(), URL: cfg.GetApiUrl(), Key: cfg.GetToken(),
-	})
+	return scope, apiclient.New(connection)
 }
 
 // testAccProjectEnvironment returns the key of an environment of the project that
@@ -964,7 +963,7 @@ func testAccKeyScope(t *testing.T) (*permitConfig.PermitContext, *apiclient.Clie
 func testAccProjectEnvironment(t *testing.T) string {
 	t.Helper()
 	scope, api := testAccKeyScope(t)
-	if scope.APIKeyLevel != permitConfig.ProjectAPIKeyLevel {
+	if scope.APIKeyLevel != projectAPIKeyLevel {
 		t.Fatalf("PERMITIO_PROJECT_API_KEY is %s key, want a project-level key",
 			keyLevelName(scope.APIKeyLevel))
 	}

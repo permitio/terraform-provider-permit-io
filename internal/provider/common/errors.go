@@ -5,13 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"strconv"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/hashicorp/terraform-plugin-framework/diag"
-	permitErrors "github.com/permitio/permit-golang/pkg/errors"
-	"github.com/permitio/permit-golang/pkg/openapi"
+	permit "github.com/permitio/permit-golang/v2"
 )
 
 // ErrNotFound is wrapped by the errors the provider makes itself when a lookup
@@ -29,8 +27,8 @@ type APIStatusError struct {
 
 // NewAPIStatusError returns the error of a response with this status and body to a
 // request the provider sent with apiKey. It holds body with its credentials
-// redacted by RedactCredentials, as the SDK redacts the body of its own errors, so
-// the error's text has no credential wherever it is printed.
+// redacted by RedactCredentials, so the error's text has no credential wherever it
+// is printed.
 func NewAPIStatusError(statusCode int, body []byte, apiKey string) *APIStatusError {
 	return &APIStatusError{statusCode: statusCode, body: RedactCredentials(string(body), apiKey)}
 }
@@ -61,37 +59,11 @@ func (e *APIStatusError) Is(target error) bool {
 // decides from the error's type and status code, never from its message, so an
 // error that only mentions "not found", such as a missing API token, does not count.
 // It recognises:
-//   - the SDK's PermitError with the NotFound error code, which the SDK returns
-//     for a 404 on most calls;
-//   - the SDK's GenericOpenAPIError for a 404, which calls such as
-//     ResourceAttributes.Delete return unwrapped, with the response's status line as
-//     the message and no status code field;
-//   - an error that wraps ErrNotFound, which an APIStatusError with status 404
-//     matches.
+//   - the SDK's ErrNotFound, which a *permit.Error with status 404 matches;
+//   - an error that wraps this package's ErrNotFound, which an APIStatusError with
+//     status 404 matches.
 func IsNotFoundErr(err error) bool {
-	if errors.Is(err, ErrNotFound) {
-		return true
-	}
-	var permitErr permitErrors.PermitError
-	if errors.As(err, &permitErr) {
-		return permitErr.ErrorCode == permitErrors.NotFound
-	}
-	var openAPIErr *openapi.GenericOpenAPIError
-	if errors.As(err, &openAPIErr) {
-		return statusLineCode(openAPIErr.Error()) == http.StatusNotFound
-	}
-	return false
-}
-
-// statusLineCode returns the status code at the start of an HTTP status line such
-// as "404 Not Found", or 0 when the line does not start with one.
-func statusLineCode(statusLine string) int {
-	code, _, _ := strings.Cut(statusLine, " ")
-	number, err := strconv.Atoi(code)
-	if err != nil {
-		return 0
-	}
-	return number
+	return errors.Is(err, ErrNotFound) || errors.Is(err, permit.ErrNotFound)
 }
 
 // maxMessageLength is the most bytes of an API response that APIErrorDetail shows.
@@ -150,17 +122,13 @@ func describeError(err error) string {
 // chain and the text of the error that holds them, or a zero status when err has
 // no response.
 func findAPIResponse(err error) (status int, body, apiErrText string) {
-	var permitErr permitErrors.PermitError
+	var permitErr *permit.Error
 	if errors.As(err, &permitErr) {
-		return permitErr.StatusCode, permitErr.ResponseBody, permitErr.Error()
+		return permitErr.StatusCode, string(permitErr.Body), permitErr.Error()
 	}
 	var statusErr *APIStatusError
 	if errors.As(err, &statusErr) {
 		return statusErr.statusCode, statusErr.body, statusErr.Error()
-	}
-	var openAPIErr *openapi.GenericOpenAPIError
-	if errors.As(err, &openAPIErr) {
-		return statusLineCode(openAPIErr.Error()), string(openAPIErr.Body()), openAPIErr.Error()
 	}
 	return 0, "", ""
 }

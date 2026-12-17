@@ -1,21 +1,24 @@
 package mockpermit
 
 import (
-	"context"
+	"encoding/json"
 	"fmt"
 	"go/ast"
+	"go/constant"
 	"go/parser"
 	"go/token"
 	"io/fs"
 	"maps"
+	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
 
-	"github.com/permitio/permit-golang/pkg/config"
-	"github.com/permitio/permit-golang/pkg/permit"
+	permit "github.com/permitio/permit-golang/v2"
+	"golang.org/x/tools/go/packages"
 )
 
 // routeSets are the route sets the package exports, by name.
@@ -56,6 +59,10 @@ var routeSets = map[string]Routes{
 
 // providerDir is the provider's source, relative to this package.
 const providerDir = "../../provider"
+
+// scopeCall is the provider's API key scope request, which it sends itself through
+// apiclient. It is a call site in internal/provider, named after scopePackage.
+const scopeCall = scopePackage + ".resolveAPIKeyScope" + httpSuffix
 
 // releasedOnly are the operations that the provider no longer calls but the
 // release the provider's upgrade test starts from does, so that test serves their
@@ -122,13 +129,16 @@ func exportedRouteSets(file *ast.File) []string {
 	return names
 }
 
-// TestRoutesMatchTheSDK calls each route's operation through the SDK, against a
-// mock that serves only that route, and checks that the SDK sent exactly one
-// request and that the route received it. The arguments are placeholders: the
-// request only has to reach the route, not succeed. A route for a request the
-// provider builds itself is checked by CheckHTTPRoutes in the tests of the provider
-// package that builds it instead, which TestProviderCallSitesHaveRoutes requires.
+// TestRoutesMatchTheSDK checks that each route's pattern is the method and path
+// where the SDK sends the route's operation. It reads the operation's route from
+// the SDK's operation map and operation registry, the same offline, SDK-maintained
+// source that apicoverage trusts, so it does not have to send a request, which a v2
+// service method may refuse to do with placeholder arguments. A route for a request
+// the provider builds itself is checked by CheckHTTPRoutes in the tests of the
+// provider package that builds it instead, which TestProviderCallSitesHaveRoutes
+// requires.
 func TestRoutesMatchTheSDK(t *testing.T) {
+	sdk := loadSDK(t)
 	sdkRoutes := 0
 	for _, setName := range slices.Sorted(maps.Keys(routeSets)) {
 		for _, rt := range routeSets[setName] {
@@ -137,13 +147,14 @@ func TestRoutesMatchTheSDK(t *testing.T) {
 			}
 			sdkRoutes++
 			t.Run(rt.operation, func(t *testing.T) {
-				checkRouteCall(t, rt, func(url string) {
-					call, err := sdkCall(t.Context(), url, rt.operation)
-					if err != nil {
-						t.Fatalf("route %q: %v", rt.pattern, err)
-					}
-					call()
-				})
+				want, err := sdk.routeOf(rt.operation)
+				if err != nil {
+					t.Fatalf("route %q for %q: %v", rt.pattern, rt.operation, err)
+				}
+				if patternKey(rt.pattern) != want.key() {
+					t.Errorf("mockpermit serves %q on %s, but the SDK sends it to %s",
+						rt.operation, rt.pattern, want)
+				}
 			})
 		}
 	}
@@ -177,49 +188,224 @@ func TestRoutesWithOnePatternShareAHandler(t *testing.T) {
 	}
 }
 
-// sdkCall returns a call of an SDK operation, written Group.Method, on a client of
-// the mock at url. Its arguments are placeholders: ctx for the context, "x" for
-// strings, 1 for integers, which the SDK's list methods take as page numbers and
-// sizes, and zero values for the rest.
-func sdkCall(ctx context.Context, url, operation string) (func(), error) {
-	group, method, ok := strings.Cut(operation, ".")
+// apiRoute is an HTTP method and a path template, as the SDK's registry holds it.
+type apiRoute struct{ method, path string }
+
+func (r apiRoute) String() string { return r.method + " " + r.path }
+
+// pathParameter matches a path template parameter.
+var pathParameter = regexp.MustCompile(`\{[^}]*\}`)
+
+// key identifies a route with its parameter names left out, since the SDK and
+// mockpermit may name the same parameter differently.
+func (r apiRoute) key() string {
+	return r.method + " " + pathParameter.ReplaceAllString(r.path, "{}")
+}
+
+// patternKey is the key of a route written as an http.ServeMux pattern, "METHOD
+// /path".
+func patternKey(pattern string) string {
+	method, path, _ := strings.Cut(pattern, " ")
+	return method + " " + pathParameter.ReplaceAllString(path, "{}")
+}
+
+// sdkIndex is what the coverage tests read from the SDK: the route of each
+// operation, the operations each service method sends, and the client field that
+// holds each service, by its own name.
+type sdkIndex struct {
+	// ops maps an operation ID to its route.
+	ops map[string]apiRoute
+	// methodOps maps a service method, as the operation map writes it,
+	// TypeName.Method, to the IDs of the operations it sends.
+	methodOps map[string][]string
+	// fieldTypes maps a client field, such as Tenants, to the service type it holds,
+	// such as TenantsService.
+	fieldTypes map[string]string
+}
+
+// routeOf returns the route the SDK sends an operation written <field>.<method> to:
+// the field's service type, then the operation the map gives that method, then the
+// registry's route for it. It fails when the SDK has no such service, when the map
+// does not list the method, when the method sends other than one operation, or when
+// the registry does not hold it.
+func (s *sdkIndex) routeOf(operation string) (apiRoute, error) {
+	field, method, ok := strings.Cut(operation, ".")
 	if !ok {
-		return nil, fmt.Errorf("operation %q is not written Group.Method", operation)
+		return apiRoute{}, fmt.Errorf("%q is not written Service.Method", operation)
 	}
-	client := permit.NewPermit(config.NewConfigBuilder(APIKey).WithApiUrl(url).Build())
-	field, ok := reflect.TypeFor[*permit.Client]().Elem().FieldByName("Api")
+	serviceType, ok := s.fieldTypes[field]
 	if !ok {
-		return nil, fmt.Errorf("the SDK client has no Api field")
+		return apiRoute{}, fmt.Errorf("the SDK client has no service %q", field)
 	}
-	groupField, ok := field.Type.Elem().FieldByName(group)
-	if !ok || !groupField.IsExported() {
-		return nil, fmt.Errorf("the SDK client's Api has no group %q", group)
+	operations, ok := s.methodOps[serviceType+"."+method]
+	if !ok {
+		return apiRoute{}, fmt.Errorf("the SDK's operation map does not list %s.%s, so %q names "+
+			"no request", serviceType, method, operation)
 	}
-	call := reflect.ValueOf(client.Api).Elem().FieldByIndex(groupField.Index).MethodByName(method)
-	if !call.IsValid() {
-		return nil, fmt.Errorf("the SDK's %s has no method %q", group, method)
+	if len(operations) != 1 {
+		return apiRoute{}, fmt.Errorf("%q sends %d operations %v, so one route cannot name it",
+			operation, len(operations), operations)
 	}
-	callType := call.Type()
-	if callType.IsVariadic() {
-		return nil, fmt.Errorf("%s is variadic, which sdkCall does not support", operation)
+	r, ok := s.ops[operations[0]]
+	if !ok {
+		return apiRoute{}, fmt.Errorf("the SDK's operation registry has no operation %q",
+			operations[0])
 	}
-	args := make([]reflect.Value, callType.NumIn())
-	for i := range args {
-		argType := callType.In(i)
-		switch {
-		case argType == reflect.TypeFor[context.Context]():
-			args[i] = reflect.ValueOf(ctx)
-		case argType.Kind() == reflect.String:
-			args[i] = reflect.ValueOf("x").Convert(argType)
-		case argType.Kind() == reflect.Int:
-			args[i] = reflect.ValueOf(1).Convert(argType)
-		case argType.Kind() == reflect.Pointer:
-			args[i] = reflect.New(argType.Elem())
-		default:
-			args[i] = reflect.Zero(argType)
+	return r, nil
+}
+
+// sdkRestPath is the SDK's operation registry, read from source for each operation's
+// method and route. It is internal to the SDK, so it is loaded, not imported.
+const sdkRestPath = "github.com/permitio/permit-golang/v2/internal/rest"
+
+// operationMapFile is the SDK's method-to-operations map, under its module.
+const operationMapFile = "testdata/operation-map.json"
+
+// loadSDK reads the SDK's operation registry and operation map, and reflects over
+// its client, as apicoverage does, so the coverage tests can place each operation
+// without sending a request.
+func loadSDK(t *testing.T) *sdkIndex {
+	t.Helper()
+	cfg := &packages.Config{
+		Mode: packages.NeedName | packages.NeedFiles | packages.NeedSyntax |
+			packages.NeedTypes | packages.NeedTypesInfo,
+	}
+	pkgs, err := packages.Load(cfg, sdkRestPath)
+	if err != nil {
+		t.Fatalf("loading the SDK's %s: %v", sdkRestPath, err)
+	}
+	var rest *packages.Package
+	for _, pkg := range pkgs {
+		if len(pkg.Errors) > 0 {
+			t.Fatalf("loading %s: %v", pkg.PkgPath, pkg.Errors)
+		}
+		if pkg.PkgPath == sdkRestPath {
+			rest = pkg
 		}
 	}
-	return func() { call.Call(args) }, nil
+	if rest == nil || len(rest.GoFiles) == 0 {
+		t.Fatalf("the SDK's %s did not load", sdkRestPath)
+	}
+	ops := readRegistry(t, rest)
+	// rest is at <module>/internal/rest; the operation map is under <module>.
+	moduleDir := filepath.Dir(filepath.Dir(filepath.Dir(rest.GoFiles[0])))
+	return &sdkIndex{ops: ops, methodOps: readOperationMap(t, moduleDir), fieldTypes: serviceFields()}
+}
+
+// readRegistry reads the Op literals of the SDK registry's defaultOps slice into an
+// operation ID to route map.
+func readRegistry(t *testing.T, pkg *packages.Package) map[string]apiRoute {
+	t.Helper()
+	str := func(expr ast.Expr) string {
+		if expr == nil {
+			return ""
+		}
+		if value := pkg.TypesInfo.Types[expr].Value; value != nil &&
+			value.Kind() == constant.String {
+			return constant.StringVal(value)
+		}
+		return ""
+	}
+	ops := map[string]apiRoute{}
+	for _, file := range pkg.Syntax {
+		for _, decl := range file.Decls {
+			gen, ok := decl.(*ast.GenDecl)
+			if !ok || gen.Tok != token.VAR {
+				continue
+			}
+			for _, spec := range gen.Specs {
+				value, ok := spec.(*ast.ValueSpec)
+				if !ok {
+					continue
+				}
+				for _, expr := range value.Values {
+					slice, ok := expr.(*ast.CompositeLit)
+					if !ok {
+						continue
+					}
+					for _, element := range slice.Elts {
+						readOp(element, str, ops)
+					}
+				}
+			}
+		}
+	}
+	if len(ops) == 0 {
+		t.Fatalf("read no operations from the SDK's %s; it no longer declares its operations "+
+			"as a slice of Op literals", sdkRestPath)
+	}
+	return ops
+}
+
+// readOp reads one Op literal into ops, keyed by its ID.
+func readOp(element ast.Expr, str func(ast.Expr) string, ops map[string]apiRoute) {
+	lit, ok := element.(*ast.CompositeLit)
+	if !ok {
+		return
+	}
+	var id string
+	var r apiRoute
+	for _, field := range lit.Elts {
+		keyed, ok := field.(*ast.KeyValueExpr)
+		if !ok {
+			continue
+		}
+		key, ok := keyed.Key.(*ast.Ident)
+		if !ok {
+			continue
+		}
+		switch key.Name {
+		case "ID":
+			id = str(keyed.Value)
+		case "Method":
+			r.method = str(keyed.Value)
+		case "Route":
+			r.path = str(keyed.Value)
+		}
+	}
+	if id != "" && r.method != "" && strings.HasPrefix(r.path, "/") {
+		ops[id] = r
+	}
+}
+
+// readOperationMap reads the SDK's method-to-operations map from the file beside its
+// module.
+func readOperationMap(t *testing.T, moduleDir string) map[string][]string {
+	t.Helper()
+	path := filepath.Join(moduleDir, operationMapFile)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("reading the SDK's operation map %s: %v; the SDK no longer ships it beside its "+
+			"module", path, err)
+	}
+	var file struct {
+		Methods map[string][]string `json:"methods"`
+	}
+	if err := json.Unmarshal(data, &file); err != nil {
+		t.Fatalf("parsing the SDK's operation map %s: %v", path, err)
+	}
+	if len(file.Methods) == 0 {
+		t.Fatalf("the SDK's operation map %s has no methods", path)
+	}
+	return file.Methods
+}
+
+// serviceFields maps each client field that holds a service, such as Tenants, to
+// the service type it holds, such as TenantsService, by reflecting over the SDK
+// client.
+func serviceFields() map[string]string {
+	fields := map[string]string{}
+	client := reflect.TypeFor[permit.Client]()
+	for i := range client.NumField() {
+		field := client.Field(i)
+		if field.Type.Kind() != reflect.Pointer {
+			continue
+		}
+		if service := field.Type.Elem(); strings.HasSuffix(service.Name(), "Service") {
+			fields[field.Name] = service.Name()
+		}
+	}
+	return fields
 }
 
 // callSite is a place in the provider's source that sends a request to the API.
@@ -228,8 +414,9 @@ type callSite struct {
 	// pkg is the directory of the file, relative to the provider's source, or
 	// provider for the provider's source itself.
 	pkg string
-	// operation is Group.Method for a call through the SDK's Api, or
-	// "<pkg>.<function> (HTTP)" for a request the provider builds itself.
+	// operation is <field>.<method> for a call of the SDK client's service, where
+	// field is the client field that holds the service, or "<pkg>.<function> (HTTP)"
+	// for a request the provider builds itself.
 	operation string
 }
 
@@ -252,6 +439,11 @@ func TestProviderCallSitesHaveRoutes(t *testing.T) {
 			served[rt.operation] = true
 		}
 	}
+	// The provider reads the API key scope itself, through apiclient, before any
+	// object. mockpermit serves that request to every test without a route of its
+	// own, so no route set holds it, as CheckHTTPRoutes could not verify the scope
+	// route anyway.
+	served[scopeCall] = true
 
 	called := map[string]bool{}
 	untested := map[string]bool{}
@@ -307,9 +499,13 @@ type providerTests struct {
 
 // walkProvider parses the provider's source and returns its call sites and the
 // packages whose tests start this mock or check HTTP routes with it. It fails the
-// test on any use of an Api field it cannot attribute to an operation.
+// test on any use of an SDK service it cannot attribute to an operation.
 func walkProvider(t *testing.T) ([]callSite, providerTests) {
 	t.Helper()
+	fields := map[string]bool{}
+	for field := range loadSDK(t).fieldTypes {
+		fields[field] = true
+	}
 	fset := token.NewFileSet()
 	var sites []callSite
 	tests := providerTests{startMock: map[string]bool{}, checkHTTPRoutes: map[string]bool{}}
@@ -347,11 +543,11 @@ func walkProvider(t *testing.T) ([]callSite, providerTests) {
 			}
 			return nil
 		}
-		fileSites, unattributed := callSites(fset, file, pkg)
+		fileSites, unattributed := callSites(fset, file, pkg, fields)
 		sites = append(sites, fileSites...)
 		for _, position := range unattributed {
-			t.Errorf("%s: a use of the SDK's Api that is not a call written "+
-				"x.Api.Group.Method(...); teach callSites to read it", position)
+			t.Errorf("%s: a use of an SDK client service that is not a call written "+
+				"x.client.Service.Method(...); teach callSites to read it", position)
 		}
 		return nil
 	})
@@ -361,12 +557,14 @@ func walkProvider(t *testing.T) ([]callSite, providerTests) {
 	return sites, tests
 }
 
-// callSites returns the call sites in file: calls written x.Api.Group.Method(...),
-// and calls of the net/http functions that build or send a request and of the
-// apiclient functions that send one, named after the function they are in ("init"
-// outside a function). It also returns the positions of the Api fields file uses
-// in any other way.
-func callSites(fset *token.FileSet, file *ast.File, pkg string) ([]callSite, []string) {
+// callSites returns the call sites in file: calls written x.client.Service.Method,
+// where Service is a field that holds an SDK service, and calls of the net/http
+// functions that build or send a request and of the apiclient functions that send
+// one, named after the function they are in ("init" outside a function). It also
+// returns the positions of the service fields file uses in any other way.
+func callSites(fset *token.FileSet, file *ast.File, pkg string,
+	serviceFields map[string]bool,
+) ([]callSite, []string) {
 	var sites []callSite
 	attributed := map[*ast.SelectorExpr]bool{}
 	for _, decl := range file.Decls {
@@ -380,8 +578,8 @@ func callSites(fset *token.FileSet, file *ast.File, pkg string) ([]callSite, []s
 				return true
 			}
 			site := callSite{position: fset.Position(call.Pos()).String(), pkg: pkg}
-			if api, operation, ok := sdkOperation(call); ok {
-				attributed[api] = true
+			if service, operation, ok := sdkOperation(call, serviceFields); ok {
+				attributed[service] = true
 				site.operation = operation
 				sites = append(sites, site)
 			} else if isHTTPRequest(call) || isAPIClientRequest(call) {
@@ -394,7 +592,7 @@ func callSites(fset *token.FileSet, file *ast.File, pkg string) ([]callSite, []s
 	var unattributed []string
 	ast.Inspect(file, func(node ast.Node) bool {
 		selector, ok := node.(*ast.SelectorExpr)
-		if ok && selector.Sel.Name == "Api" && !attributed[selector] {
+		if ok && serviceField(selector, serviceFields) && !attributed[selector] {
 			unattributed = append(unattributed, fset.Position(selector.Pos()).String())
 		}
 		return true
@@ -402,22 +600,31 @@ func callSites(fset *token.FileSet, file *ast.File, pkg string) ([]callSite, []s
 	return sites, unattributed
 }
 
-// sdkOperation returns the Group.Method of a call written x.Api.Group.Method(...)
-// and its x.Api selector.
-func sdkOperation(call *ast.CallExpr) (*ast.SelectorExpr, string, bool) {
+// sdkOperation returns the <field>.<method> of a call written
+// x.client.<field>.<method>(...), where field holds an SDK service, and the
+// x.client.<field> selector.
+func sdkOperation(call *ast.CallExpr, serviceFields map[string]bool) (*ast.SelectorExpr,
+	string, bool,
+) {
 	method, ok := call.Fun.(*ast.SelectorExpr)
 	if !ok {
 		return nil, "", false
 	}
-	group, ok := method.X.(*ast.SelectorExpr)
-	if !ok {
+	service, ok := method.X.(*ast.SelectorExpr)
+	if !ok || !serviceField(service, serviceFields) {
 		return nil, "", false
 	}
-	api, ok := group.X.(*ast.SelectorExpr)
-	if !ok || api.Sel.Name != "Api" {
-		return nil, "", false
+	return service, service.Sel.Name + "." + method.Sel.Name, true
+}
+
+// serviceField reports whether selector reads a field that holds an SDK service
+// from the client, written x.client.<field> with field an SDK service field.
+func serviceField(selector *ast.SelectorExpr, serviceFields map[string]bool) bool {
+	if !serviceFields[selector.Sel.Name] {
+		return false
 	}
-	return api, group.Sel.Name + "." + method.Sel.Name, true
+	holder, ok := selector.X.(*ast.SelectorExpr)
+	return ok && (holder.Sel.Name == "client" || holder.Sel.Name == "Client")
 }
 
 // isHTTPRequest reports whether call is a net/http function that builds or sends
@@ -481,14 +688,14 @@ func callsMock(file *ast.File, name string) bool {
 }
 
 // TestCallSites checks how the walk reads a source file: which calls it counts,
-// what it names them, and which uses of an Api field it reports as unattributed.
+// what it names them, and which uses of a service field it reports as unattributed.
 func TestCallSites(t *testing.T) {
 	const source = `package sample
 
 func (c *client) read(ctx context.Context, key string) {
-	c.client.Api.Resources.Get(ctx, key)
-	api := c.client.Api
-	api.Roles.Get(ctx, key)
+	c.client.Resources.Get(ctx, key)
+	service := c.client.Roles
+	service.Get(ctx, key)
 	c.client.Check(user, action, resource)
 }
 
@@ -514,7 +721,8 @@ var request, _ = http.NewRequest("GET", "u", nil)
 		t.Fatalf("parsing the sample: %v", err)
 	}
 
-	sites, unattributed := callSites(fset, file, "sample")
+	sites, unattributed := callSites(fset, file, "sample",
+		map[string]bool{"Resources": true, "Roles": true})
 
 	var got []string
 	for _, site := range sites {
@@ -532,8 +740,8 @@ var request, _ = http.NewRequest("GET", "u", nil)
 	if !slices.Equal(got, want) {
 		t.Errorf("call sites = %q, want %q", got, want)
 	}
-	if want := []string{"sample.go:5:9"}; !slices.Equal(unattributed, want) {
-		t.Errorf("unattributed Api uses = %q, want %q", unattributed, want)
+	if want := []string{"sample.go:5:13"}; !slices.Equal(unattributed, want) {
+		t.Errorf("unattributed service uses = %q, want %q", unattributed, want)
 	}
 }
 

@@ -5,8 +5,15 @@ import (
 	"fmt"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
-	"github.com/permitio/permit-golang/pkg/models"
+	"github.com/permitio/permit-golang/v2/models"
 )
+
+// allowedMethods are the HTTP methods the API takes for a mapping rule, in the
+// order they are offered to the user. v2 has no exported list of them.
+var allowedMethods = []models.Methods{
+	models.MethodsGet, models.MethodsPost, models.MethodsPut, models.MethodsPatch,
+	models.MethodsDelete, models.MethodsHead, models.MethodsOptions,
+}
 
 // uniqueMappingRulesValidator rejects two mapping rules with the same url and
 // http_method, which the API takes as one rule: a create stores both, but an
@@ -57,8 +64,8 @@ func (v uniqueMappingRulesValidator) ValidateList(
 
 // httpMethods returns the HTTP methods the API takes for a mapping rule.
 func httpMethods() []string {
-	methods := make([]string, len(models.AllowedMethodsEnumValues))
-	for i, method := range models.AllowedMethodsEnumValues {
+	methods := make([]string, len(allowedMethods))
+	for i, method := range allowedMethods {
 		methods[i] = string(method)
 	}
 	return methods

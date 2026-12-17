@@ -4,8 +4,9 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/permitio/permit-golang/pkg/models"
-	"github.com/permitio/permit-golang/pkg/permit"
+	"github.com/hashicorp/terraform-plugin-framework/types"
+	permit "github.com/permitio/permit-golang/v2"
+	"github.com/permitio/permit-golang/v2/models"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
 )
 
@@ -22,11 +23,11 @@ func (c *tenantClient) Create(ctx context.Context, plan tenantModel) (tenantMode
 	tenantCreate := models.TenantCreate{
 		Key:         plan.Key.ValueString(),
 		Name:        plan.Name.ValueString(),
-		Description: common.KnownStringPointer(plan.Description),
+		Description: plan.Description.ValueString(),
 		Attributes:  attributes,
 	}
 
-	createdTenant, err := c.client.Api.Tenants.Create(ctx, tenantCreate)
+	createdTenant, err := c.client.Tenants.Create(ctx, tenantCreate)
 
 	if err != nil {
 		return tenantModel{}, err
@@ -38,7 +39,7 @@ func (c *tenantClient) Create(ctx context.Context, plan tenantModel) (tenantMode
 // Read returns the tenant with the key of prior, the prior state; see
 // tfModelFromTenantRead.
 func (c *tenantClient) Read(ctx context.Context, prior tenantModel) (tenantModel, error) {
-	tenantRead, err := c.client.Api.Tenants.Get(ctx, prior.Key.ValueString())
+	tenantRead, err := c.client.Tenants.Get(ctx, prior.Key.ValueString())
 
 	if err != nil {
 		return tenantModel{}, err
@@ -63,12 +64,12 @@ func (c *tenantClient) Update(ctx context.Context, plan tenantModel) (tenantMode
 	}
 
 	tenantUpdate := models.TenantUpdate{
-		Name:        plan.Name.ValueStringPointer(),
-		Description: common.KnownStringPointer(plan.Description),
-		Attributes:  attributes,
+		Name:        plan.Name.ValueString(),
+		Description: optionalDescription(plan.Description),
+		Attributes:  models.Some(models.Attributes(attributes)),
 	}
 
-	updatedTenant, err := c.client.Api.Tenants.Update(ctx, plan.Key.ValueString(), tenantUpdate)
+	updatedTenant, err := c.client.Tenants.Update(ctx, plan.Key.ValueString(), tenantUpdate)
 
 	if err != nil {
 		return tenantModel{}, err
@@ -78,5 +79,16 @@ func (c *tenantClient) Update(ctx context.Context, plan tenantModel) (tenantMode
 }
 
 func (c *tenantClient) Delete(ctx context.Context, key string) error {
-	return c.client.Api.Tenants.Delete(ctx, key)
+	return c.client.Tenants.Delete(ctx, key)
+}
+
+// optionalDescription returns the description an update sends: the planned value
+// when it is known, which clears the description when it is "", as the provider
+// clears it; unset when the plan leaves it null or unknown, so the API keeps the
+// stored description. v1 sent a *string, nil to leave the field out.
+func optionalDescription(s types.String) models.Optional[string] {
+	if s.IsNull() || s.IsUnknown() {
+		return models.Optional[string]{}
+	}
+	return models.Some(s.ValueString())
 }

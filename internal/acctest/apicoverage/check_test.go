@@ -89,7 +89,7 @@ func testFacts() facts {
 			{position: "things/client.go:30:2", pkg: "things", call: "things.remove (HTTP)",
 				routes: []route{{"DELETE", "/v2/things/{thing_id}"}}},
 		},
-		clientOperations: 3,
+		sdkOperations: 3,
 		models: map[string][]reflect.Type{
 			route{"POST", "/v2/things"}.key():    {reflect.TypeFor[*testThing]()},
 			route{"GET", "/v2/things/{x}"}.key(): {reflect.TypeFor[*testThing]()},
@@ -108,7 +108,7 @@ func testFacts() facts {
 	}
 }
 
-var testMinimums = minimums{operations: 5, tags: 2, sdkCallSites: 1, clientOperations: 3,
+var testMinimums = minimums{operations: 5, tags: 2, sdkCallSites: 1, sdkOperations: 3,
 	resources: 1, dataSources: 1}
 
 // writeCoverage writes a coverage directory with the spec, in its vendored form

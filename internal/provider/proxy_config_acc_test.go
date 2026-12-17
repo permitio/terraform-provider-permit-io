@@ -130,12 +130,8 @@ func testAccCheckProxyConfigRules(key string, want []testAccMappingRule) resourc
 		}
 		got := make([]testAccMappingRule, 0, len(proxyConfig.MappingRules))
 		for _, rule := range proxyConfig.MappingRules {
-			action := ""
-			if rule.Action != nil {
-				action = *rule.Action
-			}
 			got = append(got, testAccMappingRule{
-				rule.Url, string(rule.HttpMethod), rule.Resource, action,
+				rule.URL, string(rule.HTTPMethod), rule.Resource, rule.Action,
 			})
 		}
 		if !slices.Equal(got, want) {

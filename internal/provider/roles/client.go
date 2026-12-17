@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/permitio/permit-golang/pkg/permit"
+	permit "github.com/permitio/permit-golang/v2"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/apiclient"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
 	"github.com/samber/lo"
@@ -13,9 +13,8 @@ import (
 
 type roleClient struct {
 	client *permit.Client
-	// api sends every request but the delete. The provider decodes the answers into
-	// RoleRead, since the SDK cannot decode a role whose attributes are not all
-	// strings, and sends the attributes as null to clear them, which the SDK cannot.
+	// api sends every request but the delete, which uses client. The provider decodes
+	// the answers into RoleRead and builds the request bodies itself.
 	api *apiclient.Client
 }
 
@@ -167,9 +166,9 @@ func (c *roleClient) Update(ctx context.Context, plan roleModel,
 
 func (c *roleClient) Delete(ctx context.Context, key string, resourceKey *string) error {
 	if resourceKey != nil {
-		return c.client.Api.ResourceRoles.Delete(ctx, *resourceKey, key)
+		return c.client.ResourceRoles.Delete(ctx, *resourceKey, key)
 	}
-	return c.client.Api.Roles.Delete(ctx, key)
+	return c.client.Roles.Delete(ctx, key)
 }
 
 // read reads the role with key roleKey: a role of the resource with key

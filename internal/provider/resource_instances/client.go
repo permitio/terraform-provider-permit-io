@@ -5,8 +5,8 @@ import (
 	"fmt"
 
 	"github.com/hashicorp/terraform-plugin-framework-jsontypes/jsontypes"
-	"github.com/permitio/permit-golang/pkg/models"
-	"github.com/permitio/permit-golang/pkg/permit"
+	permit "github.com/permitio/permit-golang/v2"
+	"github.com/permitio/permit-golang/v2/models"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
 )
 
@@ -15,21 +15,18 @@ type resourceInstanceClient struct {
 }
 
 func (c *resourceInstanceClient) Create(ctx context.Context, plan resourceInstanceModel) (resourceInstanceModel, error) {
-	instanceCreate := models.NewResourceInstanceCreate(
-		plan.Key.ValueString(),
-		plan.Resource.ValueString(),
-	)
-	instanceCreate.SetTenant(plan.Tenant.ValueString())
-
 	attributes, err := common.OptionalJSONObject(plan.Attributes)
 	if err != nil {
 		return resourceInstanceModel{}, fmt.Errorf("attributes: %w", err)
 	}
-	if attributes != nil {
-		instanceCreate.SetAttributes(attributes)
+	instanceCreate := models.ResourceInstanceCreate{
+		Key:        plan.Key.ValueString(),
+		Resource:   plan.Resource.ValueString(),
+		Tenant:     plan.Tenant.ValueString(),
+		Attributes: attributes,
 	}
 
-	created, err := c.client.Api.ResourceInstances.Create(ctx, *instanceCreate)
+	created, err := c.client.ResourceInstances.Create(ctx, instanceCreate)
 	if err != nil {
 		return resourceInstanceModel{}, err
 	}
@@ -46,7 +43,7 @@ func (c *resourceInstanceClient) Read(ctx context.Context, key string, resource 
 	priorAttributes jsontypes.Normalized,
 ) (resourceInstanceModel, error) {
 	instanceId := fmt.Sprintf("%s:%s", resource, key)
-	instance, err := c.client.Api.ResourceInstances.Get(ctx, instanceId)
+	instance, err := c.client.ResourceInstances.Get(ctx, instanceId)
 	if err != nil {
 		return resourceInstanceModel{}, err
 	}
@@ -69,11 +66,12 @@ func (c *resourceInstanceClient) Update(ctx context.Context, plan resourceInstan
 		attributes = map[string]any{}
 	}
 
-	instanceUpdate := models.NewResourceInstanceUpdate()
-	instanceUpdate.SetAttributes(attributes)
+	instanceUpdate := models.ResourceInstanceUpdate{
+		Attributes: models.Some(models.Attributes(attributes)),
+	}
 
 	instanceId := fmt.Sprintf("%s:%s", plan.Resource.ValueString(), plan.Key.ValueString())
-	updated, err := c.client.Api.ResourceInstances.Update(ctx, instanceId, *instanceUpdate)
+	updated, err := c.client.ResourceInstances.Update(ctx, instanceId, instanceUpdate)
 	if err != nil {
 		return resourceInstanceModel{}, err
 	}
@@ -86,5 +84,5 @@ func (c *resourceInstanceClient) Update(ctx context.Context, plan resourceInstan
 
 func (c *resourceInstanceClient) Delete(ctx context.Context, key string, resource string) error {
 	instanceId := fmt.Sprintf("%s:%s", resource, key)
-	return c.client.Api.ResourceInstances.Delete(ctx, instanceId)
+	return c.client.ResourceInstances.Delete(ctx, instanceId)
 }

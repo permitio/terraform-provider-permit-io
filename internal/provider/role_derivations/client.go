@@ -3,8 +3,9 @@ package role_derivations
 import (
 	"context"
 	"fmt"
-	"github.com/permitio/permit-golang/pkg/models"
-	"github.com/permitio/permit-golang/pkg/permit"
+
+	permit "github.com/permitio/permit-golang/v2"
+	"github.com/permitio/permit-golang/v2/models"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
 	"github.com/samber/lo"
 )
@@ -22,12 +23,12 @@ func (c *apiClient) Create(ctx context.Context, plan roleDerivationModel) (roleD
 
 	// Leave When nil when the block is unset, so the API applies its default.
 	if plan.When != nil {
-		derivedRuleCreate.When = &models.PermitBackendSchemasSchemaDerivedRoleRuleDerivationSettings{
-			NoDirectRolesOnObject: plan.When.NoDirectRolesOnObject.ValueBoolPointer(),
+		derivedRuleCreate.When = &models.DerivationSettings{
+			NoDirectRolesOnObject: plan.When.NoDirectRolesOnObject.ValueBool(),
 		}
 	}
 
-	createdGrant, err := c.client.Api.ImplicitGrants.Create(
+	createdGrant, err := c.client.ImplicitGrants.Create(
 		ctx,
 		plan.Resource.ValueString(),
 		plan.ToRole.ValueString(),
@@ -43,7 +44,7 @@ func (c *apiClient) Create(ctx context.Context, plan roleDerivationModel) (roleD
 }
 
 func (c *apiClient) Read(ctx context.Context, plan roleDerivationModel) (roleDerivationModel, error) {
-	targetRoleRead, err := c.client.Api.ResourceRoles.Get(
+	targetRoleRead, err := c.client.ResourceRoles.Get(
 		ctx, plan.Resource.ValueString(), plan.ToRole.ValueString())
 
 	if err != nil {
@@ -76,7 +77,7 @@ func (c *apiClient) Delete(ctx context.Context, plan roleDerivationModel) error 
 		LinkedByRelation: plan.LinkedByRelation.ValueString(),
 	}
 
-	return c.client.Api.ImplicitGrants.Delete(
+	return c.client.ImplicitGrants.Delete(
 		ctx,
 		plan.Resource.ValueString(),
 		plan.ToRole.ValueString(),

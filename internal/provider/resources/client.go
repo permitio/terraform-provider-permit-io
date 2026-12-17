@@ -6,8 +6,7 @@ import (
 	"net/http"
 
 	"github.com/hashicorp/terraform-plugin-framework/types"
-	"github.com/permitio/permit-golang/pkg/models"
-	"github.com/permitio/permit-golang/pkg/permit"
+	permit "github.com/permitio/permit-golang/v2"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/apiclient"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
 )
@@ -15,8 +14,7 @@ import (
 type ResourceClient struct {
 	client *permit.Client
 	// api sends the create, read and update requests, whose answers the provider
-	// decodes into ResourceRead: the SDK cannot decode a resource with an attribute
-	// of type object or object_array.
+	// decodes into ResourceRead.
 	api *apiclient.Client
 }
 
@@ -30,25 +28,48 @@ func (d *ResourceClient) ResourceRead(ctx context.Context, data ResourceModel) (
 	return resource.toModel(data)
 }
 
+// resourceCreate is the body of a request that creates a resource. The provider
+// builds it instead of using the SDK's model, so that the v2 SDK's omitzero
+// semantics do not drop an explicit empty urn or description: an optional string
+// the configuration leaves out is sent as a nil pointer, which the request omits,
+// and one set to the empty string is sent as "".
+type resourceCreate struct {
+	Key         string                           `json:"key"`
+	Name        string                           `json:"name"`
+	Urn         *string                          `json:"urn,omitempty"`
+	Description *string                          `json:"description,omitempty"`
+	Actions     map[string]actionBlockCreate     `json:"actions"`
+	Attributes  *map[string]attributeBlockCreate `json:"attributes,omitempty"`
+}
+
+// actionBlockCreate is an action of a resource create.
+type actionBlockCreate struct {
+	Name        *string        `json:"name,omitempty"`
+	Description *string        `json:"description,omitempty"`
+	Attributes  map[string]any `json:"attributes,omitempty"`
+}
+
+// attributeBlockCreate is an attribute of a resource create.
+type attributeBlockCreate struct {
+	Type        string  `json:"type"`
+	Description *string `json:"description,omitempty"`
+}
+
 func (r *ResourceClient) ResourceCreate(ctx context.Context, resourcePlan *ResourceModel) error {
-	var (
-		actions    map[string]models.ActionBlockEditable
-		attributes map[string]models.AttributeBlockEditable
-	)
-	attributes = resourcePlan.Attributes.toSDK()
-	actions = make(map[string]models.ActionBlockEditable)
+	attributes := resourcePlan.Attributes.toBlocks()
+	actions := make(map[string]actionBlockCreate)
 	for actionKey, action := range resourcePlan.Actions {
 		actionAttributes, err := common.OptionalJSONObject(action.Attributes)
 		if err != nil {
 			return fmt.Errorf("the attributes of action %q: %w", actionKey, err)
 		}
-		actions[actionKey] = models.ActionBlockEditable{
+		actions[actionKey] = actionBlockCreate{
 			Name:        action.Name.ValueStringPointer(),
 			Description: action.Description.ValueStringPointer(),
 			Attributes:  actionAttributes,
 		}
 	}
-	resourceCreate := models.ResourceCreate{
+	body := resourceCreate{
 		Key:         resourcePlan.Key.ValueString(),
 		Name:        resourcePlan.Name.ValueString(),
 		Urn:         common.KnownStringPointer(resourcePlan.Urn),
@@ -57,7 +78,7 @@ func (r *ResourceClient) ResourceCreate(ctx context.Context, resourcePlan *Resou
 		Attributes:  &attributes,
 	}
 	var resourceRead ResourceRead
-	err := r.api.Do(ctx, http.MethodPost, r.api.SchemaURL("resources"), resourceCreate,
+	err := r.api.Do(ctx, http.MethodPost, r.api.SchemaURL("resources"), body,
 		&resourceRead)
 	if err != nil {
 		return err
@@ -74,9 +95,8 @@ func (r *ResourceClient) ResourceCreate(ctx context.Context, resourcePlan *Resou
 	return nil
 }
 
-// resourceUpdate is the body of a resource update. Unlike the SDK's model, it can
-// send the description of an action or an attribute as null, which the API reads
-// as "clear it".
+// resourceUpdate is the body of a resource update. It sends the description of an
+// action or an attribute as null, which the API reads as "clear it".
 type resourceUpdate struct {
 	Name        string                          `json:"name"`
 	Urn         *string                         `json:"urn,omitempty"`

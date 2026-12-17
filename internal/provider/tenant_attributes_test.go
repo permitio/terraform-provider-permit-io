@@ -2,6 +2,7 @@ package provider
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"reflect"
 	"testing"
@@ -36,7 +37,7 @@ func TestAccTenantAttributesRemoved(t *testing.T) {
 					resource.TestCheckResourceAttr(address, "attributes",
 						`{"seats":25,"tier":"gold"}`),
 					testAccCheckTenantAttributes(key,
-						map[string]any{"seats": float64(25), "tier": "gold"}),
+						map[string]any{"seats": json.Number("25"), "tier": "gold"}),
 				),
 			},
 			{
@@ -64,14 +65,14 @@ func testAccCheckTenantAttributes(key string, want map[string]any) resource.Test
 		if err != nil {
 			return fmt.Errorf("building the client to read tenant %s: %w", key, err)
 		}
-		tenant, err := client.Api.Tenants.Get(context.Background(), key)
+		tenant, err := client.Tenants.Get(context.Background(), key)
 		if err != nil {
 			return fmt.Errorf("reading tenant %s: %w", key, err)
 		}
 		if len(want) == 0 && len(tenant.Attributes) == 0 {
 			return nil
 		}
-		if !reflect.DeepEqual(tenant.Attributes, want) {
+		if !reflect.DeepEqual(map[string]any(tenant.Attributes), want) {
 			return fmt.Errorf("tenant %s has the attributes %v in Permit, want %v", key,
 				tenant.Attributes, want)
 		}

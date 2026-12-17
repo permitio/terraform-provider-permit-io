@@ -7,6 +7,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-testing/helper/acctest"
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
 	"github.com/hashicorp/terraform-plugin-testing/terraform"
+	permit "github.com/permitio/permit-golang/v2"
 )
 
 // TestAccConditionSetRuleForRole checks against the Permit API that a rule with
@@ -109,12 +110,14 @@ func testAccCheckRuleListed(t *testing.T, userSet, action, resourceSet string,
 		if err != nil {
 			return fmt.Errorf("building the client to list condition set rules: %w", err)
 		}
-		rules, err := client.Api.ConditionSets.ListSetPermissions(t.Context(), userSet, action,
-			resourceSet)
+		page, err := client.ConditionSetRules.List(t.Context(), &permit.ConditionSetRulesListOptions{
+			UserSet: userSet, Permission: action, ResourceSet: resourceSet,
+		})
 		if err != nil {
 			return fmt.Errorf("listing the rules of %s, %s, %s: %w", userSet, action,
 				resourceSet, err)
 		}
+		rules := page.Data
 		if len(rules) != 1 || rules[0].UserSet != userSet || rules[0].ResourceSet != resourceSet {
 			return fmt.Errorf("the API lists %+v for %s, %s, %s, want one rule with those "+
 				"sets", rules, userSet, action, resourceSet)

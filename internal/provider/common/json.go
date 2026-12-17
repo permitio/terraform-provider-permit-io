@@ -31,11 +31,13 @@ func DecodeJSONObject(value string) (map[string]any, error) {
 	return object, nil
 }
 
-// JSONObjectValue returns object, a JSON object the SDK decoded from a Permit API
-// answer, as the value of a JSON attribute whose plan or prior state holds prior.
-// The SDK decodes every number as a float64, which rounds an integer beyond 2^53.
-// So when prior decodes the same way to the same object, JSONObjectValue returns
-// prior, with the exact numbers, key order and whitespace the configuration wrote.
+// JSONObjectValue returns object, a JSON object decoded from a Permit API answer,
+// as the value of a JSON attribute whose plan or prior state holds prior. The
+// numbers of object are json.Number, which the SDK keeps as the API wrote them, or
+// float64, which a provider's own request decodes and which rounds an integer
+// beyond 2^53. So when prior holds the same object, with its numbers compared as
+// float64, JSONObjectValue returns prior, with the exact numbers, key order and
+// whitespace the configuration wrote.
 func JSONObjectValue(object map[string]any, prior jsontypes.Normalized) (
 	jsontypes.Normalized, error,
 ) {
@@ -72,9 +74,9 @@ func OptionalJSONObject(value jsontypes.Normalized) (map[string]any, error) {
 	return DecodeJSONObject(value.ValueString())
 }
 
-// holdsObject reports whether prior is a JSON object that decodes to object the way
-// the SDK decodes an API answer, with numbers as float64. An API answer without
-// the object and one with an empty object are the same.
+// holdsObject reports whether prior is a JSON object that holds object, with the
+// numbers of both compared as float64. An API answer without the object and one
+// with an empty object are the same.
 func holdsObject(prior jsontypes.Normalized, object map[string]any) bool {
 	if prior.IsNull() || prior.IsUnknown() {
 		return false
@@ -87,5 +89,30 @@ func holdsObject(prior jsontypes.Normalized, object map[string]any) bool {
 	if len(decoded) == 0 && len(object) == 0 {
 		return true
 	}
-	return reflect.DeepEqual(decoded, object)
+	return reflect.DeepEqual(decoded, numbersAsFloat64(object))
+}
+
+// numbersAsFloat64 returns value with each json.Number in it, at any depth, as the
+// float64 that json.Unmarshal decodes the same number to. A number that is not a
+// float64 stays a json.Number, which equals nothing that was decoded as a float64.
+func numbersAsFloat64(value any) any {
+	switch typed := value.(type) {
+	case json.Number:
+		if number, err := typed.Float64(); err == nil {
+			return number
+		}
+	case map[string]any:
+		converted := make(map[string]any, len(typed))
+		for key, item := range typed {
+			converted[key] = numbersAsFloat64(item)
+		}
+		return converted
+	case []any:
+		converted := make([]any, len(typed))
+		for i, item := range typed {
+			converted[i] = numbersAsFloat64(item)
+		}
+		return converted
+	}
+	return value
 }

@@ -6,8 +6,16 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/types"
-	"github.com/permitio/permit-golang/pkg/models"
+	"github.com/permitio/permit-golang/v2/models"
 )
+
+// allowedAuthMechanisms are the auth mechanisms the API takes, in the order the
+// error about one it does not list names them. v2 has no exported list of them.
+var allowedAuthMechanisms = []models.AuthMechanism{
+	models.AuthMechanismBearer,
+	models.AuthMechanismBasic,
+	models.AuthMechanismHeaders,
+}
 
 type mappingRuleModel struct {
 	Url        types.String `tfsdk:"url"`
@@ -76,20 +84,18 @@ func (model *proxyConfigModel) toProxyConfigCreate(ctx context.Context) (proxyCo
 
 	for i, rule := range model.MappingRules {
 		mappingRules[i] = models.MappingRule{
-			Url:        rule.Url.ValueString(),
-			HttpMethod: models.Methods(rule.HttpMethod.ValueString()),
+			URL:        rule.Url.ValueString(),
+			HTTPMethod: models.Methods(rule.HttpMethod.ValueString()),
 			Resource:   rule.Resource.ValueString(),
-			Action:     rule.Action.ValueStringPointer(),
+			Action:     rule.Action.ValueString(),
 		}
 
 		if !rule.UrlType.IsNull() {
-			urlType := models.UrlMatchType(rule.UrlType.ValueString())
-			mappingRules[i].UrlType = &urlType
+			mappingRules[i].URLType = models.URLType(rule.UrlType.ValueString())
 		}
 
 		if !rule.Priority.IsNull() {
-			// The schema holds priority to the int32 range, so this cannot wrap.
-			priority := int32(rule.Priority.ValueInt64()) //nolint:gosec // G115 range checked
+			priority := int(rule.Priority.ValueInt64())
 			mappingRules[i].Priority = &priority
 		}
 
@@ -113,7 +119,7 @@ func (model *proxyConfigModel) toProxyConfigCreate(ctx context.Context) (proxyCo
 				headers[headerKey] = strValue
 			}
 
-			mappingRules[i].Headers = &headers
+			mappingRules[i].Headers = headers
 		}
 	}
 
@@ -134,11 +140,11 @@ func (model *proxyConfigModel) secret() any {
 		return nil
 	}
 	switch models.AuthMechanism(model.AuthMechanism.ValueString()) {
-	case models.BASIC:
+	case models.AuthMechanismBasic:
 		return model.AuthSecret.Basic.ValueString()
-	case models.BEARER:
+	case models.AuthMechanismBearer:
 		return model.AuthSecret.Bearer.ValueString()
-	case models.HEADERS:
+	case models.AuthMechanismHeaders:
 		headers := make(map[string]string, len(model.AuthSecret.Headers))
 		for name, value := range model.AuthSecret.Headers {
 			headers[name] = value.ValueString()
@@ -282,13 +288,13 @@ func (model *proxyConfigModel) fromProxyConfigRead(
 	model.Key = types.StringValue(read.Key)
 	model.Name = types.StringValue(read.Name)
 	// A response without auth_mechanism has the API's default, Bearer.
-	authMechanism := models.BEARER
+	authMechanism := models.AuthMechanismBearer
 	if read.AuthMechanism != nil {
 		authMechanism = models.AuthMechanism(*read.AuthMechanism)
 	}
-	if !authMechanism.IsValid() {
+	if !authMechanism.Known() {
 		return fmt.Errorf("the API returned the auth_mechanism %q, which is not one of %q",
-			authMechanism, models.AllowedAuthMechanismEnumValues)
+			authMechanism, allowedAuthMechanisms)
 	}
 	model.AuthMechanism = types.StringValue(string(authMechanism))
 
@@ -302,19 +308,19 @@ func (model *proxyConfigModel) fromProxyConfigRead(
 
 	for i, rule := range read.MappingRules {
 		resultRules[i] = mappingRuleModel{
-			Url:        types.StringValue(rule.Url),
-			HttpMethod: types.StringValue(string(rule.HttpMethod)),
+			Url:        types.StringValue(rule.URL),
+			HttpMethod: types.StringValue(string(rule.HTTPMethod)),
 			Resource:   types.StringValue(rule.Resource),
 		}
 
-		if rule.IsRegexUrl() {
-			resultRules[i].UrlType = types.StringValue(string(models.URLMatchTypeRegex))
+		if rule.URLType == models.URLTypeRegex {
+			resultRules[i].UrlType = types.StringValue(string(models.URLTypeRegex))
 		} else {
 			resultRules[i].UrlType = types.StringNull()
 		}
 
-		if rule.Action != nil {
-			resultRules[i].Action = types.StringPointerValue(rule.Action)
+		if rule.Action != "" {
+			resultRules[i].Action = types.StringValue(rule.Action)
 		} else {
 			resultRules[i].Action = types.StringNull()
 		}
@@ -326,10 +332,10 @@ func (model *proxyConfigModel) fromProxyConfigRead(
 			resultRules[i].Priority = types.Int64Null()
 		}
 
-		if rule.Headers != nil && len(*rule.Headers) > 0 {
+		if len(rule.Headers) > 0 {
 			headers := make(map[string]attr.Value)
 
-			for headerKey, headerValue := range *rule.Headers {
+			for headerKey, headerValue := range rule.Headers {
 				headers[headerKey] = types.StringValue(headerValue)
 			}
 
@@ -360,13 +366,13 @@ func readSecret(
 			return known, nil
 		}
 		switch mechanism {
-		case models.BASIC:
+		case models.AuthMechanismBasic:
 			return &authSecretModel{Basic: types.StringValue(value)}, nil
-		case models.BEARER:
+		case models.AuthMechanismBearer:
 			return &authSecretModel{Bearer: types.StringValue(value)}, nil
 		}
 	case map[string]any:
-		if mechanism != models.HEADERS {
+		if mechanism != models.AuthMechanismHeaders {
 			break
 		}
 		headers := make(map[string]types.String, len(value))
@@ -386,7 +392,7 @@ func readSecret(
 
 // secretForm says what form of secret the API takes for mechanism.
 func secretForm(mechanism models.AuthMechanism) string {
-	if mechanism == models.HEADERS {
+	if mechanism == models.AuthMechanismHeaders {
 		return "an object of header values"
 	}
 	return "a string"

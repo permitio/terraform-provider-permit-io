@@ -25,7 +25,7 @@ import (
 )
 
 // The API key the provider sends and the scope the fake reports for it, with IDs
-// in the API's form (see ObjectID). The SDK asks for the scope before its first
+// in the API's form (see ObjectID). The provider asks for the scope before its first
 // call and puts the project and environment IDs into every later path. The fake
 // keeps every object in this project and environment, whatever the key's level
 // (see SetKeyLevel), and takes them in a path by key or ID, as the API does.
@@ -116,13 +116,12 @@ func compactJSON(value any) string {
 // route is one API operation the fake serves. The pattern is an http.ServeMux
 // pattern with a method, written with the path parameter names the SDK uses. The
 // operation is the permit-golang call that sends the request, written as
-// Group.Method on the client's Api, such as "Resources.Create", or, for a request
+// Service.Method on the client, such as "Resources.Create", or, for a request
 // the provider builds itself and sends through apiclient, "<pkg>.<function> (HTTP)"
 // after the provider package and function that build it. The coverage tests check each
 // operation against the SDK, or the provider function, and against the provider's
-// call sites. Two operations that send the same request, such as the SDK's
-// Users.AssignRole and Users.AssignResourceRole, are two routes with the same
-// pattern and handler, and the fake serves the pattern once.
+// call sites. Two operations that send the same request are two routes with the
+// same pattern and handler, and the fake serves the pattern once.
 type route struct {
 	pattern   string
 	operation string
@@ -177,7 +176,8 @@ func New(t testing.TB, sets ...Routes) *Server {
 		objects:                map[string]map[string]map[string]any{},
 		deletedEnvironmentKeys: map[string]string{},
 	}
-	// The SDK asks for the scope on its own, so this route names no operation.
+	// The provider asks for the scope itself, through apiclient, so this route names no
+	// operation.
 	s.handle(route{pattern: "GET " + scopePath, handle: (*Server).getAPIKeyScope})
 	for _, set := range sets {
 		for _, rt := range set {

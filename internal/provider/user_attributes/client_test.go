@@ -9,8 +9,7 @@ import (
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-framework/types"
-	permitConfig "github.com/permitio/permit-golang/pkg/config"
-	"github.com/permitio/permit-golang/pkg/permit"
+	permit "github.com/permitio/permit-golang/v2"
 	"github.com/permitio/terraform-provider-permit-io/internal/acctest/mockpermit"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/apiclient"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
@@ -31,7 +30,7 @@ func TestErrorsRedactCredentials(t *testing.T) {
 	defer server.Close()
 	// As the provider's Configure does with its API key, until the test ends.
 	t.Cleanup(common.ReplaceRedactedAPIKeys(mockpermit.APIKey))
-	client := testClient(server.URL)
+	client := testClient(t, server.URL)
 	plan := userAttributeModel{
 		Key:         types.StringValue("tier"),
 		Type:        types.StringValue("string"),
@@ -121,17 +120,23 @@ func serveAttribute(t *testing.T, attributeType, createdAt string) userAttribute
 			`"updated_at": "2026-01-01T00:00:00Z"}`, attributeType, createdAt)
 	}))
 	t.Cleanup(server.Close)
-	return testClient(server.URL)
+	return testClient(t, server.URL)
 }
 
 // testClient returns a client that sends its requests to the API at url.
-func testClient(url string) userAttributesClient {
+func testClient(t *testing.T, url string) userAttributesClient {
+	t.Helper()
+	client, err := permit.New(
+		permit.WithAPIKey(mockpermit.APIKey),
+		permit.WithAPIURL(url),
+		permit.WithPDPURL("http://localhost:7766"),
+		permit.WithScope(mockpermit.ProjectID, mockpermit.EnvironmentID),
+	)
+	if err != nil {
+		t.Fatalf("permit.New: %v", err)
+	}
 	return userAttributesClient{
-		client: permit.NewPermit(permitConfig.NewConfigBuilder(mockpermit.APIKey).
-			WithApiUrl(url).
-			WithContext(permitConfig.NewPermitContext(permitConfig.EnvironmentAPIKeyLevel,
-				mockpermit.ProjectID, mockpermit.EnvironmentID)).
-			Build()),
+		client: client,
 		api: apiclient.New(apiclient.Config{
 			HTTPClient: httpclient.New("test"), URL: url, Key: mockpermit.APIKey,
 			ProjectID: mockpermit.ProjectID, EnvironmentID: mockpermit.EnvironmentID,
@@ -147,15 +152,15 @@ func TestUserAttributeHTTPRoutes(t *testing.T) {
 	mockpermit.CheckHTTPRoutes(t, mockpermit.ResourceAttributes,
 		map[string]func(ctx context.Context, url string){
 			"user_attributes.Create (HTTP)": func(ctx context.Context, url string) {
-				c := testClient(url)
+				c := testClient(t, url)
 				_, _ = c.Create(ctx, plan)
 			},
 			"user_attributes.Read (HTTP)": func(ctx context.Context, url string) {
-				c := testClient(url)
+				c := testClient(t, url)
 				_, _ = c.Read(ctx, "x")
 			},
 			"user_attributes.Update (HTTP)": func(ctx context.Context, url string) {
-				c := testClient(url)
+				c := testClient(t, url)
 				_, _ = c.Update(ctx, "x", plan)
 			},
 		})

@@ -13,8 +13,8 @@ import (
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-testing/terraform"
-	"github.com/permitio/permit-golang/pkg/models"
-	"github.com/permitio/permit-golang/pkg/permit"
+	permit "github.com/permitio/permit-golang/v2"
+	"github.com/permitio/permit-golang/v2/models"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/apiclient"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/relationship_tuples"
@@ -64,16 +64,16 @@ func testAccObjectExists(
 	case "permitio_proxy_config":
 		return testAccProxyConfigExists(ctx, attrs["key"])
 	case "permitio_relation":
-		_, err = client.Api.ResourceRelations.Get(ctx, attrs["object_resource"], attrs["key"])
+		_, err = client.ResourceRelations.Get(ctx, attrs["object_resource"], attrs["key"])
 	case "permitio_user_attribute":
 		return testAccSchemaObjectExists(ctx, "resources", user_attributes.UserKey, "attributes",
 			attrs["key"])
 	case "permitio_tenant":
-		_, err = client.Api.Tenants.Get(ctx, attrs["key"])
+		_, err = client.Tenants.Get(ctx, attrs["key"])
 	case "permitio_role_derivation":
 		return testAccRoleDerivationExists(ctx, client, attrs)
 	case "permitio_resource_instance":
-		_, err = client.Api.ResourceInstances.Get(ctx, attrs["resource"]+":"+attrs["key"])
+		_, err = client.ResourceInstances.Get(ctx, attrs["resource"]+":"+attrs["key"])
 	case "permitio_role_assignment":
 		return testAccAssignmentExists(ctx, client, testAccAssignmentKeys{
 			user: attrs["user"], role: attrs["role"], tenant: attrs["tenant"],
@@ -89,9 +89,9 @@ func testAccObjectExists(
 			instance: attrs["resource_instance"],
 		})
 	case "permitio_resource_action_group":
-		_, err = client.Api.ResourceActionGroups.Get(ctx, attrs["resource"], attrs["key"])
+		_, err = client.ResourceActionGroups.Get(ctx, attrs["resource"], attrs["key"])
 	case "permitio_user":
-		_, err = client.Api.Users.Get(ctx, attrs["key"])
+		_, err = client.Users.Get(ctx, attrs["key"])
 	case "permitio_relationship_tuple":
 		return testAccRelationshipTupleExists(ctx, attrs)
 	case "permitio_group":
@@ -137,13 +137,15 @@ func testAccConditionSetRuleExists(
 	if !found {
 		action = attrs["permission"]
 	}
-	rules, err := client.Api.ConditionSets.ListSetPermissions(ctx,
-		setKey(attrs["user_set"], "is_role"), action,
-		setKey(attrs["resource_set"], "is_resource"))
+	rules, err := client.ConditionSetRules.List(ctx, &permit.ConditionSetRulesListOptions{
+		UserSet:     setKey(attrs["user_set"], "is_role"),
+		Permission:  action,
+		ResourceSet: setKey(attrs["resource_set"], "is_resource"),
+	})
 	if err != nil {
 		return testAccExistsFromErr(err)
 	}
-	return len(rules) > 0, nil
+	return len(rules.Data) > 0, nil
 }
 
 // testAccRoleDerivationExists looks for the derivation among the grants of its
@@ -151,7 +153,7 @@ func testAccConditionSetRuleExists(
 func testAccRoleDerivationExists(
 	ctx context.Context, client *permit.Client, attrs map[string]string,
 ) (bool, error) {
-	role, err := client.Api.ResourceRoles.Get(ctx, attrs["resource"], attrs["to_role"])
+	role, err := client.ResourceRoles.Get(ctx, attrs["resource"], attrs["to_role"])
 	if err != nil {
 		return testAccExistsFromErr(err)
 	}
@@ -173,15 +175,14 @@ func testAccRoleDerivationExists(
 func testAccDerivationConditionsSet(
 	ctx context.Context, client *permit.Client, attrs map[string]string,
 ) (bool, error) {
-	role, err := client.Api.ResourceRoles.Get(ctx, attrs["resource"], attrs["role"])
+	role, err := client.ResourceRoles.Get(ctx, attrs["resource"], attrs["role"])
 	if err != nil {
 		return testAccExistsFromErr(err)
 	}
 	if role.GrantedTo == nil {
 		return false, nil
 	}
-	when := role.GrantedTo.GetWhen()
-	return when.GetNoDirectRolesOnObject(), nil
+	return role.GrantedTo.When != nil && role.GrantedTo.When.NoDirectRolesOnObject, nil
 }
 
 // testAccAssignmentKeys names a user's role assignment by keys: in the tenant itself
@@ -201,20 +202,23 @@ func (k testAccAssignmentKeys) String() string {
 
 // testAccFindAssignment returns the user's role assignment with these keys, and
 // whether there is one. It lists the user's assignments without filtering by role or
-// tenant, so that it still works once those are destroyed, and reads one page of the
-// most the SDK asks for, 100: an acceptance test's user is its own and has two
+// tenant, so that it still works once those are destroyed, and reads one page of
+// 100, the most the API gives: an acceptance test's user is its own and has two
 // assignments at most.
 func testAccFindAssignment(
 	ctx context.Context, client *permit.Client, keys testAccAssignmentKeys,
 ) (models.RoleAssignmentRead, bool, error) {
-	assignments, err := client.Api.RoleAssignments.List(ctx, 1, 100, keys.user, "", "")
+	assignments, err := client.RoleAssignments.List(ctx, &permit.RoleAssignmentsListOptions{
+		ListOptions: permit.ListOptions{Page: 1, PerPage: 100},
+		Users:       []string{keys.user},
+	})
 	if err != nil {
 		return models.RoleAssignmentRead{}, false,
 			fmt.Errorf("listing the role assignments of user %s: %w", keys.user, err)
 	}
-	for _, a := range *assignments {
+	for _, a := range assignments.Data {
 		if a.User == keys.user && a.Role == keys.role && a.Tenant == keys.tenant &&
-			a.GetResourceInstance() == keys.instance {
+			a.ResourceInstance == keys.instance {
 			return a, true, nil
 		}
 	}
@@ -857,8 +861,8 @@ func TestCheckDestroy(t *testing.T) {
 			replies: aliceAssignments(),
 		},
 		{
-			name:    "an empty answer to the assignment list passes",
-			replies: map[string]fakeReply{assignments: {http.StatusOK, ""}},
+			name:    "an empty assignment list passes",
+			replies: map[string]fakeReply{assignments: {http.StatusOK, `[]`}},
 		},
 		{
 			name: "an error listing assignments is not a 404",

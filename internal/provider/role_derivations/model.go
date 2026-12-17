@@ -2,7 +2,7 @@ package role_derivations
 
 import (
 	"github.com/hashicorp/terraform-plugin-framework/types"
-	"github.com/permitio/permit-golang/pkg/models"
+	"github.com/permitio/permit-golang/v2/models"
 )
 
 type roleDerivationModel struct {
@@ -36,13 +36,13 @@ func tfModelFromDerivedRoleRuleRead(plan roleDerivationModel, m models.DerivedRo
 // whenModelFromSDK returns the when block for the state. It keeps the block null
 // when the plan left it null and the API returns the default (false), so an unset
 // block does not read back as a set one and cause a perpetual diff; it returns the
-// API's value otherwise, so a value set outside Terraform shows as drift. read is
-// nil-safe: the SDK getter returns false for a nil receiver.
+// API's value otherwise, so a value set outside Terraform shows as drift. A nil
+// read, which the API sends when a derivation has no settings, counts as false.
 func whenModelFromSDK(
 	plan *derivationWhenModel,
-	read *models.PermitBackendSchemasSchemaDerivedRoleRuleDerivationSettings,
+	read *models.DerivationSettings,
 ) *derivationWhenModel {
-	noDirectRoles := read.GetNoDirectRolesOnObject()
+	noDirectRoles := read != nil && read.NoDirectRolesOnObject
 	if plan == nil && !noDirectRoles {
 		return nil
 	}

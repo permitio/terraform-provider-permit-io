@@ -7,14 +7,14 @@ import (
 	"net/http"
 
 	"github.com/hashicorp/terraform-plugin-framework/types"
-	"github.com/permitio/permit-golang/pkg/permit"
+	permit "github.com/permitio/permit-golang/v2"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/apiclient"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
 )
 
 type groupResourceInstanceRoleAssignmentClient struct {
 	// api sends every request of this client, except the tenant read of
-	// groupTenantKey: the SDK has no calls for a group's roles.
+	// groupTenantKey, which uses client.
 	api *apiclient.Client
 	// client reads the tenant that an import ID names, in groupTenantKey.
 	client *permit.Client
@@ -187,14 +187,14 @@ func (c *groupResourceInstanceRoleAssignmentClient) groupTenantKey(
 	if tenant == groupTenant && !common.HasIDForm(tenant) {
 		return tenant, true, nil
 	}
-	read, err := c.client.Api.Tenants.Get(ctx, tenant)
+	read, err := c.client.Tenants.Get(ctx, tenant)
 	if common.IsNotFoundErr(err) {
 		return "", false, nil
 	}
 	if err != nil {
 		return "", false, err
 	}
-	if read.Key != groupTenant && read.Id != groupTenant {
+	if read.Key != groupTenant && read.ID != groupTenant {
 		return "", false, nil
 	}
 	return read.Key, true, nil

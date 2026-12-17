@@ -44,7 +44,7 @@ operations:
   update_organization_member: {status: excluded, reason: account-admin}
   # API Keys
   get_environment_api_key: {status: covered, surface: [data.permitio_environment_api_key], calls: ["api_keys.readEnvironmentKey (HTTP)"]}
-  get_api_key_scope: {status: covered, surface: [provider], calls: [APIKeysApiService.GetApiKeyScope]}
+  get_api_key_scope: {status: covered, surface: [provider], calls: ["provider.resolveAPIKeyScope (HTTP)"]}
   list_api_keys: {status: excluded, reason: account-admin}
   create_api_key: {status: covered, surface: [permitio_api_key], calls: ["api_keys.create (HTTP)"]}
   get_api_key: {status: covered, surface: [permitio_api_key], calls: ["api_keys.read (HTTP)"]}
@@ -177,8 +177,8 @@ operations:
   replace_user: {status: equivalent, surface: [permitio_user], reason: alternate-form}
   delete_user: {status: covered, surface: [permitio_user], calls: ["users.delete (HTTP)"]}
   update_user: {status: covered, surface: [permitio_user], calls: ["users.update (HTTP)"]}
-  assign_role_to_user: {status: covered, surface: [permitio_role_assignment, permitio_resource_instance_role_assignment], calls: [Users.AssignResourceRole, Users.AssignRole]}
-  unassign_role_from_user: {status: covered, surface: [permitio_role_assignment, permitio_resource_instance_role_assignment], calls: [Users.UnassignResourceRole, Users.UnassignRole]}
+  assign_role_to_user: {status: covered, surface: [permitio_role_assignment, permitio_resource_instance_role_assignment], calls: [Users.AssignRole]}
+  unassign_role_from_user: {status: covered, surface: [permitio_role_assignment, permitio_resource_instance_role_assignment], calls: [Users.UnassignRole]}
   # Tenants
   list_tenant_users: {status: excluded, reason: runtime-data}
   add_user_to_tenant: {status: excluded, reason: runtime-data}
@@ -196,7 +196,7 @@ operations:
   bulk_assign_role: {status: equivalent, surface: [permitio_role_assignment, permitio_resource_instance_role_assignment], reason: bulk-variant}
   bulk_unassign_role: {status: equivalent, surface: [permitio_role_assignment, permitio_resource_instance_role_assignment], reason: bulk-variant}
   # Condition Set Rules
-  list_set_permissions: {status: covered, surface: [permitio_condition_set_rule], calls: [ConditionSets.ListSetPermissions]}
+  list_set_permissions: {status: covered, surface: [permitio_condition_set_rule], calls: [ConditionSetRules.List]}
   assign_set_permissions: {status: covered, surface: [permitio_condition_set_rule], calls: ["conditionset_rules.Create (HTTP)"]}
   unassign_set_permissions: {status: covered, surface: [permitio_condition_set_rule], calls: ["conditionset_rules.Delete (HTTP)"]}
   # Resource Instances
@@ -350,14 +350,15 @@ operations:
 # error contains, and why. A failure that matches no entry is a finding, and so is
 # an entry that no longer matches a failure, so fix the entry when the SDK or the
 # spec changes. Every field is needed, and a variant of a model is listed once.
+# The decode check decodes each list's fixtures into the SDK's item model. A list
+# can arrive as a bare array of the item, which cannot decode into a single item
+# value; the SDK reads that form through its Page handling, so the failure is
+# expected and allowed here.
 known_decode_failures:
-  - variant: ResponseListRoleAssignmentsV2FactsProjIdEnvIdRoleAssignmentsGet as PaginatedResult_RoleAssignmentRead_
-    models: ['*models.ResponseListRoleAssignmentsV2FactsProjIdEnvIdRoleAssignmentsGet']
-    error: data failed to match schemas in anyOf
-    note: The SDK's model has no paginated form. The API sends it only when asked
-      with include_total_count, which the SDK cannot send.
-  - variant: ResponseListRoleAssignmentsV2FactsProjIdEnvIdRoleAssignmentsGet as PaginatedResult_RoleAssignmentDetailedRead_
-    models: ['*models.ResponseListRoleAssignmentsV2FactsProjIdEnvIdRoleAssignmentsGet']
-    error: data failed to match schemas in anyOf
-    note: The SDK's model has no paginated form. The API sends it only when asked
-      with include_total_count, which the SDK cannot send.
+  - variant: RoleAssignmentRead as array
+    models: ['models.RoleAssignmentRead']
+    error: 'json: cannot unmarshal array into Go value of type models.RoleAssignmentRead'
+    note: list_role_assignments returns a bare array of RoleAssignmentRead. The SDK's
+      RoleAssignments.List reads it through its Page handling into Page.Data; the decode
+      check models the response as the item type, so the array form does not decode into
+      it, but the SDK itself decodes it correctly.

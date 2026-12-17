@@ -108,13 +108,13 @@ func testAccCheckUser(t *testing.T, key string, want testAccUser) resource.TestC
 		if err != nil {
 			return fmt.Errorf("building the client to check user %s: %w", key, err)
 		}
-		user, err := client.Api.Users.Get(t.Context(), key)
+		user, err := client.Users.Get(t.Context(), key)
 		if err != nil {
 			return fmt.Errorf("getting user %s: %w", key, err)
 		}
 		got := testAccUser{
-			email: user.GetEmail(), firstName: user.GetFirstName(),
-			lastName: user.GetLastName(), attributes: user.Attributes,
+			email: user.Email, firstName: user.FirstName,
+			lastName: user.LastName, attributes: map[string]any(user.Attributes),
 		}
 		if len(got.attributes) == 0 {
 			got.attributes = nil
