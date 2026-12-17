@@ -220,9 +220,6 @@ func (c *proxyConfigResource) Schema(_ context.Context, _ resource.SchemaRequest
 								"update of the proxy config adds none. Declare the action in " +
 								"the `permitio_resource` that manages the resource, or that " +
 								"resource's next plan removes it.",
-							Validators: []validator.String{
-								stringvalidator.LengthAtLeast(1),
-							},
 						},
 						"priority": schema.Int64Attribute{
 							Optional: true,

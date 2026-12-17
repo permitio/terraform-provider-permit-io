@@ -605,41 +605,28 @@ func TestProxyConfigPriorityIsAnInt32(t *testing.T) {
 	}
 }
 
-// TestProxyConfigActionRejectsEmpty checks that a plan refuses a mapping rule
-// whose action is the empty string, before the provider sends anything. The API
-// treats an empty action as none, so it has no use; the v2 SDK would also drop it
-// from the request, leaving the plan's "" against a null read. An omitted action
-// still plans, so the validator does not break the common case.
-func TestProxyConfigActionRejectsEmpty(t *testing.T) {
-	m := mockpermit.New(t, mockpermit.ProxyConfigs)
-	rule := func(action string) string {
-		return proxyConfigWithRules(fmt.Sprintf(`
+// TestProxyConfigEmptyActionRoundTrips checks that a mapping rule whose action is
+// the empty string applies and then plans no change. The API treats an empty action
+// as none and returns none, so the provider keeps the configured "" in the state.
+func TestProxyConfigEmptyActionRoundTrips(t *testing.T) {
+	mockpermit.New(t, mockpermit.ProxyConfigs)
+	config := proxyConfigWithRules(`
     {
       url         = "https://billing.example.com/v1/invoices"
       http_method = "get"
       resource    = "invoice"
-      action      = %q
-    },`, action))
-	}
+      action      = ""
+    },`)
 
 	resource.UnitTest(t, resource.TestCase{
 		ProtoV6ProviderFactories: providerFactories,
-		Steps: []resource.TestStep{{
-			Config:      rule(""),
-			ExpectError: regexp.MustCompile(`action\s+string\s+length\s+must\s+be\s+at\s+least\s+1`),
-		}},
+		Steps: []resource.TestStep{
+			{
+				Config: config,
+				Check: resource.TestCheckResourceAttr(
+					"permitio_proxy_config.billing", "mapping_rules.0.action", ""),
+			},
+			{Config: config, PlanOnly: true},
+		},
 	})
-
-	resource.UnitTest(t, resource.TestCase{
-		ProtoV6ProviderFactories: providerFactories,
-		Steps: []resource.TestStep{{
-			Config:             rule("read"),
-			PlanOnly:           true,
-			ExpectNonEmptyPlan: true,
-		}},
-	})
-
-	if requests := m.Requests(http.MethodPost, proxyConfigsPath); len(requests) != 0 {
-		t.Errorf("the provider sent %d creates, want none", len(requests))
-	}
 }

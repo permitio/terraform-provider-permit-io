@@ -240,7 +240,9 @@ func (rule mappingRuleModel) key() mappingRuleKey {
 // keeps the configuration's order, and a rule only the API has goes at the end,
 // where the next plan removes it. The API returns a rule without headers with an
 // empty map, which fromProxyConfigRead reads as null, so a rule whose match in
-// want has an empty map of headers gets an empty map.
+// want has an empty map of headers gets an empty map. The API treats an empty
+// action as none and returns none, so a rule whose match in want has an action
+// of "" gets "".
 func orderMappingRules(rules, want []mappingRuleModel) []mappingRuleModel {
 	used := make([]bool, len(rules))
 	ordered := make([]mappingRuleModel, 0, len(rules))
@@ -251,6 +253,10 @@ func orderMappingRules(rules, want []mappingRuleModel) []mappingRuleModel {
 				if rule.Headers.IsNull() && !wanted.Headers.IsNull() &&
 					!wanted.Headers.IsUnknown() && len(wanted.Headers.Elements()) == 0 {
 					rule.Headers = types.MapValueMust(types.StringType, map[string]attr.Value{})
+				}
+				if rule.Action.IsNull() && !wanted.Action.IsNull() &&
+					!wanted.Action.IsUnknown() && wanted.Action.ValueString() == "" {
+					rule.Action = types.StringValue("")
 				}
 				ordered = append(ordered, rule)
 				break
