@@ -35,16 +35,12 @@ resource "permitio_email_template" "user_management" {
   url_ttl = "86400"
 
   # The user_management template sends one message, the invitation email. Keep the
-  # {{ redirect_to }} variable: Permit replaces it with the invite link.
+  # {{ redirect_to }} variable: Permit replaces it with the invite link. Permit
+  # sanitizes the HTML of a message when it stores it, so write the markup it keeps:
+  # a message wrapped in html, head and body tags comes back without them, and the
+  # apply fails.
   messages = {
-    user_management_invite = <<-EOT
-      <html>
-        <body>
-          <p>You have been invited to Example.</p>
-          <p><a href="{{ redirect_to }}">Accept your invitation</a></p>
-        </body>
-      </html>
-    EOT
+    user_management_invite = "<p>You have been invited to Example.</p><p><a href=\"{{ redirect_to }}\">Accept your invitation</a></p>"
   }
 }
 ```
@@ -55,9 +51,9 @@ resource "permitio_email_template" "user_management" {
 ### Required
 
 - `from_address` (String) The email address the template's email is sent from.
-- `messages` (Map of String) The template's messages, as a map from message type to its content. Each key is one of `approval_flows_deny`, `approval_flows_approve`, `approval_flows_request`, `user_management_invite` or `test_email`; which keys a template needs depends on its `template_type`.
+- `messages` (Map of String) The template's messages, as a map from message type to its content. Each key is one of `approval_flows_deny`, `approval_flows_approve`, `approval_flows_request`, `user_management_invite` or `test_email`; which keys a template needs depends on its `template_type`. Permit sanitizes the HTML of a message when it stores it: it removes the `html`, `head` and `body` tags and any unsafe markup, so write the message as Permit stores it, or the apply fails and names what Permit changed.
 - `redirect_to` (String) The URL the email's action link redirects to.
-- `subject` (String) The subject line of the template's email.
+- `subject` (String) The subject line of the template's email. Permit escapes HTML characters in it, such as `&` as `&amp;`, so write it as Permit stores it, or the apply fails.
 - `template_type` (String) The template type, which identifies the template in the environment: one of `approval_flows`, `user_management` or `test_email`. Changing it replaces the resource.
 - `url_ttl` (String) How long the email's action link stays valid, as a string the API accepts.
 

@@ -112,8 +112,10 @@ func (r *EmailTemplateResource) Schema(_ context.Context, _ resource.SchemaReque
 					"string the API accepts.",
 			},
 			"subject": schema.StringAttribute{
-				Required:            true,
-				MarkdownDescription: "The subject line of the template's email.",
+				Required: true,
+				MarkdownDescription: "The subject line of the template's email. Permit " +
+					"escapes HTML characters in it, such as `&` as `&amp;`, so write it " +
+					"as Permit stores it, or the apply fails.",
 			},
 			"messages": schema.MapAttribute{
 				Required:    true,
@@ -122,7 +124,10 @@ func (r *EmailTemplateResource) Schema(_ context.Context, _ resource.SchemaReque
 					"to its content. Each key is one of `approval_flows_deny`, " +
 					"`approval_flows_approve`, `approval_flows_request`, " +
 					"`user_management_invite` or `test_email`; which keys a template needs " +
-					"depends on its `template_type`.",
+					"depends on its `template_type`. Permit sanitizes the HTML of a " +
+					"message when it stores it: it removes the `html`, `head` and `body` " +
+					"tags and any unsafe markup, so write the message as Permit stores " +
+					"it, or the apply fails and names what Permit changed.",
 				Validators: []validator.Map{
 					mapvalidator.KeysAre(stringvalidator.OneOf(emailMessageKeys...)),
 				},
@@ -153,7 +158,12 @@ func (r *EmailTemplateResource) Create(ctx context.Context, request resource.Cre
 		return
 	}
 
-	response.Diagnostics.Append(response.State.Set(ctx, modelFromAPI(read))...)
+	stored := modelFromAPI(read)
+	response.Diagnostics.Append(checkStoredAsGiven(ctx, plan, stored)...)
+	if response.Diagnostics.HasError() {
+		return
+	}
+	response.Diagnostics.Append(response.State.Set(ctx, stored)...)
 }
 
 func (r *EmailTemplateResource) Read(ctx context.Context, request resource.ReadRequest,
@@ -201,7 +211,12 @@ func (r *EmailTemplateResource) Update(ctx context.Context, request resource.Upd
 		return
 	}
 
-	response.Diagnostics.Append(response.State.Set(ctx, modelFromAPI(read))...)
+	stored := modelFromAPI(read)
+	response.Diagnostics.Append(checkStoredAsGiven(ctx, plan, stored)...)
+	if response.Diagnostics.HasError() {
+		return
+	}
+	response.Diagnostics.Append(response.State.Set(ctx, stored)...)
 }
 
 // Delete removes the email template from Terraform state only: the API has no delete

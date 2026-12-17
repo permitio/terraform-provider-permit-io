@@ -64,9 +64,32 @@ func (s *Server) updateEmailTemplate(w http.ResponseWriter, r *http.Request) {
 		"messages"} {
 		template[field] = body[field]
 	}
+	// emailTemplateBodyValid checked that the subject is a string and that each
+	// message is an object with a string message_content.
+	if subject, ok := body["subject"].(string); ok {
+		template["subject"] = subjectEscaper.Replace(subject)
+	}
+	messages, _ := body["messages"].([]any)
+	for _, message := range messages {
+		object, _ := message.(map[string]any)
+		if content, ok := object["message_content"].(string); ok {
+			object["message_content"] = documentTags.Replace(content)
+		}
+	}
 	s.emailTemplatesStore()[templateType] = template
 	s.writeJSON(w, http.StatusOK, template)
 }
+
+// subjectEscaper escapes the HTML characters of a subject, as the API does when it
+// stores one.
+var subjectEscaper = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;",
+	`"`, "&quot;", "'", "&#x27;")
+
+// documentTags removes the tags of an HTML document from a message, as the API's
+// sanitizer does when it stores one: it keeps the markup inside them and drops the
+// tags, so a message wrapped in html and body tags comes back without them.
+var documentTags = strings.NewReplacer("<html>", "", "</html>", "", "<head>", "",
+	"</head>", "", "<body>", "", "</body>", "")
 
 // emailTemplate returns the template of templateType the mock holds, or the API's
 // defaults for it when no update has stored one. The caller holds s.mu.

@@ -2,9 +2,12 @@ package email_templates
 
 import (
 	"context"
+	"fmt"
+	"sort"
 
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
+	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 )
 
@@ -92,6 +95,46 @@ func (model emailTemplateModel) toUpdate(ctx context.Context) (emailTemplateUpda
 		})
 	}
 	return body, diags
+}
+
+// sanitizationNote says what Permit does to the text of a template.
+const sanitizationNote = "Permit sanitizes an email template when it stores it: it escapes " +
+	"HTML characters in the subject, and it removes markup that is unsafe or that an " +
+	"email does not need, such as the html, head and body tags, from the messages. " +
+	"Terraform cannot keep a value that Permit changes, so write the value as Permit " +
+	"stores it."
+
+// checkStoredAsGiven returns an error for the subject, and for each message of plan,
+// that stored, the template Permit answered with, holds in another form. Without
+// it, Terraform stops the apply with the error "Provider produced inconsistent
+// result after apply", which does not say what Permit changed.
+func checkStoredAsGiven(ctx context.Context, plan, stored emailTemplateModel) diag.Diagnostics {
+	var diags diag.Diagnostics
+	if plan.Subject.ValueString() != stored.Subject.ValueString() {
+		diags.AddAttributeError(path.Root("subject"), "Permit changed the subject",
+			fmt.Sprintf("The subject %q was stored as %q. %s", plan.Subject.ValueString(),
+				stored.Subject.ValueString(), sanitizationNote))
+	}
+	var planned, kept map[string]string
+	diags.Append(plan.Messages.ElementsAs(ctx, &planned, false)...)
+	diags.Append(stored.Messages.ElementsAs(ctx, &kept, false)...)
+	if diags.HasError() {
+		return diags
+	}
+	messageTypes := make([]string, 0, len(planned))
+	for messageType := range planned {
+		messageTypes = append(messageTypes, messageType)
+	}
+	sort.Strings(messageTypes)
+	for _, messageType := range messageTypes {
+		if got, ok := kept[messageType]; ok && got != planned[messageType] {
+			diags.AddAttributeError(path.Root("messages").AtMapKey(messageType),
+				fmt.Sprintf("Permit changed the message %s", messageType),
+				fmt.Sprintf("The message was stored as %q instead of %q. %s", got,
+					planned[messageType], sanitizationNote))
+		}
+	}
+	return diags
 }
 
 // modelFromAPI returns the Terraform state of the email template the API returned.

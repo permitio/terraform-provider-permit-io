@@ -502,7 +502,7 @@
         "messages": {
           "type": "map(string)",
           "required": true,
-          "description": "The template's messages, as a map from message type to its content. Each key is one of `approval_flows_deny`, `approval_flows_approve`, `approval_flows_request`, `user_management_invite` or `test_email`; which keys a template needs depends on its `template_type`.",
+          "description": "The template's messages, as a map from message type to its content. Each key is one of `approval_flows_deny`, `approval_flows_approve`, `approval_flows_request`, `user_management_invite` or `test_email`; which keys a template needs depends on its `template_type`. Permit sanitizes the HTML of a message when it stores it: it removes the `html`, `head` and `body` tags and any unsafe markup, so write the message as Permit stores it, or the apply fails and names what Permit changed.",
           "validators": [
             "mapvalidator.keysAreValidator: key must satisfy all validations: value must be one of: [\"approval_flows_deny\" \"approval_flows_approve\" \"approval_flows_request\" \"user_management_invite\" \"test_email\"]"
           ]
@@ -531,7 +531,7 @@
         "subject": {
           "type": "string",
           "required": true,
-          "description": "The subject line of the template's email."
+          "description": "The subject line of the template's email. Permit escapes HTML characters in it, such as `&` as `&amp;`, so write it as Permit stores it, or the apply fails."
         },
         "template_type": {
           "type": "string",

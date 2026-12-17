@@ -329,3 +329,49 @@ func postOutsideTerraform(t *testing.T, url, body string) {
 		t.Fatalf("changing the template outside Terraform: status %s", response.Status)
 	}
 }
+
+// TestEmailTemplateNamesWhatPermitChanged checks that a subject or message that
+// Permit stores in another form, as it does when it escapes the HTML characters of a
+// subject and removes the html and body tags of a message, fails the apply with an
+// error that names what Permit stored, and leaves no state, instead of Terraform's
+// "inconsistent result after apply".
+func TestEmailTemplateNamesWhatPermitChanged(t *testing.T) {
+	tests := []struct {
+		name    string
+		subject string
+		invite  string
+		want    string
+	}{
+		{"message with document tags", "Welcome", "<html><body><p>Join</p></body></html>",
+			`Permit changed the message user_management_invite[\s\S]*stored as "<p>Join</p>"`},
+		{"subject with an ampersand", "Terms & Conditions", "<p>Join</p>",
+			`Permit changed the subject[\s\S]*stored as "Terms &amp; Conditions"`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mockpermit.New(t, mockpermit.EmailTemplates)
+			resource.UnitTest(t, resource.TestCase{
+				ProtoV6ProviderFactories: providerFactories,
+				Steps: []resource.TestStep{{
+					Config:      templateConfig("noreply@example.com", tt.subject, tt.invite),
+					ExpectError: regexp.MustCompile(tt.want),
+				}},
+			})
+		})
+	}
+}
+
+// TestEmailTemplateKeepsMarkupPermitStoresAsGiven checks that a message of markup
+// that Permit keeps, and a subject with no HTML characters, apply and plan no change.
+func TestEmailTemplateKeepsMarkupPermitStoresAsGiven(t *testing.T) {
+	mockpermit.New(t, mockpermit.EmailTemplates)
+	config := templateConfig("noreply@example.com", "Welcome",
+		`<p>Join <a href="{{ redirect_to }}">here</a></p>`)
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: providerFactories,
+		Steps: []resource.TestStep{
+			{Config: config},
+			{Config: config, PlanOnly: true},
+		},
+	})
+}

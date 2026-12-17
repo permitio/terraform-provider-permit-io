@@ -20,15 +20,11 @@ resource "permitio_email_template" "user_management" {
   url_ttl = "86400"
 
   # The user_management template sends one message, the invitation email. Keep the
-  # {{ redirect_to }} variable: Permit replaces it with the invite link.
+  # {{ redirect_to }} variable: Permit replaces it with the invite link. Permit
+  # sanitizes the HTML of a message when it stores it, so write the markup it keeps:
+  # a message wrapped in html, head and body tags comes back without them, and the
+  # apply fails.
   messages = {
-    user_management_invite = <<-EOT
-      <html>
-        <body>
-          <p>You have been invited to Example.</p>
-          <p><a href="{{ redirect_to }}">Accept your invitation</a></p>
-        </body>
-      </html>
-    EOT
+    user_management_invite = "<p>You have been invited to Example.</p><p><a href=\"{{ redirect_to }}\">Accept your invitation</a></p>"
   }
 }
