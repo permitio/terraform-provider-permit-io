@@ -286,7 +286,7 @@ resource "permitio_user_set" "this" {
   key  = "this"
   name = "This"
   conditions = jsonencode({
-    allOf = [{ allOf = [{ "subject.intern" = { equals = true } }] }]
+    allOf = [{ allOf = [{ "user.intern" = { equals = true } }] }]
   })
   %s
 }
@@ -295,7 +295,7 @@ resource "permitio_user_set" "parent" {
   key  = "parent"
   name = "Parent"
   conditions = jsonencode({
-    allOf = [{ allOf = [{ "subject.employed" = { equals = true } }] }]
+    allOf = [{ allOf = [{ "user.employed" = { equals = true } }] }]
   })
 }
 `
@@ -680,6 +680,21 @@ resource "permitio_role" "this" {
 			path:     usersPath,
 			field:    []string{"last_name"},
 			want:     `null`,
+		},
+		{
+			argument: "permitio_tenant_attribute.description",
+			routes:   []mockpermit.Routes{mockpermit.TenantAttributes},
+			config: `
+resource "permitio_tenant_attribute" "this" {
+  key  = "this"
+  type = "string"
+  %s
+}
+`,
+			set:       `description = "Plan"`,
+			keep:      "its description: leaving it out keeps the current description",
+			attribute: "description",
+			kept:      "Plan",
 		},
 		{
 			argument: "permitio_user_attribute.description",

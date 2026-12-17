@@ -278,7 +278,7 @@ func (r *ResourceResource) Delete(ctx context.Context, req resource.DeleteReques
 		return
 	}
 
-	err := r.client.Api.Resources.Delete(ctx, state.Key.ValueString())
+	err := r.client.Resources.Delete(ctx, state.Key.ValueString())
 	if err != nil && !common.IsNotFoundErr(err) {
 		resp.Diagnostics.AddError(
 			"Error Deleting Resource",

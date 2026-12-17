@@ -34,8 +34,8 @@ func (r *ResourceInstanceRoleAssignmentResource) Configure(
 	if data == nil {
 		return
 	}
-	// Read lists the assignment through the provider's own connection, since the
-	// SDK cannot filter the list by instance.
+	// Read lists the assignment through the provider's own connection, walking the
+	// pages itself.
 	r.client = resourceInstanceRoleAssignmentClient{client: data.Client, api: data.API}
 }
 

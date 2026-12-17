@@ -6,7 +6,7 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-framework-jsontypes/jsontypes"
 	"github.com/hashicorp/terraform-plugin-framework/types"
-	"github.com/permitio/permit-golang/pkg/models"
+	"github.com/permitio/permit-golang/v2/models"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
 )
 
@@ -25,14 +25,14 @@ type userModel struct {
 
 func tfModelFromUserRead(m models.UserRead) (userModel, error) {
 	r := userModel{}
-	r.Id = types.StringValue(m.Id)
+	r.Id = types.StringValue(m.ID)
 	r.Key = types.StringValue(m.Key)
-	r.Email = types.StringPointerValue(m.Email)
-	r.FirstName = types.StringPointerValue(m.FirstName)
-	r.LastName = types.StringPointerValue(m.LastName)
-	r.EnvironmentId = types.StringValue(m.EnvironmentId)
-	r.ProjectId = types.StringValue(m.ProjectId)
-	r.OrganizationId = types.StringValue(m.OrganizationId)
+	r.Email = stringOrNull(m.Email)
+	r.FirstName = stringOrNull(m.FirstName)
+	r.LastName = stringOrNull(m.LastName)
+	r.EnvironmentId = types.StringValue(m.EnvironmentID)
+	r.ProjectId = types.StringValue(m.ProjectID)
+	r.OrganizationId = types.StringValue(m.OrganizationID)
 
 	if len(m.Attributes) > 0 {
 		attributesJSON, err := json.Marshal(m.Attributes)
@@ -45,6 +45,16 @@ func tfModelFromUserRead(m models.UserRead) (userModel, error) {
 	}
 
 	return r, nil
+}
+
+// stringOrNull returns s as a types.String, null when s is "". The SDK reads a
+// user's missing email or name as "", where v1 held a nil pointer that mapped to
+// null, so the data source keeps a user without one null.
+func stringOrNull(s string) types.String {
+	if s == "" {
+		return types.StringNull()
+	}
+	return types.StringValue(s)
 }
 
 // userResourceModel is the state of a permitio_user.

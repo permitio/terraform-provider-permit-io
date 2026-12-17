@@ -14,7 +14,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
-	"github.com/permitio/permit-golang/pkg/models"
+	"github.com/permitio/permit-golang/v2/models"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/providerdata"
 )
@@ -31,11 +31,11 @@ var (
 )
 
 func NewResourceSetResource() resource.Resource {
-	return &ResourceSetResource{conditionSetResource{conditionSetType: models.RESOURCESET}}
+	return &ResourceSetResource{conditionSetResource{conditionSetType: models.ConditionSetTypeResourceSet}}
 }
 
 func NewUserSetResource() resource.Resource {
-	return &UserSetResource{conditionSetResource{conditionSetType: models.USERSET}}
+	return &UserSetResource{conditionSetResource{conditionSetType: models.ConditionSetTypeUserSet}}
 }
 
 type conditionSetResource struct {
@@ -218,7 +218,7 @@ type modelSource interface {
 func (c *conditionSetResource) get(ctx context.Context, source modelSource,
 	model *ConditionSetModel,
 ) diag.Diagnostics {
-	if c.conditionSetType == models.USERSET {
+	if c.conditionSetType == models.ConditionSetTypeUserSet {
 		return source.Get(ctx, &model.userSetModel)
 	}
 	return source.Get(ctx, model)
@@ -228,7 +228,7 @@ func (c *conditionSetResource) get(ctx context.Context, source modelSource,
 func (c *conditionSetResource) set(ctx context.Context, state *tfsdk.State,
 	model ConditionSetModel,
 ) diag.Diagnostics {
-	if c.conditionSetType == models.USERSET {
+	if c.conditionSetType == models.ConditionSetTypeUserSet {
 		return state.Set(ctx, model.userSetModel)
 	}
 	return state.Set(ctx, model)

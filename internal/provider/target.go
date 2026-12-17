@@ -8,14 +8,37 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
-	permitConfig "github.com/permitio/permit-golang/pkg/config"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/apiclient"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
 )
 
-// resolveTarget returns the project and environment that the provider manages, as
-// an SDK context with the API key's level, from scope, which resolveAPIKeyScope
-// returned, and the project and environment settings:
+// apiKeyLevel is how much of an organization an API key reaches.
+type apiKeyLevel int
+
+const (
+	organizationAPIKeyLevel apiKeyLevel = iota
+	projectAPIKeyLevel
+	environmentAPIKeyLevel
+)
+
+// keyScope is an API key's level and the IDs of the project and the environment it
+// reaches, each "" when the level has none, or, for the target resolveTarget
+// returns, when the provider manages none.
+type keyScope struct {
+	APIKeyLevel apiKeyLevel
+	project     string
+	environment string
+}
+
+// GetProject returns the ID of the project, or "" when there is none.
+func (s *keyScope) GetProject() string { return s.project }
+
+// GetEnvironment returns the ID of the environment, or "" when there is none.
+func (s *keyScope) GetEnvironment() string { return s.environment }
+
+// resolveTarget returns the project and environment that the provider manages, with
+// the API key's level, from scope, which resolveAPIKeyScope returned, and the project
+// and environment settings:
 //
 //   - With an environment-level key, the key's project and environment. A project
 //     or environment setting must name them.
@@ -30,17 +53,17 @@ import (
 // of every object looking deleted when the API answers 404 for the paths in it.
 // With an environment-level key it reads only the key's environment, under the
 // project that the project setting names, and never a project, since the API does
-// not document that such a key may read its project. The context holds the IDs,
+// not document that such a key may read its project. The target holds the IDs,
 // which the API answers with, so that every later request has them in its path.
 func resolveTarget(ctx context.Context, api *apiclient.Client,
-	scope *permitConfig.PermitContext, settings providerSettings,
-) (*permitConfig.PermitContext, diag.Diagnostics) {
+	scope *keyScope, settings providerSettings,
+) (*keyScope, diag.Diagnostics) {
 	var diags diag.Diagnostics
 	level := scope.APIKeyLevel
 	projectID, environmentID := scope.GetProject(), scope.GetEnvironment()
 	project, environment := settings.project, settings.environment
 
-	if level == permitConfig.OrganizationAPIKeyLevel && project.value == "" &&
+	if level == organizationAPIKeyLevel && project.value == "" &&
 		environment.value != "" {
 		addSettingError(&diags, environment, "Missing Permit.io project",
 			fmt.Sprintf("%s is %q, but project is not set. The API key is an "+
@@ -53,7 +76,7 @@ func resolveTarget(ctx context.Context, api *apiclient.Client,
 
 	if project.value != "" && !inScope(project.value, projectID) {
 		var ok bool
-		if level == permitConfig.EnvironmentAPIKeyLevel {
+		if level == environmentAPIKeyLevel {
 			ok = checkKeyProject(ctx, api, &diags, scope, settings)
 		} else {
 			projectID, ok = resolveProject(ctx, api, &diags, scope, settings)
@@ -92,14 +115,14 @@ func resolveTarget(ctx context.Context, api *apiclient.Client,
 		environmentID = read.ID
 	}
 
-	return permitConfig.NewPermitContext(level, projectID, environmentID), diags
+	return &keyScope{APIKeyLevel: level, project: projectID, environment: environmentID}, diags
 }
 
 // resolveProject returns the ID of the project that the project setting names, for
 // a project-level or organization-level key with scope, and whether it is one the
 // provider can manage. It adds an error to diags when it is not.
 func resolveProject(ctx context.Context, api *apiclient.Client, diags *diag.Diagnostics,
-	scope *permitConfig.PermitContext, settings providerSettings,
+	scope *keyScope, settings providerSettings,
 ) (string, bool) {
 	project, projectID := settings.project, scope.GetProject()
 	read, err := readProject(ctx, api, project.value)
@@ -120,7 +143,7 @@ func resolveProject(ctx context.Context, api *apiclient.Client, diags *diag.Diag
 // It reads the key's environment under the project that the setting names: the
 // API finds the environment there only when that is the environment's project.
 func checkKeyProject(ctx context.Context, api *apiclient.Client, diags *diag.Diagnostics,
-	scope *permitConfig.PermitContext, settings providerSettings,
+	scope *keyScope, settings providerSettings,
 ) bool {
 	project := settings.project
 	read, err := readEnvironment(ctx, api, project.value, scope.GetEnvironment())
@@ -148,7 +171,7 @@ func checkKeyProject(ctx context.Context, api *apiclient.Client, diags *diag.Dia
 // addWrongProjectError adds the error that the project setting is not the project
 // of the API key with scope. found says what the setting names.
 func addWrongProjectError(diags *diag.Diagnostics, project setting, found string,
-	scope *permitConfig.PermitContext,
+	scope *keyScope,
 ) {
 	addSettingError(diags, project, "Wrong Permit.io project",
 		fmt.Sprintf("%s, but the API key is %s key of the project %s. Leave %s out, set "+
@@ -189,11 +212,11 @@ func inScope(value, scopeID string) bool {
 
 // keyLevelName returns the level of an API key with its article, such as "a
 // project-level".
-func keyLevelName(level permitConfig.APIKeyLevel) string {
+func keyLevelName(level apiKeyLevel) string {
 	switch level {
-	case permitConfig.EnvironmentAPIKeyLevel:
+	case environmentAPIKeyLevel:
 		return "an environment-level"
-	case permitConfig.ProjectAPIKeyLevel:
+	case projectAPIKeyLevel:
 		return "a project-level"
 	default:
 		return "an organization-level"
@@ -218,7 +241,7 @@ func addSettingError(diags *diag.Diagnostics, s setting, summary, detail string)
 // that the API key, of scope, cannot read it. When the API does not let the key
 // read its own project or environment, setting it by ID needs no read.
 func addLookupError(diags *diag.Diagnostics, s setting, object string, err error,
-	scope *permitConfig.PermitContext,
+	scope *keyScope,
 ) {
 	if errors.Is(err, common.ErrNotFound) {
 		addSettingError(diags, s, "Permit.io "+s.attribute+" not found",

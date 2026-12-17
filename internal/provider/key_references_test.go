@@ -55,6 +55,9 @@ var keyOnlyArguments = map[string][]string{
 	"permitio_api_key": {},
 	// A policy repository's project takes a key or an ID.
 	"permitio_policy_repo": {},
+	// An email configuration's project and environment take a key or an ID, and
+	// email_provider_type is an enum, not a key.
+	"permitio_email_configuration": {},
 	// These types took a key or an ID in 1.0, and a minor release cannot reject what
 	// 1.0 accepted: a role's and a resource set's resource still take either.
 	"permitio_resource":       {},
@@ -64,6 +67,10 @@ var keyOnlyArguments = map[string][]string{
 	"permitio_proxy_config":   {},
 	"permitio_user_attribute": {},
 	"permitio_tenant":         {},
+	// A tenant attribute's own key, type and description reference nothing.
+	"permitio_tenant_attribute": {},
+	// An email template's arguments are a type, addresses and text, none a key.
+	"permitio_email_template": {},
 	// user_set and resource_set reject an ID only when is_role or is_resource is
 	// true, which this test leaves null; TestKeyOnlyArgumentsFailThePlan checks it.
 	"permitio_condition_set_rule": {},

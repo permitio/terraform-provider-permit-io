@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/permitio/permit-golang/pkg/models"
+	"github.com/permitio/permit-golang/v2/models"
 )
 
 // TestUserModelReportsAttributesItCannotEncode checks that attributes that do not
@@ -13,7 +13,7 @@ import (
 func TestUserModelReportsAttributesItCannotEncode(t *testing.T) {
 	_, err := tfModelFromUserRead(models.UserRead{
 		Key:        "alice",
-		Attributes: map[string]interface{}{"score": math.Inf(1)},
+		Attributes: models.Attributes{"score": math.Inf(1)},
 	})
 
 	if err == nil || !strings.Contains(err.Error(), "encoding the attributes") {

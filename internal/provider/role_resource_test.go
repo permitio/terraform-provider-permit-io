@@ -11,7 +11,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
 	"github.com/hashicorp/terraform-plugin-testing/plancheck"
 	"github.com/hashicorp/terraform-plugin-testing/terraform"
-	"github.com/permitio/permit-golang/pkg/models"
+	"github.com/permitio/permit-golang/v2/models"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
 )
 
@@ -572,9 +572,7 @@ func TestAccRoleDerivation(t *testing.T) {
 					if err != nil {
 						t.Fatalf("building the client to delete the role derivation: %v", err)
 					}
-					// ImplicitGrants.Delete's parameter names are swapped in the SDK: the
-					// first argument fills the URL's resource slot, the second its role slot.
-					err = client.Api.ImplicitGrants.Delete(
+					err = client.ImplicitGrants.Delete(
 						t.Context(), fileKey, fileAdminKey, models.DerivedRoleRuleDelete{
 							Role:             grant.Role,
 							OnResource:       grant.OnResource,
@@ -607,7 +605,7 @@ func testAccCheckRoleGrantedTo(
 			return fmt.Errorf("building the client to check role %s/%s: %w",
 				resourceKey, roleKey, err)
 		}
-		role, err := client.Api.ResourceRoles.Get(t.Context(), resourceKey, roleKey)
+		role, err := client.ResourceRoles.Get(t.Context(), resourceKey, roleKey)
 		if err != nil {
 			return fmt.Errorf("getting role %s/%s: %w", resourceKey, roleKey, err)
 		}
@@ -705,9 +703,8 @@ func TestAccRoleActionGroupPermissions(t *testing.T) {
 			{
 				PreConfig: func() {
 					testAccCreateActionGroup(t, documentKey, reviewersKey, "read")
-					_, err := testAccClient(t).Api.ResourceRoles.AssignPermissions(t.Context(),
-						documentKey, editorKey,
-						*models.NewAddRolePermissions([]string{reviewersKey}))
+					_, err := testAccClient(t).ResourceRoles.AssignPermissions(t.Context(),
+						documentKey, editorKey, []string{reviewersKey})
 					if err != nil {
 						t.Fatalf("granting %s to %s:%s outside Terraform: %v",
 							reviewersKey, documentKey, editorKey, err)
@@ -734,16 +731,15 @@ func testAccCreateActionGroup(t *testing.T, resourceKey, key string, actions ...
 	client := testAccClient(t)
 	t.Cleanup(func() {
 		// The test's context is canceled before cleanup runs.
-		err := client.Api.ResourceActionGroups.Delete(context.WithoutCancel(t.Context()),
+		err := client.ResourceActionGroups.Delete(context.WithoutCancel(t.Context()),
 			resourceKey, key)
 		if err != nil && !common.IsNotFoundErr(err) {
 			t.Errorf("deleting action group %s of %s: %v", key, resourceKey, err)
 		}
 	})
-	group := models.NewResourceActionGroupCreate(key, key)
-	group.SetActions(actions)
-	if _, err := client.Api.ResourceActionGroups.Create(t.Context(), resourceKey,
-		*group); err != nil {
+	group := models.ResourceActionGroupCreate{Key: key, Name: key, Actions: actions}
+	if _, err := client.ResourceActionGroups.Create(t.Context(), resourceKey,
+		group); err != nil {
 		t.Fatalf("creating action group %s of %s: %v", key, resourceKey, err)
 	}
 }
@@ -759,7 +755,7 @@ func testAccCheckResourceRolePermissions(
 			return fmt.Errorf("building the client to check role %s:%s: %w",
 				resourceKey, roleKey, err)
 		}
-		role, err := client.Api.ResourceRoles.Get(t.Context(), resourceKey, roleKey)
+		role, err := client.ResourceRoles.Get(t.Context(), resourceKey, roleKey)
 		if err != nil {
 			return fmt.Errorf("getting role %s:%s: %w", resourceKey, roleKey, err)
 		}
@@ -781,7 +777,7 @@ func testAccCheckActionGroupsGone(resourceKey string, keys ...string) resource.T
 			return fmt.Errorf("building the client for the action group destroy check: %w", err)
 		}
 		for _, key := range keys {
-			_, err := client.Api.ResourceActionGroups.Get(context.Background(), resourceKey, key)
+			_, err := client.ResourceActionGroups.Get(context.Background(), resourceKey, key)
 			exists, err := testAccExistsFromErr(err)
 			if err != nil {
 				return fmt.Errorf("checking that action group %s of %s was deleted: %w",

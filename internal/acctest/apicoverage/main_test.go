@@ -179,7 +179,7 @@ func TestWithoutDocs(t *testing.T) {
 // sentinelDoc matches the sentence of the package doc that gives the sentinels,
 // the least a run must read.
 var sentinelDoc = regexp.MustCompile(`fewer than (\d+) operations or (\d+) tags in the spec, ` +
-	`(\d+) SDK call sites, (\d+) generated client operations, (\d+) resources or ` +
+	`(\d+) SDK call sites, (\d+) SDK operations, (\d+) resources or ` +
 	`(\d+) data sources`)
 
 // TestDocGivesTheSentinels checks that the exit codes in the package doc give the
@@ -204,7 +204,7 @@ func TestDocGivesTheSentinels(t *testing.T) {
 		got = append(got, n)
 	}
 	least := defaultMinimums
-	want := []int{least.operations, least.tags, least.sdkCallSites, least.clientOperations,
+	want := []int{least.operations, least.tags, least.sdkCallSites, least.sdkOperations,
 		least.resources, least.dataSources}
 	if !slices.Equal(got, want) {
 		t.Errorf("the package doc gives the sentinels %v (operations, tags, SDK call sites, "+

@@ -4,17 +4,32 @@ import (
 	"context"
 	"net/http"
 
-	"github.com/permitio/permit-golang/pkg/models"
-	"github.com/permitio/permit-golang/pkg/permit"
+	permit "github.com/permitio/permit-golang/v2"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/apiclient"
 )
 
 type userAttributesClient struct {
 	client *permit.Client
 	// api sends the create, read and update requests, whose answers the provider
-	// decodes into AttributeRead: the SDK cannot decode an attribute of type object
-	// or object_array.
+	// decodes into AttributeRead itself, with its description and timestamps as the
+	// resource reports them.
 	api *apiclient.Client
+}
+
+// attributeCreate is the body that creates a resource attribute. The provider
+// sends the key, the type and the description always, the description "" when the
+// configuration has none.
+type attributeCreate struct {
+	Key         string `json:"key"`
+	Type        string `json:"type"`
+	Description string `json:"description"`
+}
+
+// attributeUpdate is the body that updates a resource attribute: its type and its
+// description, "" to clear the description.
+type attributeUpdate struct {
+	Type        string `json:"type"`
+	Description string `json:"description"`
 }
 
 // attributeURL returns the URL of the user attributes, or of the user attribute with
@@ -24,13 +39,14 @@ func (c *userAttributesClient) attributeURL(ident ...string) string {
 }
 
 func (c *userAttributesClient) Create(ctx context.Context, plan userAttributeModel) (userAttributeModel, error) {
-	attributeCreate := models.ResourceAttributeCreate{}
-	attributeCreate.SetKey(plan.Key.ValueString())
-	attributeCreate.SetType(models.AttributeType(plan.Type.ValueString()))
-	attributeCreate.SetDescription(plan.Description.ValueString())
+	body := attributeCreate{
+		Key:         plan.Key.ValueString(),
+		Type:        plan.Type.ValueString(),
+		Description: plan.Description.ValueString(),
+	}
 
 	var created AttributeRead
-	err := c.api.Do(ctx, http.MethodPost, c.attributeURL(), attributeCreate, &created)
+	err := c.api.Do(ctx, http.MethodPost, c.attributeURL(), body, &created)
 	if err != nil {
 		return userAttributeModel{}, err
 	}
@@ -47,16 +63,17 @@ func (c *userAttributesClient) Read(ctx context.Context, key string) (userAttrib
 }
 
 func (c *userAttributesClient) Delete(ctx context.Context, key string) error {
-	return c.client.Api.ResourceAttributes.Delete(ctx, UserKey, key)
+	return c.client.ResourceAttributes.Delete(ctx, UserKey, key)
 }
 
 func (c *userAttributesClient) Update(ctx context.Context, key string, plan userAttributeModel) (userAttributeModel, error) {
-	attributeUpdate := models.ResourceAttributeUpdate{}
-	attributeUpdate.SetType(models.AttributeType(plan.Type.ValueString()))
-	attributeUpdate.SetDescription(plan.Description.ValueString())
+	body := attributeUpdate{
+		Type:        plan.Type.ValueString(),
+		Description: plan.Description.ValueString(),
+	}
 
 	var updated AttributeRead
-	err := c.api.Do(ctx, http.MethodPatch, c.attributeURL(key), attributeUpdate, &updated)
+	err := c.api.Do(ctx, http.MethodPatch, c.attributeURL(key), body, &updated)
 	if err != nil {
 		return userAttributeModel{}, err
 	}

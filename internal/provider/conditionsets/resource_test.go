@@ -39,7 +39,7 @@ resource "permitio_user_set" "employees" {
   name        = "Employees"
   description = "Users employed by the company"
   conditions = jsonencode({
-    allOf = [{ allOf = [{ "subject.employed" = { equals = true } }] }]
+    allOf = [{ allOf = [{ "user.employed" = { equals = true } }] }]
   })
 }
 
@@ -48,7 +48,7 @@ resource "permitio_user_set" "interns" {
   name        = "Interns"
   description = "Employees on an internship"
   conditions = jsonencode({
-    allOf = [{ allOf = [{ "subject.role" = { equals = "intern" } }] }]
+    allOf = [{ allOf = [{ "user.role" = { equals = "intern" } }] }]
   })
   parent_id = permitio_user_set.employees.id
 }
@@ -78,7 +78,7 @@ resource "permitio_user_set" "engineers" {
   name        = "Engineers"
   description = "Users in engineering"
   conditions = jsonencode({
-    allOf = [{ allOf = [{ "subject.department" = { equals = "engineering" } }] }]
+    allOf = [{ allOf = [{ "user.department" = { equals = "engineering" } }] }]
   })
 }
 `,
@@ -88,7 +88,7 @@ resource "permitio_user_set" "engineers" {
 					resource.TestCheckResourceAttr(address, "name", "Engineers"),
 					resource.TestCheckResourceAttr(address, "description", "Users in engineering"),
 					resource.TestCheckResourceAttr(address, "conditions",
-						`{"allOf":[{"allOf":[{"subject.department":{"equals":"engineering"}}]}]}`),
+						`{"allOf":[{"allOf":[{"user.department":{"equals":"engineering"}}]}]}`),
 					resource.TestCheckNoResourceAttr(address, "resource"),
 					resource.TestCheckNoResourceAttr(address, "parent_id"),
 					resource.TestCheckResourceAttr(address, "organization_id",
@@ -97,22 +97,22 @@ resource "permitio_user_set" "engineers" {
 					resource.TestCheckResourceAttr(address, "environment_id",
 						mockpermit.EnvironmentID),
 					resource.TestCheckResourceAttr(parent, "conditions",
-						`{"allOf":[{"allOf":[{"subject.employed":{"equals":true}}]}]}`),
+						`{"allOf":[{"allOf":[{"user.employed":{"equals":true}}]}]}`),
 					resource.TestCheckResourceAttrPair(child, "parent_id", parent, "id"),
 					checkRequestsNamingParent(m, http.MethodPost, conditionSetsPath, parent,
 						`{"key": "employees", "name": "Employees", "type": "userset",
 						  "description": "Users employed by the company",
 						  "conditions": {"allOf": [{"allOf": [
-						    {"subject.employed": {"equals": true}}]}]}}`,
+						    {"user.employed": {"equals": true}}]}]}}`,
 						`{"key": "interns", "name": "Interns", "type": "userset",
 						  "description": "Employees on an internship",
 						  "conditions": {"allOf": [{"allOf": [
-						    {"subject.role": {"equals": "intern"}}]}]},
+						    {"user.role": {"equals": "intern"}}]}]},
 						  "parent_id": "`+parentIDToken+`"}`,
 						`{"key": "engineers", "name": "Engineers", "type": "userset",
 						  "description": "Users in engineering",
 						  "conditions": {"allOf": [{"allOf": [
-						    {"subject.department": {"equals": "engineering"}}]}]}}`,
+						    {"user.department": {"equals": "engineering"}}]}]}}`,
 					),
 				),
 			},
@@ -124,8 +124,8 @@ resource "permitio_user_set" "engineers" {
   description = "Senior users in engineering"
   conditions = jsonencode({
     allOf = [{ allOf = [
-      { "subject.department" = { equals = "engineering" } },
-      { "subject.level" = { equals = "senior" } },
+      { "user.department" = { equals = "engineering" } },
+      { "user.level" = { equals = "senior" } },
     ] }]
   })
   parent_id = permitio_user_set.employees.id
@@ -143,16 +143,16 @@ resource "permitio_user_set" "engineers" {
 					resource.TestCheckResourceAttr(address, "description",
 						"Senior users in engineering"),
 					resource.TestCheckResourceAttr(address, "conditions",
-						`{"allOf":[{"allOf":[{"subject.department":{"equals":"engineering"}},`+
-							`{"subject.level":{"equals":"senior"}}]}]}`),
+						`{"allOf":[{"allOf":[{"user.department":{"equals":"engineering"}},`+
+							`{"user.level":{"equals":"senior"}}]}]}`),
 					resource.TestCheckResourceAttrPair(address, "parent_id", parent, "id"),
 					resource.TestCheckResourceAttrPair(child, "parent_id", parent, "id"),
 					checkRequestsNamingParent(m, http.MethodPatch, conditionSetsPath+"/engineers",
 						parent,
 						`{"name": "Senior engineers", "description": "Senior users in engineering",
 						  "conditions": {"allOf": [{"allOf": [
-						    {"subject.department": {"equals": "engineering"}},
-						    {"subject.level": {"equals": "senior"}}]}]},
+						    {"user.department": {"equals": "engineering"}},
+						    {"user.level": {"equals": "senior"}}]}]},
 						  "parent_id": "`+parentIDToken+`"}`),
 					m.CheckRequests(http.MethodPatch, conditionSetsPath+"/employees"),
 					m.CheckRequests(http.MethodPatch, conditionSetsPath+"/interns"),
@@ -179,24 +179,24 @@ func TestUserSetConditionsJSON(t *testing.T) {
     {
       "allOf": [
         { "allOf": [
-          { "subject.team": { "equals": "review" } },
-          { "subject.level": { "equals": 18.0 } },
-          { "subject.id": { "equals": 9007199254740993 } }
+          { "user.team": { "equals": "review" } },
+          { "user.level": { "equals": 18.0 } },
+          { "user.id": { "equals": 9007199254740993 } }
         ] }
       ]
     }
   EOT`
 	const heredocValue = "{\n  \"allOf\": [\n    { \"allOf\": [\n" +
-		"      { \"subject.team\": { \"equals\": \"review\" } },\n" +
-		"      { \"subject.level\": { \"equals\": 18.0 } },\n" +
-		"      { \"subject.id\": { \"equals\": 9007199254740993 } }\n" +
+		"      { \"user.team\": { \"equals\": \"review\" } },\n" +
+		"      { \"user.level\": { \"equals\": 18.0 } },\n" +
+		"      { \"user.id\": { \"equals\": 9007199254740993 } }\n" +
 		"    ] }\n  ]\n}\n"
 	const (
-		sentConditions = `{"allOf": [{"allOf": [{"subject.team": {"equals": "review"}},
-			{"subject.level": {"equals": 18.0}},
-			{"subject.id": {"equals": 9007199254740993}}]}]}`
-		storedConditions = `{"allOf":[{"allOf":[{"subject.team":{"equals":"review"}},` +
-			`{"subject.level":{"equals":18.0}},{"subject.id":{"equals":9007199254740993}}]}]}`
+		sentConditions = `{"allOf": [{"allOf": [{"user.team": {"equals": "review"}},
+			{"user.level": {"equals": 18.0}},
+			{"user.id": {"equals": 9007199254740993}}]}]}`
+		storedConditions = `{"allOf":[{"allOf":[{"user.team":{"equals":"review"}},` +
+			`{"user.level":{"equals":18.0}},{"user.id":{"equals":9007199254740993}}]}]}`
 		createBody = `{"key": "reviewers", "name": "Reviewers", "type": "userset",
 			"description": "Users who review", "conditions": ` + sentConditions + `}`
 		renamedBody = `{"name": "Document reviewers", "description": "Users who review",
@@ -257,13 +257,13 @@ func TestImportedUserSetHeredocConditions(t *testing.T) {
 	m := mockpermit.New(t, mockpermit.ConditionSets)
 	const (
 		address    = "permitio_user_set.reviewers"
-		conditions = `{"allOf": [{"allOf": [{"subject.team": {"equals": "review"}}]}]}`
+		conditions = `{"allOf": [{"allOf": [{"user.team": {"equals": "review"}}]}]}`
 		config     = `
 resource "permitio_user_set" "reviewers" {
   key  = "reviewers"
   name = "Reviewers"
   conditions = <<-EOT
-    { "allOf": [ { "allOf": [ { "subject.team": { "equals": "review" } } ] } ] }
+    { "allOf": [ { "allOf": [ { "user.team": { "equals": "review" } } ] } ] }
   EOT
 }
 `
@@ -312,7 +312,7 @@ func TestUserSetDescription(t *testing.T) {
 	const (
 		reviewers  = "permitio_user_set.reviewers"
 		staff      = "permitio_user_set.staff"
-		conditions = `{"allOf": [{"allOf": [{"subject.employed": {"equals": true}}]}]}`
+		conditions = `{"allOf": [{"allOf": [{"user.employed": {"equals": true}}]}]}`
 	)
 	config := func(reviewersDescription, staffDescription string) string {
 		return userSetDescriptionConfig("reviewers", reviewersDescription) +
@@ -413,7 +413,7 @@ resource "permitio_user_set" %[1]q {
   name = %[1]q
   %[2]s
   conditions = jsonencode({
-    allOf = [{ allOf = [{ "subject.employed" = { equals = true } }] }]
+    allOf = [{ allOf = [{ "user.employed" = { equals = true } }] }]
   })
 }
 `, key, argument)
@@ -436,7 +436,7 @@ func TestUserSetParentRemovalDetachesIt(t *testing.T) {
 	}
 	internsBody := func(parentID string) string {
 		return `{"name": "Interns", "description": "Employees on an internship",
-			"conditions": {"allOf": [{"allOf": [{"subject.role": {"equals": "intern"}}]}]},
+			"conditions": {"allOf": [{"allOf": [{"user.role": {"equals": "intern"}}]}]},
 			"parent_id": ` + parentID + `}`
 	}
 	parentID := `"` + mockpermit.ObjectID(1) + `"`
@@ -524,7 +524,7 @@ resource "permitio_user_set" "employees" {
   key  = "employees"
   name = "Employees"
   conditions = jsonencode({
-    allOf = [{ allOf = [{ "subject.employed" = { equals = true } }] }]
+    allOf = [{ allOf = [{ "user.employed" = { equals = true } }] }]
   })
 }
 
@@ -532,7 +532,7 @@ resource "permitio_user_set" "interns" {
   key  = %q
   name = "Interns"
   conditions = jsonencode({
-    allOf = [{ allOf = [{ "subject.role" = { equals = "intern" } }] }]
+    allOf = [{ allOf = [{ "user.role" = { equals = "intern" } }] }]
   })
   %s
 }
@@ -996,7 +996,7 @@ resource "permitio_user_set" "reviewers" {
   key  = "reviewers"
   name = "Reviewers"
   conditions = jsonencode({
-    allOf = [{ allOf = [{ "subject.role" = { equals = "reviewer" } }] }]
+    allOf = [{ allOf = [{ "user.role" = { equals = "reviewer" } }] }]
   })
 }
 `
@@ -1014,7 +1014,7 @@ resource "permitio_resource_set" "wrong" {
   name     = "Reviewers"
   resource = permitio_resource.document.key
   conditions = jsonencode({
-    allOf = [{ allOf = [{ "subject.role" = { equals = "reviewer" } }] }]
+    allOf = [{ allOf = [{ "user.role" = { equals = "reviewer" } }] }]
   })
 }
 `
@@ -1066,7 +1066,7 @@ resource "permitio_user_set" "reviewers" {
   name     = "Reviewers"
   resource = "document"
   conditions = jsonencode({
-    allOf = [{ allOf = [{ "subject.team" = { equals = "review" } }] }]
+    allOf = [{ allOf = [{ "user.team" = { equals = "review" } }] }]
   })
 }
 `,
@@ -1096,7 +1096,7 @@ resource %q "reviewers" {
 		return regexp.MustCompile(`(?s)Conditions must be a JSON object.*conditions is\s+` +
 			kind + `,\s+not a JSON object`)
 	}
-	const list = `jsonencode([{ "subject.team" = { equals = "review" } }])`
+	const list = `jsonencode([{ "user.team" = { equals = "review" } }])`
 
 	steps := []resource.TestStep{
 		{
@@ -1111,7 +1111,7 @@ resource %q "reviewers" {
 		},
 	}
 	for kind, conditions := range map[string]string{
-		"a string":  `jsonencode("subject.team")`,
+		"a string":  `jsonencode("user.team")`,
 		"a number":  `"18"`,
 		"a boolean": `"true"`,
 		"null":      `"null"`,
@@ -1154,7 +1154,7 @@ func TestUserSetStateWithResourceUpgrades(t *testing.T) {
 		"key":             "reviewers",
 		"name":            "Reviewers",
 		"description":     "Users who review documents",
-		"conditions":      `{"allOf":[{"allOf":[{"subject.team":{"equals":"review"}}]}]}`,
+		"conditions":      `{"allOf":[{"allOf":[{"user.team":{"equals":"review"}}]}]}`,
 	}
 	saved := map[string]any{"resource": "document", "parent_id": nil}
 	want := map[string]tftypes.Value{"parent_id": tftypes.NewValue(tftypes.String, nil)}

@@ -44,7 +44,7 @@ operations:
   update_organization_member: {status: excluded, reason: account-admin}
   # API Keys
   get_environment_api_key: {status: covered, surface: [data.permitio_environment_api_key], calls: ["api_keys.readEnvironmentKey (HTTP)"]}
-  get_api_key_scope: {status: covered, surface: [provider], calls: [APIKeysApiService.GetApiKeyScope]}
+  get_api_key_scope: {status: covered, surface: [provider], calls: ["provider.resolveAPIKeyScope (HTTP)"]}
   list_api_keys: {status: excluded, reason: account-admin}
   create_api_key: {status: covered, surface: [permitio_api_key], calls: ["api_keys.create (HTTP)"]}
   get_api_key: {status: covered, surface: [permitio_api_key], calls: ["api_keys.read (HTTP)"]}
@@ -110,15 +110,15 @@ operations:
   delete_resource_action: {status: inline, surface: [permitio_resource.actions]}
   update_resource_action: {status: inline, surface: [permitio_resource.actions]}
   # Resource Attributes
-  list_resource_attributes: {status: equivalent, surface: [permitio_user_attribute, data.permitio_user_attribute], reason: list-variant}
-  create_resource_attribute: {status: covered, surface: [permitio_user_attribute], calls: ["user_attributes.Create (HTTP)"]}
-  get_resource_attribute: {status: covered, surface: [permitio_user_attribute, data.permitio_user_attribute], calls: ["user_attributes.Read (HTTP)"]}
-  delete_resource_attribute: {status: covered, surface: [permitio_user_attribute], calls: [ResourceAttributes.Delete]}
-  update_resource_attribute: {status: covered, surface: [permitio_user_attribute], calls: ["user_attributes.Update (HTTP)"]}
+  list_resource_attributes: {status: equivalent, surface: [permitio_user_attribute, data.permitio_user_attribute, permitio_tenant_attribute, data.permitio_tenant_attribute], reason: list-variant}
+  create_resource_attribute: {status: covered, surface: [permitio_user_attribute, permitio_tenant_attribute], calls: ["user_attributes.Create (HTTP)", "tenant_attributes.Create (HTTP)"]}
+  get_resource_attribute: {status: covered, surface: [permitio_user_attribute, data.permitio_user_attribute, permitio_tenant_attribute, data.permitio_tenant_attribute], calls: ["user_attributes.Read (HTTP)", "tenant_attributes.Read (HTTP)"]}
+  delete_resource_attribute: {status: covered, surface: [permitio_user_attribute, permitio_tenant_attribute], calls: [ResourceAttributes.Delete, "tenant_attributes.Delete (HTTP)"]}
+  update_resource_attribute: {status: covered, surface: [permitio_user_attribute, permitio_tenant_attribute], calls: ["user_attributes.Update (HTTP)", "tenant_attributes.Update (HTTP)"]}
   # Resource Relations
   list_resource_relations: {status: equivalent, surface: [permitio_relation], reason: list-variant}
-  create_resource_relation: {status: covered, surface: [permitio_relation], calls: [ResourceRelations.Create]}
-  get_resource_relation: {status: covered, surface: [permitio_relation], calls: [ResourceRelations.Get]}
+  create_resource_relation: {status: covered, surface: [permitio_relation], calls: ["relations.Create (HTTP)"]}
+  get_resource_relation: {status: covered, surface: [permitio_relation], calls: ["relations.Read (HTTP)"]}
   delete_resource_relation: {status: covered, surface: [permitio_relation], calls: [ResourceRelations.Delete]}
   # Resource Roles
   list_resource_roles: {status: equivalent, surface: [permitio_role, data.permitio_role], reason: list-variant}
@@ -177,16 +177,16 @@ operations:
   replace_user: {status: equivalent, surface: [permitio_user], reason: alternate-form}
   delete_user: {status: covered, surface: [permitio_user], calls: ["users.delete (HTTP)"]}
   update_user: {status: covered, surface: [permitio_user], calls: ["users.update (HTTP)"]}
-  assign_role_to_user: {status: covered, surface: [permitio_role_assignment, permitio_resource_instance_role_assignment], calls: [Users.AssignResourceRole, Users.AssignRole]}
-  unassign_role_from_user: {status: covered, surface: [permitio_role_assignment, permitio_resource_instance_role_assignment], calls: [Users.UnassignResourceRole, Users.UnassignRole]}
+  assign_role_to_user: {status: covered, surface: [permitio_role_assignment, permitio_resource_instance_role_assignment], calls: [Users.AssignRole]}
+  unassign_role_from_user: {status: covered, surface: [permitio_role_assignment, permitio_resource_instance_role_assignment], calls: [Users.UnassignRole]}
   # Tenants
   list_tenant_users: {status: excluded, reason: runtime-data}
   add_user_to_tenant: {status: excluded, reason: runtime-data}
   list_tenants: {status: equivalent, surface: [permitio_tenant], reason: list-variant}
-  create_tenant: {status: covered, surface: [permitio_tenant], calls: [Tenants.Create]}
-  get_tenant: {status: covered, surface: [permitio_tenant, permitio_group_resource_instance_role_assignment, permitio_group], calls: [Tenants.Get, "groups.tenantKey (HTTP)"]}
+  create_tenant: {status: covered, surface: [permitio_tenant], calls: ["tenants.Create (HTTP)"]}
+  get_tenant: {status: covered, surface: [permitio_tenant, permitio_group_resource_instance_role_assignment, permitio_group], calls: [Tenants.Get, "tenants.Read (HTTP)", "groups.tenantKey (HTTP)"]}
   delete_tenant: {status: covered, surface: [permitio_tenant], calls: [Tenants.Delete]}
-  update_tenant: {status: covered, surface: [permitio_tenant], calls: [Tenants.Update]}
+  update_tenant: {status: covered, surface: [permitio_tenant], calls: ["tenants.Update (HTTP)"]}
   delete_tenant_user: {status: excluded, reason: runtime-data}
   # Role Assignments
   list_role_assignments_detailed: {status: equivalent, surface: [permitio_role_assignment, permitio_resource_instance_role_assignment], reason: list-variant}
@@ -196,7 +196,7 @@ operations:
   bulk_assign_role: {status: equivalent, surface: [permitio_role_assignment, permitio_resource_instance_role_assignment], reason: bulk-variant}
   bulk_unassign_role: {status: equivalent, surface: [permitio_role_assignment, permitio_resource_instance_role_assignment], reason: bulk-variant}
   # Condition Set Rules
-  list_set_permissions: {status: covered, surface: [permitio_condition_set_rule], calls: [ConditionSets.ListSetPermissions]}
+  list_set_permissions: {status: covered, surface: [permitio_condition_set_rule], calls: [ConditionSetRules.List]}
   assign_set_permissions: {status: covered, surface: [permitio_condition_set_rule], calls: ["conditionset_rules.Create (HTTP)"]}
   unassign_set_permissions: {status: covered, surface: [permitio_condition_set_rule], calls: ["conditionset_rules.Delete (HTTP)"]}
   # Resource Instances
@@ -221,13 +221,13 @@ operations:
   bulk_replace_resource_instances: {status: equivalent, surface: [permitio_resource_instance], reason: bulk-variant}
   bulk_delete_resource_instances: {status: equivalent, surface: [permitio_resource_instance], reason: bulk-variant}
   # Email Configurations
-  get_email_configuration: {status: excluded, reason: deferred, note: "Deferred until a user asks for it: the API has no delete for it."}
-  create_or_update_email_configuration: {status: excluded, reason: deferred, note: "Deferred until a user asks for it: the API has no delete for it."}
+  get_email_configuration: {status: covered, surface: [permitio_email_configuration], calls: ["email_configurations.read (HTTP)"]}
+  create_or_update_email_configuration: {status: covered, surface: [permitio_email_configuration], calls: ["email_configurations.upsert (HTTP)"]}
   send_test_email: {status: excluded, reason: imperative}
   # Email Templates
-  list_templates: {status: excluded, reason: deferred, note: "Deferred until a user asks for it: the API has no create or delete for a template, only an update of each type's."}
-  get_template_by_type: {status: excluded, reason: deferred, note: "Deferred until a user asks for it: the API has no create or delete for a template, only an update of each type's."}
-  update_template_by_type: {status: excluded, reason: deferred, note: "Deferred until a user asks for it: the API has no create or delete for a template, only an update of each type's."}
+  list_templates: {status: equivalent, surface: [permitio_email_template, data.permitio_email_template], reason: list-variant}
+  get_template_by_type: {status: covered, surface: [permitio_email_template, data.permitio_email_template], calls: ["email_templates.read (HTTP)"]}
+  update_template_by_type: {status: covered, surface: [permitio_email_template], calls: ["email_templates.write (HTTP)"]}
   send_test_email_by_type: {status: excluded, reason: imperative}
   # Relationship tuples
   list_relationship_tuples_detailed: {status: equivalent, surface: [permitio_relationship_tuple], reason: list-variant}
@@ -350,14 +350,24 @@ operations:
 # error contains, and why. A failure that matches no entry is a finding, and so is
 # an entry that no longer matches a failure, so fix the entry when the SDK or the
 # spec changes. Every field is needed, and a variant of a model is listed once.
+# The decode check decodes each list's fixtures into the SDK's item model. A list
+# can arrive as a bare array of the item, which cannot decode into a single item
+# value; the SDK reads that form through its Page handling, so the failure is
+# expected and allowed here.
 known_decode_failures:
-  - variant: ResponseListRoleAssignmentsV2FactsProjIdEnvIdRoleAssignmentsGet as PaginatedResult_RoleAssignmentRead_
-    models: ['*models.ResponseListRoleAssignmentsV2FactsProjIdEnvIdRoleAssignmentsGet']
-    error: data failed to match schemas in anyOf
-    note: The SDK's model has no paginated form. The API sends it only when asked
-      with include_total_count, which the SDK cannot send.
-  - variant: ResponseListRoleAssignmentsV2FactsProjIdEnvIdRoleAssignmentsGet as PaginatedResult_RoleAssignmentDetailedRead_
-    models: ['*models.ResponseListRoleAssignmentsV2FactsProjIdEnvIdRoleAssignmentsGet']
-    error: data failed to match schemas in anyOf
-    note: The SDK's model has no paginated form. The API sends it only when asked
-      with include_total_count, which the SDK cannot send.
+  - variant: RoleAssignmentRead as array of RoleAssignmentRead
+    models: ['models.RoleAssignmentRead']
+    error: 'json: cannot unmarshal array into Go value of type models.RoleAssignmentRead'
+    note: list_role_assignments can return a bare array of RoleAssignmentRead. The SDK's
+      RoleAssignments.List reads that array, or the paginated object, through its Page
+      handling into Page.Data; the decode check models the response as the item type, so
+      the array does not decode into a single value, but the SDK itself reads it correctly.
+  - variant: RoleAssignmentRead as array of RoleAssignmentDetailedRead
+    models: ['models.RoleAssignmentRead']
+    error: 'json: cannot unmarshal array into Go value of type models.RoleAssignmentRead'
+    note: the anyOf of list_role_assignments also offers a bare array of
+      RoleAssignmentDetailedRead, the detailed form the route returns with detailed=true.
+      The provider reads the non-detailed form into RoleAssignmentRead; the SDK's
+      RoleAssignments.ListDetailed reads the detailed form into RoleAssignmentDetailedRead
+      on /role_assignments/detailed, so the detailed array not decoding into
+      RoleAssignmentRead is expected.

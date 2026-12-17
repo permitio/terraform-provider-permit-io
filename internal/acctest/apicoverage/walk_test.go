@@ -6,6 +6,8 @@ import (
 	"go/parser"
 	"go/token"
 	"go/types"
+	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -18,14 +20,14 @@ import (
 	providerschema "github.com/hashicorp/terraform-plugin-framework/provider/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	resourceschema "github.com/hashicorp/terraform-plugin-framework/resource/schema"
-	"github.com/permitio/permit-golang/pkg/models"
+	"github.com/permitio/permit-golang/v2/models"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/proxy_configs"
 	"golang.org/x/tools/go/packages"
 )
 
 // TestGatherFacts walks the provider in this module and checks what it finds for a
-// call of each kind: an SDK Api method, an operation of the SDK's generated
-// client, and a request the provider builds itself.
+// call of each kind: a method of the SDK client's service, and a request the
+// provider builds itself, including the API key scope the provider reads itself.
 func TestGatherFacts(t *testing.T) {
 	f, err := gatherFacts("../../..")
 	if err != nil {
@@ -49,8 +51,8 @@ func TestGatherFacts(t *testing.T) {
 		routes []route
 	}{
 		{
-			call: "Tenants.Update", pkg: "tenants", sdk: true,
-			routes: []route{{"PATCH", "/v2/facts/{proj_id}/{env_id}/tenants/{tenant_id}"}},
+			call: "Tenants.Delete", pkg: "tenants", sdk: true,
+			routes: []route{{"DELETE", "/v2/facts/{proj_id}/{env_id}/tenants/{tenant_id}"}},
 		},
 		{
 			call: "ProxyConfigs.Delete", pkg: "proxy_configs", sdk: true,
@@ -59,7 +61,7 @@ func TestGatherFacts(t *testing.T) {
 			},
 		},
 		{
-			call: "APIKeysApiService.GetApiKeyScope", pkg: ".", sdk: true,
+			call: scopeCall, pkg: ".",
 			routes: []route{{"GET", "/v2/api-key/scope"}},
 		},
 		{
@@ -99,9 +101,9 @@ func TestGatherFacts(t *testing.T) {
 	}
 
 	tenant := route{"GET", "/v2/facts/{proj_id}/{env_id}/tenants/{tenant_id}"}.key()
-	wantTenant := []reflect.Type{reflect.TypeFor[*models.TenantRead]()}
+	wantTenant := []reflect.Type{reflect.TypeFor[models.TenantRead]()}
 	if got := f.models[tenant]; !slices.Equal(got, wantTenant) {
-		t.Errorf("the tenant read decodes into %v, want %v", got, wantTenant)
+		t.Errorf("the tenant read decodes into %v, want the SDK's %v", got, wantTenant)
 	}
 	proxyConfig := route{"GET", "/v2/facts/{proj_id}/{env_id}/proxy_configs/{proxy_config_id}"}
 	wantProxyConfig := []reflect.Type{reflect.TypeFor[*proxy_configs.ProxyConfigRead]()}
@@ -210,143 +212,71 @@ func TestResponseModels(t *testing.T) {
 	})
 }
 
-// loadWalkTestdata loads testdata/walk, and the SDK's packages when withSDK is
-// true.
-func loadWalkTestdata(t *testing.T, withSDK bool) (*packages.Package, []*packages.Package) {
+// loadWalkTestdata loads the testdata/walk fixture and the SDK's operation
+// registry, and builds the SDK index the walk reads.
+func loadWalkTestdata(t *testing.T) (*packages.Package, *sdkIndex) {
 	t.Helper()
 	cfg := &packages.Config{
 		Mode: packages.NeedName | packages.NeedFiles | packages.NeedSyntax |
 			packages.NeedTypes | packages.NeedTypesInfo,
 		Dir: "testdata/walk",
 	}
-	patterns := []string{"."}
-	if withSDK {
-		patterns = append(patterns, sdkPackages)
-	}
-	pkgs, err := packages.Load(cfg, patterns...)
+	pkgs, err := packages.Load(cfg, ".", sdkRestPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var walked *packages.Package
-	var sdk []*packages.Package
+	var walked, restPkg *packages.Package
 	for _, pkg := range pkgs {
 		if len(pkg.Errors) > 0 {
 			t.Fatalf("loading %s: %v", pkg.PkgPath, pkg.Errors)
 		}
-		if strings.HasPrefix(pkg.PkgPath, sdkModule+"/") {
-			sdk = append(sdk, pkg)
+		if pkg.PkgPath == sdkRestPath {
+			restPkg = pkg
 		} else {
 			walked = pkg
 		}
 	}
-	if walked == nil || withSDK != (len(sdk) > 0) {
-		t.Fatalf("loaded %d packages, %d of the SDK", len(pkgs), len(sdk))
+	if walked == nil || restPkg == nil {
+		t.Fatalf("loaded %d packages, want the fixture and %s", len(pkgs), sdkRestPath)
+	}
+	sdk, err := newSDKIndex(restPkg)
+	if err != nil {
+		t.Fatal(err)
 	}
 	return walked, sdk
 }
 
-// TestWalkPackage walks testdata/walk with a resolver that knows no SDK source, so
-// no SDK call but an operation of the generated client can be followed to the
-// requests it sends.
+// TestWalkPackage walks the testdata/walk fixture against the real SDK: a service
+// method called directly becomes an SDK call named <field>.Method with the routes
+// of the operations the SDK's map gives it, net/http and apiclient requests become
+// HTTP calls, a service method or apiclient request used as a value is a finding,
+// since the requests it sends cannot be told, and a service method the operation map
+// does not list is a finding too.
 func TestWalkPackage(t *testing.T) {
-	pkg, _ := loadWalkTestdata(t, false)
-	scope := route{"GET", "/v2/api-key/scope"}
-	clientRoutes := map[string]route{"APIKeysApiService.GetApiKeyScope": scope}
+	pkg, sdk := loadWalkTestdata(t)
 
-	sites, problems := walkPackage(pkg, ".", newSDKResolver(nil), clientRoutes)
+	sites, problems := walkPackage(pkg, ".", sdk)
 
-	noSource := ", so the requests it sends cannot be told"
+	notCalled := " is used but not called directly, so its requests cannot be told"
 	want := []string{
-		"testdata/walk/walk.go:23:12: found no request that Tenants.Get sends in the SDK's source",
-		"testdata/walk/walk.go:37:12: apicoverage did not load the source of " +
-			"permit.Client.SyncUser" + noSource,
-		"testdata/walk/walk.go:42:12: permit.PermitInterface.SyncUser is called through an " +
-			"interface" + noSource,
-		"testdata/walk/walk.go:47:9: apicoverage did not load the source of " +
-			"permit.Client.Check" + noSource,
-		"testdata/walk/walk.go:56:12: apicoverage did not load the source of " +
-			"config.PermitContextFactory" + noSource,
-		"testdata/walk/walk.go:28:20: Delete is used but not called directly, so its requests " +
-			"cannot be told",
-		"testdata/walk/walk.go:71:9: Do is used but not called directly, so its requests " +
-			"cannot be told",
+		"testdata/walk/walk.go:45:6: the provider calls RoleAssignments.WaitForSync, which the " +
+			"SDK's operation map does not list, so the requests it sends cannot be told; add it " +
+			"to the SDK's operation map, or stop calling it",
+		"testdata/walk/walk.go:20:20: Delete" + notCalled,
+		"testdata/walk/walk.go:39:9: Do" + notCalled,
 	}
 	if !slices.Equal(problems, want) {
 		t.Errorf("problems = %q, want %q", problems, want)
 	}
-	if len(sites) != 4 || !strings.HasSuffix(sites[0].call, "/walk.send (HTTP)") ||
-		sites[0].sdk || sites[1].call != "APIKeysApiService.GetApiKeyScope" ||
-		!slices.Equal(sites[1].routes, []route{scope}) ||
-		!strings.HasSuffix(sites[2].call, "/walk.listThings (HTTP)") ||
-		sites[3].call != sites[2].call || sites[2].sdk || sites[3].sdk {
-		t.Errorf("sites = %+v, want the net/http request in send, the scope operation, "+
-			"once for the operation and its request's Execute, and the two requests "+
-			"listThings sends through apiclient", sites)
-	}
-}
-
-// TestWalkPackageWithSDK walks testdata/walk with the SDK's source, so each SDK
-// call is followed through it to the requests it sends, leaving out the API key
-// scope request the SDK sends to load a client's context lazily.
-func TestWalkPackageWithSDK(t *testing.T) {
-	pkg, sdk := loadWalkTestdata(t, true)
-	var client *packages.Package
-	for _, p := range sdk {
-		if p.PkgPath == sdkClientPath {
-			client = p
-		}
-	}
-	clientRoutes, err := indexClient(client)
-	if err != nil {
-		t.Fatal(err)
-	}
-	resolver := newSDKResolver(sdk)
-	if err := resolver.knowsLazyContextLoad(); err != nil {
-		t.Error(err)
-	}
-
-	sites, problems := walkPackage(pkg, ".", resolver, clientRoutes)
-
-	want := []string{
-		"testdata/walk/walk.go:42:12: permit.PermitInterface.SyncUser is called through an " +
-			"interface, so the requests it sends cannot be told",
-		"testdata/walk/walk.go:47:9: permit.Client.Check sends requests of its own with " +
-			"net/http, which are no operations of the SDK's generated client, so they cannot " +
-			"be told",
-		"testdata/walk/walk.go:28:20: Delete is used but not called directly, so its requests " +
-			"cannot be told",
-		"testdata/walk/walk.go:71:9: Do is used but not called directly, so its requests " +
-			"cannot be told",
-	}
-	if !slices.Equal(problems, want) {
-		t.Errorf("problems = %q, want %q", problems, want)
-	}
-	users := "/v2/facts/{proj_id}/{env_id}/users"
-	scope := []route{{"GET", "/v2/api-key/scope"}}
-	wantRoutes := map[string][]route{
-		"Tenants.Get": {{"GET", "/v2/facts/{proj_id}/{env_id}/tenants/{tenant_id}"}},
-		"permit.Client.SyncUser": {
-			{"POST", users}, {"GET", users + "/{user_id}"}, {"PATCH", users + "/{user_id}"},
-		},
-		"APIKeysApiService.GetApiKeyScope": scope,
-		"config.PermitContextFactory":      scope,
-	}
-	got := map[string][]route{}
-	for _, site := range sites {
-		if site.sdk {
-			got[site.call] = site.routes
-		}
-	}
-	if !reflect.DeepEqual(got, wantRoutes) || len(sites) != len(wantRoutes)+3 {
-		t.Errorf("SDK call sites %v of %d sites, want %v, the net/http request and the "+
-			"two apiclient requests", got, len(sites), wantRoutes)
-	}
-}
-
-func TestKnowsLazyContextLoad(t *testing.T) {
-	err := newSDKResolver(nil).knowsLazyContextLoad()
-	if err == nil || !strings.Contains(err.Error(), "the SDK has no "+lazyContextLoad) {
-		t.Errorf("error = %v, want one that names %s", err, lazyContextLoad)
+	tenant := []route{{"GET", "/v2/facts/{proj_id}/{env_id}/tenants/{tenant_id}"}}
+	if len(sites) != 4 ||
+		sites[0].call != "Tenants.Get" || !sites[0].sdk ||
+		!slices.Equal(sites[0].routes, tenant) ||
+		!strings.HasSuffix(sites[1].call, "/walk.send (HTTP)") || sites[1].sdk ||
+		!strings.HasSuffix(sites[2].call, "/walk.listThings (HTTP)") || sites[2].sdk ||
+		sites[3].call != sites[2].call || sites[3].sdk {
+		t.Errorf("sites = %+v, want the Tenants.Get service call, the net/http request in "+
+			"send, and the two requests listThings sends through apiclient", sites)
 	}
 }
 
@@ -360,9 +290,8 @@ func TestAttachMockRoutes(t *testing.T) {
 			routes: []route{{"GET", "/v2/things"}}},
 		{position: "a.go:3:1", call: "things.send (HTTP)"},
 		{position: "a.go:4:1", call: "things.other (HTTP)"},
-		{position: "a.go:5:1", call: "APIKeysApiService.GetApiKeyScope", sdk: true,
-			routes: []route{scope}},
-		{position: "a.go:6:1", call: "ThingsApiService.DeleteThing", sdk: true,
+		{position: "a.go:5:1", call: scopeCall},
+		{position: "a.go:6:1", call: "Resources.Delete", sdk: true,
 			routes: []route{thing}},
 	}
 	mockRoutes := map[string][]route{
@@ -374,12 +303,12 @@ func TestAttachMockRoutes(t *testing.T) {
 	problems := attachMockRoutes(sites, mockRoutes, scope)
 
 	want := []string{
-		"a.go:2:1: mockpermit serves Things.List on GET /v2/things/all, but the SDK's source " +
-			"sends GET /v2/things",
+		"a.go:2:1: mockpermit serves Things.List on GET /v2/things/all, but the SDK sends " +
+			"GET /v2/things",
 		"a.go:4:1: mockpermit has no route for things.other (HTTP), so the request it sends " +
 			"is unknown",
-		"a.go:6:1: mockpermit has no route for ThingsApiService.DeleteThing, so the offline " +
-			"tests cannot serve it; add one to its route table",
+		"a.go:6:1: mockpermit has no route for Resources.Delete, so the offline tests cannot " +
+			"serve it; add one to its route table",
 	}
 	if !slices.Equal(problems, want) {
 		t.Errorf("problems = %q, want %q", problems, want)
@@ -390,8 +319,10 @@ func TestAttachMockRoutes(t *testing.T) {
 	if !slices.Equal(sites[2].routes, []route{thing}) {
 		t.Errorf("the HTTP call's routes = %v, want mockpermit's %v", sites[2].routes, thing)
 	}
-	if !slices.Equal(sites[4].wire, []route{scope}) {
-		t.Errorf("the scope call's wire routes = %v, want %v", sites[4].wire, scope)
+	if !slices.Equal(sites[4].wire, []route{scope}) || !slices.Equal(sites[4].routes,
+		[]route{scope}) {
+		t.Errorf("the scope call's wire %v and routes %v, want %v", sites[4].wire,
+			sites[4].routes, scope)
 	}
 }
 
@@ -519,57 +450,86 @@ func TestReadMockRoutes(t *testing.T) {
 	}
 }
 
-// clientSource declares an operation as the SDK's generated client does.
-const clientSource = `package openapi
+// registrySource declares an operation registry as the SDK does, with Method and
+// Route as string literals so it type-checks without an importer.
+const registrySource = `package rest
 
-type ThingsApiService struct{}
-
-type ApiGetThingRequest struct {
-	ApiService *ThingsApiService
+type Op struct {
+	ID            string
+	Method        string
+	Route         string
+	ResponseModel string
+	MaxPerPage    int
 }
 
-func dynamic() string { return "GET" }
-
-func (a *ThingsApiService) GetThing() ApiGetThingRequest {
-	return ApiGetThingRequest{ApiService: a}
-}
-
-func (a *ThingsApiService) GetThingExecute(r ApiGetThingRequest) error {
-	var (
-		localVarHTTPMethod = "GET"
-	)
-	localBasePath := ""
-	localVarPath := localBasePath + "/v2/things/{thing_id}"
-	_, _ = localVarHTTPMethod, localVarPath
-	return nil
+var defaultOps = []Op{
+	{ID: "get_thing", Method: "GET", Route: "/v2/things/{thing_id}", ResponseModel: "ThingRead"},
+	{ID: "list_things", Method: "GET", Route: "/v2/things", ResponseModel: "ThingRead",
+		MaxPerPage: 100},
+	{ID: "noop", Method: "POST", Route: "/v2/things"},
 }
 `
 
-func TestIndexClient(t *testing.T) {
-	routes, err := indexClient(checkSource(t, clientSource))
+func TestIndexRegistry(t *testing.T) {
+	ops, err := indexRegistry(checkSource(t, registrySource))
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]route{"ThingsApiService.GetThing": {"GET", "/v2/things/{thing_id}"}}
-	if !reflect.DeepEqual(routes, want) {
-		t.Errorf("routes = %v, want %v", routes, want)
+	want := map[string]sdkOp{
+		"get_thing":   {route: route{"GET", "/v2/things/{thing_id}"}, responseModel: "ThingRead"},
+		"list_things": {route: route{"GET", "/v2/things"}, responseModel: "ThingRead"},
+		"noop":        {route: route{"POST", "/v2/things"}},
+	}
+	if !reflect.DeepEqual(ops, want) {
+		t.Errorf("ops = %v, want %v", ops, want)
 	}
 
-	for name, source := range map[string]string{
-		"a method that is not a constant": strings.Replace(clientSource,
-			`localVarHTTPMethod = "GET"`, "localVarHTTPMethod = dynamic()", 1),
-		"a path that is not a literal": strings.Replace(clientSource,
-			`localBasePath + "/v2/things/{thing_id}"`, "localBasePath + dynamic()", 1),
-	} {
-		t.Run(name, func(t *testing.T) {
-			_, err := indexClient(checkSource(t, source))
-			want := "ThingsApiService.GetThingExecute: found no localVarHTTPMethod constant " +
-				"and localVarPath literal"
-			if err == nil || err.Error() != want {
-				t.Errorf("error = %v, want %q", err, want)
-			}
-		})
+	t.Run("no Op literals is an error", func(t *testing.T) {
+		_, err := indexRegistry(checkSource(t, "package rest\n"))
+		if err == nil || !strings.Contains(err.Error(), "no longer declares its operations") {
+			t.Errorf("error = %v, want one about the operation registry", err)
+		}
+	})
+}
+
+func TestReadOperationMap(t *testing.T) {
+	path := filepath.Join(t.TempDir(), operationMapFile)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
 	}
+	const data = `{"methods":{"TenantsService.Get":["get_tenant"],` +
+		`"TenantsService.List":["list_tenants"]}}`
+	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	methods, err := readOperationMap(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string][]string{
+		"TenantsService.Get":  {"get_tenant"},
+		"TenantsService.List": {"list_tenants"},
+	}
+	if !reflect.DeepEqual(methods, want) {
+		t.Errorf("methods = %v, want %v", methods, want)
+	}
+
+	t.Run("a missing file is an error", func(t *testing.T) {
+		_, err := readOperationMap(filepath.Join(t.TempDir(), "absent.json"))
+		if err == nil || !strings.Contains(err.Error(), "operation map") {
+			t.Errorf("error = %v, want one about the operation map", err)
+		}
+	})
+	t.Run("no methods is an error", func(t *testing.T) {
+		empty := filepath.Join(t.TempDir(), "empty.json")
+		if err := os.WriteFile(empty, []byte(`{"methods":{}}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, err := readOperationMap(empty)
+		if err == nil || !strings.Contains(err.Error(), "no methods") {
+			t.Errorf("error = %v, want one about no methods", err)
+		}
+	})
 }
 
 // fakeProvider registers one resource and one data source, and fails to give the

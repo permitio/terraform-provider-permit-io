@@ -49,10 +49,29 @@ func TestOptionalJSONObjectValue(t *testing.T) {
 		},
 		{
 			name: "same object, numbers written another way",
-			// The SDK decodes 9007199254740993 as the float64 9007199254740992.
+			// A request the provider sends itself decodes 9007199254740993 as the
+			// float64 9007199254740992.
 			object: map[string]any{"account": float64(9007199254740993), "seats": float64(25)},
 			prior:  jsontypes.NewNormalizedValue(`{"seats": 25.0, "account": 9007199254740993}`),
 			want:   jsontypes.NewNormalizedValue(`{"seats": 25.0, "account": 9007199254740993}`),
+		},
+		{
+			name: "same object, numbers the SDK kept as written",
+			object: map[string]any{
+				"account": json.Number("9007199254740993"),
+				"seats":   json.Number("25"),
+				"nested":  map[string]any{"limits": []any{json.Number("1.5")}},
+			},
+			prior: jsontypes.NewNormalizedValue(
+				`{"seats": 25.0, "account": 9007199254740993, "nested": {"limits": [1.5]}}`),
+			want: jsontypes.NewNormalizedValue(
+				`{"seats": 25.0, "account": 9007199254740993, "nested": {"limits": [1.5]}}`),
+		},
+		{
+			name:   "other number the SDK kept as written",
+			object: map[string]any{"seats": json.Number("26")},
+			prior:  jsontypes.NewNormalizedValue(`{"seats": 25}`),
+			want:   jsontypes.NewNormalizedValue(`{"seats":26}`),
 		},
 		{
 			name:   "other object",

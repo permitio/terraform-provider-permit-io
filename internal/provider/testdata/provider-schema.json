@@ -335,6 +335,222 @@
         }
       }
     },
+    "permitio_email_configuration": {
+      "version": 0,
+      "description": "Manages the email provider configuration of one Permit environment: the SMTP or Mailgun server that Permit sends email through for the environment, such as the invitations and approval requests of its Elements components. An environment has one email configuration, so this resource is one per project and environment.\n\nThe Permit API has no delete for an email configuration: `terraform destroy`, and anything that replaces the resource, removes it from the Terraform state only, and the configuration stays in Permit. Its create and update are the same API call, an upsert.\n\nThe SMTP password and the Mailgun API key are sensitive and write-only: Permit returns them masked, so the state keeps the value last applied, a change made outside Terraform does not show, and an imported configuration has neither until the next apply. Each is stored in plain text in the state: take it from a variable marked `sensitive = true` rather than writing it in the configuration. See [the documentation](https://api.permit.io/v2/redoc#tag/Email-Configurations) for more information.",
+      "validate_config": true,
+      "import_state": true,
+      "attributes": {
+        "email_provider_type": {
+          "type": "string",
+          "required": true,
+          "description": "The email provider the configuration is for: `smtp` or `mailgun`. Set the block of the same name. Changing it updates the configuration in place.",
+          "validators": [
+            "stringvalidator.oneOfValidator: value must be one of: [\"smtp\" \"mailgun\"]"
+          ]
+        },
+        "environment_id": {
+          "type": "string",
+          "required": true,
+          "description": "The key or ID of the environment the email configuration is of. Changing it replaces the configuration, as does changing it between the key and the ID of the same environment.",
+          "plan_modifiers": [
+            "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
+          ],
+          "validators": [
+            "stringvalidator.lengthAtLeastValidator: string length must be at least 1"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "computed": true,
+          "description": "The ID Permit assigns to the email configuration.",
+          "plan_modifiers": [
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
+          ]
+        },
+        "mailgun": {
+          "type": "single_nested",
+          "optional": true,
+          "description": "The Mailgun account to send email through. Set it when `email_provider_type` is `mailgun`, and leave it out otherwise."
+        },
+        "mailgun.api_key": {
+          "type": "string",
+          "required": true,
+          "sensitive": true,
+          "description": "The Mailgun API key. Permit returns it masked, so the state keeps the value last applied. It is sensitive and stored in plain text in the state.",
+          "validators": [
+            "stringvalidator.lengthAtLeastValidator: string length must be at least 1"
+          ]
+        },
+        "mailgun.domain": {
+          "type": "string",
+          "required": true,
+          "description": "The Mailgun sending domain.",
+          "validators": [
+            "stringvalidator.lengthAtLeastValidator: string length must be at least 1"
+          ]
+        },
+        "mailgun.from_address": {
+          "type": "string",
+          "required": true,
+          "description": "The email address Permit sends email from.",
+          "validators": [
+            "stringvalidator.lengthAtLeastValidator: string length must be at least 1"
+          ]
+        },
+        "mailgun.region": {
+          "type": "string",
+          "required": true,
+          "description": "The Mailgun region, such as `us` or `eu`.",
+          "validators": [
+            "stringvalidator.lengthAtLeastValidator: string length must be at least 1"
+          ]
+        },
+        "organization_id": {
+          "type": "string",
+          "computed": true,
+          "description": "The ID of the organization the configuration is in.",
+          "plan_modifiers": [
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
+          ]
+        },
+        "project_id": {
+          "type": "string",
+          "required": true,
+          "description": "The key or ID of the project the email configuration is of. Changing it replaces the configuration, as does changing it between the key and the ID of the same project.",
+          "plan_modifiers": [
+            "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
+          ],
+          "validators": [
+            "stringvalidator.lengthAtLeastValidator: string length must be at least 1"
+          ]
+        },
+        "smtp": {
+          "type": "single_nested",
+          "optional": true,
+          "description": "The SMTP server to send email through. Set it when `email_provider_type` is `smtp`, and leave it out otherwise."
+        },
+        "smtp.from_address": {
+          "type": "string",
+          "required": true,
+          "description": "The email address Permit sends email from.",
+          "validators": [
+            "stringvalidator.lengthAtLeastValidator: string length must be at least 1"
+          ]
+        },
+        "smtp.host": {
+          "type": "string",
+          "required": true,
+          "description": "The host name of the SMTP server.",
+          "validators": [
+            "stringvalidator.lengthAtLeastValidator: string length must be at least 1"
+          ]
+        },
+        "smtp.password": {
+          "type": "string",
+          "required": true,
+          "sensitive": true,
+          "description": "The password to authenticate to the SMTP server with. Permit returns it masked, so the state keeps the value last applied. It is sensitive and stored in plain text in the state.",
+          "validators": [
+            "stringvalidator.lengthAtLeastValidator: string length must be at least 1"
+          ]
+        },
+        "smtp.port": {
+          "type": "number",
+          "required": true,
+          "description": "The port of the SMTP server, from 1 to 65535.",
+          "validators": [
+            "int64validator.betweenValidator: value must be between 1 and 65535"
+          ]
+        },
+        "smtp.username": {
+          "type": "string",
+          "required": true,
+          "description": "The username to authenticate to the SMTP server with.",
+          "validators": [
+            "stringvalidator.lengthAtLeastValidator: string length must be at least 1"
+          ]
+        }
+      }
+    },
+    "permitio_email_template": {
+      "version": 0,
+      "description": "A Permit.io email template: the email Permit sends for one template type in the environment the provider manages. The API has no create or delete for a template, only a read and an update. Applying this resource updates the template's fields; destroying it removes the template from Terraform state only and leaves it in Permit unchanged. See [the documentation](https://api.permit.io/v2/redoc#tag/Email-Templates) for more information.",
+      "import_state": true,
+      "attributes": {
+        "environment_id": {
+          "type": "string",
+          "computed": true,
+          "description": "The ID of the environment the template is in.",
+          "plan_modifiers": [
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
+          ]
+        },
+        "from_address": {
+          "type": "string",
+          "required": true,
+          "description": "The email address the template's email is sent from."
+        },
+        "id": {
+          "type": "string",
+          "computed": true,
+          "description": "The ID Permit assigns to the email template.",
+          "plan_modifiers": [
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
+          ]
+        },
+        "messages": {
+          "type": "map(string)",
+          "required": true,
+          "description": "The template's messages, as a map from message type to its content. Each key is one of `approval_flows_deny`, `approval_flows_approve`, `approval_flows_request`, `user_management_invite` or `test_email`; which keys a template needs depends on its `template_type`. Permit sanitizes the HTML of a message when it stores it: it removes the `html`, `head` and `body` tags and any unsafe markup, so write the message as Permit stores it, or the apply fails and names what Permit changed.",
+          "validators": [
+            "mapvalidator.keysAreValidator: key must satisfy all validations: value must be one of: [\"approval_flows_deny\" \"approval_flows_approve\" \"approval_flows_request\" \"user_management_invite\" \"test_email\"]"
+          ]
+        },
+        "organization_id": {
+          "type": "string",
+          "computed": true,
+          "description": "The ID of the organization the template is in.",
+          "plan_modifiers": [
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
+          ]
+        },
+        "project_id": {
+          "type": "string",
+          "computed": true,
+          "description": "The ID of the project the template is in.",
+          "plan_modifiers": [
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
+          ]
+        },
+        "redirect_to": {
+          "type": "string",
+          "required": true,
+          "description": "The URL the email's action link redirects to."
+        },
+        "subject": {
+          "type": "string",
+          "required": true,
+          "description": "The subject line of the template's email. Permit escapes HTML characters in it, such as `&` as `&amp;`, so write it as Permit stores it, or the apply fails."
+        },
+        "template_type": {
+          "type": "string",
+          "required": true,
+          "description": "The template type, which identifies the template in the environment: one of `approval_flows`, `user_management` or `test_email`. Changing it replaces the resource.",
+          "plan_modifiers": [
+            "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
+          ],
+          "validators": [
+            "stringvalidator.oneOfValidator: value must be one of: [\"approval_flows\" \"user_management\" \"test_email\"]"
+          ]
+        },
+        "url_ttl": {
+          "type": "string",
+          "required": true,
+          "description": "How long the email's action link stays valid, as a string the API accepts."
+        }
+      }
+    },
     "permitio_environment": {
       "version": 0,
       "description": "Manages an environment of a Permit.io project, such as one for each stage of a deployment. Permit adds a default tenant, the built-in resources and a PDP API key to each environment it creates. Destroying the environment, or replacing it, deletes it in Permit with everything in it, such as its policy, tenants, users and role assignments. To keep Terraform from doing so, set `prevent_destroy` in the resource's `lifecycle` block, as the example does. After an environment is deleted, wait an hour before you create another with its key in the same project, such as when you destroy a configuration and apply it again.\n\nCreating an environment needs a project-level or organization-level API key of its project. An environment-level key can import, update and delete its own environment, but not create one. The environment's settings and JWKS are not arguments: Terraform leaves them as they are in Permit. See [the documentation](https://api.permit.io/v2/redoc#tag/Environments) for more information.",
@@ -1936,6 +2152,93 @@
         }
       }
     },
+    "permitio_tenant_attribute": {
+      "version": 0,
+      "description": "Manages an attribute definition on the built-in `__tenant` resource. Tenant attributes can be used in ABAC condition sets. See [the documentation](https://api.permit.io/v2/redoc#tag/Resource-Attributes/operation/create_resource_attribute) for more information about resource attributes.",
+      "import_state": true,
+      "attributes": {
+        "created_at": {
+          "type": "string",
+          "computed": true,
+          "description": "The creation timestamp. This is a timestamp for when the object was created. ",
+          "plan_modifiers": [
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
+          ]
+        },
+        "description": {
+          "type": "string",
+          "optional": true,
+          "computed": true,
+          "description": "The description of the attribute. Leaving it out keeps the current description; set it to `\"\"` to clear it.",
+          "plan_modifiers": [
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
+          ]
+        },
+        "environment_id": {
+          "type": "string",
+          "computed": true,
+          "description": "The environment ID. This is a unique identifier for the environment. ",
+          "plan_modifiers": [
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
+          ]
+        },
+        "id": {
+          "type": "string",
+          "computed": true,
+          "description": "The ID Permit assigns to the object.",
+          "plan_modifiers": [
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
+          ]
+        },
+        "key": {
+          "type": "string",
+          "required": true,
+          "description": "The key of the attribute. Changing it replaces the attribute.",
+          "plan_modifiers": [
+            "stringplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
+          ]
+        },
+        "organization_id": {
+          "type": "string",
+          "computed": true,
+          "description": "The organization ID. This is a unique identifier for the organization. ",
+          "plan_modifiers": [
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
+          ]
+        },
+        "project_id": {
+          "type": "string",
+          "computed": true,
+          "description": "The project ID. This is a unique identifier for the project. ",
+          "plan_modifiers": [
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
+          ]
+        },
+        "resource_id": {
+          "type": "string",
+          "computed": true,
+          "description": "The ID of the Tenant resource"
+        },
+        "resource_key": {
+          "type": "string",
+          "computed": true,
+          "description": "The key of the Tenant resource, will always be `__tenant`"
+        },
+        "type": {
+          "type": "string",
+          "required": true,
+          "description": "The type of the attribute: `bool`, `number`, `string`, `time`, `array`, `json`, `object` or `object_array`.",
+          "validators": [
+            "common.AttributeTypeValidator: value must be one of: [\"bool\" \"number\" \"string\" \"time\" \"array\" \"json\" \"object\" \"object_array\"]"
+          ]
+        },
+        "updated_at": {
+          "type": "string",
+          "computed": true,
+          "description": "The update timestamp. This is a timestamp for when the object was last updated. "
+        }
+      }
+    },
     "permitio_user": {
       "version": 0,
       "description": "Manages a user in the Permit.io environment, such as a service account or a test user. Roles are not an argument of the user: assign them with `permitio_role_assignment` or `permitio_resource_instance_role_assignment`, and set their `user` from the user's `key` attribute, so that Terraform creates the user before its assignments. Destroying the user also removes its role assignments and its membership in every tenant. When an application also syncs the user, such as with an SDK's `sync_user`, its changes are changes made outside Terraform: the next apply sets the user back to the configuration. Creating a user whose key already exists in Permit fails; import the user instead. See [the documentation](https://api.permit.io/v2/redoc#tag/Users) for more information.",
@@ -2241,6 +2544,65 @@
         }
       }
     },
+    "permitio_email_template": {
+      "version": 0,
+      "description": "Fetches a Permit.io email template by its template type, in the environment the provider manages. See [the documentation](https://api.permit.io/v2/redoc#tag/Email-Templates) for more information.",
+      "attributes": {
+        "environment_id": {
+          "type": "string",
+          "computed": true,
+          "description": "The ID of the environment the template is in."
+        },
+        "from_address": {
+          "type": "string",
+          "computed": true,
+          "description": "The email address the template's email is sent from."
+        },
+        "id": {
+          "type": "string",
+          "computed": true,
+          "description": "The ID Permit assigns to the email template."
+        },
+        "messages": {
+          "type": "map(string)",
+          "computed": true,
+          "description": "The template's messages, as a map from message type to its content."
+        },
+        "organization_id": {
+          "type": "string",
+          "computed": true,
+          "description": "The ID of the organization the template is in."
+        },
+        "project_id": {
+          "type": "string",
+          "computed": true,
+          "description": "The ID of the project the template is in."
+        },
+        "redirect_to": {
+          "type": "string",
+          "computed": true,
+          "description": "The URL the email's action link redirects to."
+        },
+        "subject": {
+          "type": "string",
+          "computed": true,
+          "description": "The subject line of the template's email."
+        },
+        "template_type": {
+          "type": "string",
+          "required": true,
+          "description": "The template type to fetch: one of `approval_flows`, `user_management` or `test_email`.",
+          "validators": [
+            "stringvalidator.oneOfValidator: value must be one of: [\"approval_flows\" \"user_management\" \"test_email\"]"
+          ]
+        },
+        "url_ttl": {
+          "type": "string",
+          "computed": true,
+          "description": "How long the email's action link stays valid, as a string."
+        }
+      }
+    },
     "permitio_environment_api_key": {
       "version": 0,
       "description": "Reads the API key that Permit makes for each environment, which the environment's PDPs use, such as to deploy a PDP for an environment that the configuration creates. The key's secret is stored in plain text in the Terraform state: keep the state where only those who may use the key can read it. The provider's API key must cover the environment: a key of its organization, of its project or of the environment itself. See [the documentation](https://api.permit.io/v2/redoc#tag/API-Keys) for more information.",
@@ -2463,6 +2825,67 @@
           "type": "string",
           "computed": true,
           "description": "When the role was last updated."
+        }
+      }
+    },
+    "permitio_tenant_attribute": {
+      "version": 0,
+      "description": "Fetches an attribute definition of the built-in `__tenant` resource by key. See [the documentation](https://api.permit.io/v2/redoc#tag/Resource-Attributes/operation/get_resource_attribute) for more information about resource attributes.",
+      "attributes": {
+        "created_at": {
+          "type": "string",
+          "computed": true,
+          "description": "The creation timestamp. This is a timestamp for when the object was created."
+        },
+        "description": {
+          "type": "string",
+          "computed": true,
+          "description": "The description of the attribute"
+        },
+        "environment_id": {
+          "type": "string",
+          "computed": true,
+          "description": "The environment ID. This is a unique identifier for the environment."
+        },
+        "id": {
+          "type": "string",
+          "computed": true,
+          "description": "The attribute ID. This is a unique identifier for the attribute."
+        },
+        "key": {
+          "type": "string",
+          "required": true,
+          "description": "The key of the attribute"
+        },
+        "organization_id": {
+          "type": "string",
+          "computed": true,
+          "description": "The organization ID. This is a unique identifier for the organization."
+        },
+        "project_id": {
+          "type": "string",
+          "computed": true,
+          "description": "The project ID. This is a unique identifier for the project."
+        },
+        "resource_id": {
+          "type": "string",
+          "computed": true,
+          "description": "The ID of the Tenant resource"
+        },
+        "resource_key": {
+          "type": "string",
+          "computed": true,
+          "description": "The key of the Tenant resource, will always be `__tenant`"
+        },
+        "type": {
+          "type": "string",
+          "computed": true,
+          "description": "The type of the attribute"
+        },
+        "updated_at": {
+          "type": "string",
+          "computed": true,
+          "description": "The update timestamp. This is a timestamp for when the object was last updated."
         }
       }
     },

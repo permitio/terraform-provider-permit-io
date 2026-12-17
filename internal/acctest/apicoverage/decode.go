@@ -12,8 +12,8 @@ import (
 )
 
 // The decode check builds response fixtures from the spec and decodes them with
-// the SDK's models, as the SDK's generated client does, to find values the API
-// may send that the SDK rejects. Every object with properties gets a field the
+// the SDK's models, as the SDK does, to find values the API may send that the SDK
+// rejects. Every object with properties gets a field the
 // spec does not have, as a newer API may send, and every choice the spec offers,
 // each enum value and each anyOf or oneOf alternative, gets a fixture of its own
 // with every other choice at its default.
@@ -92,6 +92,7 @@ func checkDecoding(s *spec, covered []string, models map[string][]reflect.Type,
 			continue
 		}
 		for _, goType := range goTypes {
+			goType = shapeForResponse(goType, op.response)
 			key := goType.String() + " " + string(schemaJSON)
 			unit := byKey[key]
 			if unit == nil {
@@ -142,6 +143,25 @@ func checkDecoding(s *spec, covered []string, models map[string][]reflect.Type,
 		}
 	}
 	return check
+}
+
+// shapeForResponse wraps a bare SDK model in a slice when the operation's reply is
+// a JSON array of it. The SDK's registry names the item model of a list or an array
+// reply, such as ConditionSetRuleRead for an array of them, and the SDK decodes each
+// item into it; the decode check reads the array reply into a slice of the item. A
+// type the provider decodes into itself, such as its own page, already has the shape
+// of the reply, so only a type of the SDK's models package is wrapped.
+func shapeForResponse(goType reflect.Type, response any) reflect.Type {
+	if goType.PkgPath() == sdkModelsPath && responseIsArray(response) {
+		return reflect.SliceOf(goType)
+	}
+	return goType
+}
+
+// responseIsArray reports whether a response schema is a JSON array at the top level.
+func responseIsArray(response any) bool {
+	m, ok := response.(map[string]any)
+	return ok && m["type"] == "array"
 }
 
 // knownKey is a variant of a model that a known decode failure lists.
@@ -549,7 +569,9 @@ func subject(at location) string {
 }
 
 // describeSchema names an alternative: its component schema, or its type and
-// format.
+// format. An array is named by its item type too, so that two array alternatives
+// of one anyOf, such as an array of RoleAssignmentRead and an array of
+// RoleAssignmentDetailedRead, get labels of their own rather than both "array".
 func describeSchema(schema any) string {
 	m, ok := schema.(map[string]any)
 	if !ok {
@@ -564,6 +586,11 @@ func describeSchema(schema any) string {
 	}
 	if format, ok := m["format"].(string); ok {
 		description += "/" + format
+	}
+	if m["type"] == "array" {
+		if items, ok := m["items"]; ok {
+			description += " of " + describeSchema(items)
+		}
 	}
 	return description
 }

@@ -21,23 +21,21 @@ const (
 // tenant or on a resource instance, and unassign it; and list the assignments of a
 // user, role and tenant a page at a time, through the SDK, or on one resource
 // instance, with the request permitio_resource_instance_role_assignment builds
-// itself and sends through apiclient. The SDK sends the same request to assign
-// a role in a tenant and on an instance, and to unassign one, so those operations
-// share their routes. The user must have been added with AddUser. A body names the
-// role, the tenant and the resource instance by key, and the fake returns the keys
-// and IDs of all of them, as the API does. It fails the test rather than guess on an
-// assignment the user already has, and on one on a resource instance that does not
-// exist, which the API creates implicitly, or that is in another tenant. The list
-// includes assignments on resource instances, as the API does: a role filter
-// matches the tenant-level assignments of the top-level role with that key and the
-// assignments of any resource role with that key on instances, mixed in the order
-// they were made. It fails the test on a matching assignment whose user, role,
-// tenant or instance was deleted.
+// itself and sends through apiclient. The SDK's Users.AssignRole sends the same
+// request to assign a role in a tenant and on an instance, and Users.UnassignRole
+// to unassign one, so each of those routes serves both. The user must have been
+// added with AddUser. A body names the role, the tenant and the resource instance by
+// key, and the fake returns the keys and IDs of all of them, as the API does. It
+// fails the test rather than guess on an assignment the user already has, and on one
+// on a resource instance that does not exist, which the API creates implicitly, or
+// that is in another tenant. The list includes assignments on resource instances, as
+// the API does: a role filter matches the tenant-level assignments of the top-level
+// role with that key and the assignments of any resource role with that key on
+// instances, mixed in the order they were made. It fails the test on a matching
+// assignment whose user, role, tenant or instance was deleted.
 var RoleAssignments = Routes{
 	{"POST " + userRolesPattern, "Users.AssignRole", (*Server).assignUserRole},
-	{"POST " + userRolesPattern, "Users.AssignResourceRole", (*Server).assignUserRole},
 	{"DELETE " + userRolesPattern, "Users.UnassignRole", (*Server).unassignUserRole},
-	{"DELETE " + userRolesPattern, "Users.UnassignResourceRole", (*Server).unassignUserRole},
 	{"GET " + roleAssignmentsPattern, "RoleAssignments.List", (*Server).listRoleAssignments},
 	{
 		"GET " + roleAssignmentsPattern,

@@ -63,7 +63,7 @@ resource "permitio_user_set" "privileged_users" {
       {
         "allOf" : [
           {
-            "subject.email" = {
+            "user.email" = {
               contains = "@admin.com"
             },
           }
@@ -81,7 +81,7 @@ resource "permitio_user_set" "unprivileged_users" {
       {
         "allOf" : [
           {
-            "subject.email" = {
+            "user.email" = {
               contains = "@user.com"
             },
           }

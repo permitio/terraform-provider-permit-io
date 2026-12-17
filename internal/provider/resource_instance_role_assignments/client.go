@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"net/url"
 
-	"github.com/permitio/permit-golang/pkg/models"
-	"github.com/permitio/permit-golang/pkg/permit"
+	permit "github.com/permitio/permit-golang/v2"
+	"github.com/permitio/permit-golang/v2/models"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/apiclient"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
 )
@@ -21,20 +21,22 @@ const maxAssignmentPages = 1000
 type resourceInstanceRoleAssignmentClient struct {
 	// client assigns and unassigns the role.
 	client *permit.Client
-	// api sends the list request of Read, since the SDK's RoleAssignments.List
-	// cannot filter by resource instance.
+	// api sends the list request of Read through the provider's own paged walk,
+	// which filters by resource instance and bounds how many pages it reads.
 	api *apiclient.Client
 }
 
 func (c *resourceInstanceRoleAssignmentClient) Create(ctx context.Context, plan *ResourceInstanceRoleAssignmentModel) error {
 	resourceInstance := fmt.Sprintf("%s:%s", plan.Resource.ValueString(), plan.ResourceInstance.ValueString())
 
-	assignment, err := c.client.Api.Users.AssignResourceRole(
+	assignment, err := c.client.Users.AssignRole(
 		ctx,
 		plan.User.ValueString(),
-		plan.Role.ValueString(),
-		plan.Tenant.ValueString(),
-		resourceInstance,
+		models.UserRoleCreate{
+			Role:             plan.Role.ValueString(),
+			Tenant:           plan.Tenant.ValueString(),
+			ResourceInstance: resourceInstance,
+		},
 	)
 	if err != nil {
 		return err
@@ -64,7 +66,7 @@ func (c *resourceInstanceRoleAssignmentClient) Read(ctx context.Context, data Re
 	var assignment models.RoleAssignmentRead
 	found, err := apiclient.WalkPages(ctx, c.api, list, func(item models.RoleAssignmentRead) bool {
 		assignment = item
-		return item.ResourceInstance != nil && *item.ResourceInstance == resourceInstance
+		return item.ResourceInstance == resourceInstance
 	})
 	if err != nil {
 		return ResourceInstanceRoleAssignmentModel{}, fmt.Errorf(
@@ -76,18 +78,30 @@ func (c *resourceInstanceRoleAssignmentClient) Read(ctx context.Context, data Re
 		return ResourceInstanceRoleAssignmentModel{},
 			fmt.Errorf("resource instance role assignment %w", common.ErrNotFound)
 	}
+	// A reply that omits the assignment's required fields decodes into zero values;
+	// reject it rather than write an empty id, user and role to state, as the v1 SDK's
+	// validating decode did.
+	if assignment.ID == "" {
+		return ResourceInstanceRoleAssignmentModel{}, fmt.Errorf(
+			"list role assignments of role %q to user %q in tenant %q on %q: "+
+				"the API listed a matching assignment without an id",
+			data.Role.ValueString(), data.User.ValueString(), data.Tenant.ValueString(),
+			resourceInstance)
+	}
 	return tfModelFromRoleAssignmentRead(assignment), nil
 }
 
 func (c *resourceInstanceRoleAssignmentClient) Delete(ctx context.Context, plan *ResourceInstanceRoleAssignmentModel) error {
 	resourceInstance := fmt.Sprintf("%s:%s", plan.Resource.ValueString(), plan.ResourceInstance.ValueString())
 
-	_, err := c.client.Api.Users.UnassignResourceRole(
+	err := c.client.Users.UnassignRole(
 		ctx,
 		plan.User.ValueString(),
-		plan.Role.ValueString(),
-		plan.Tenant.ValueString(),
-		resourceInstance,
+		models.UserRoleRemove{
+			Role:             plan.Role.ValueString(),
+			Tenant:           plan.Tenant.ValueString(),
+			ResourceInstance: resourceInstance,
+		},
 	)
 	return err
 }

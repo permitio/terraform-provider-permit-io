@@ -18,9 +18,10 @@ const (
 // field it has whole, the attributes too, so attributes {} clear them, and keeps
 // each field it leaves out, as the API does.
 var Tenants = Routes{
-	{"POST " + tenantsPattern, "Tenants.Create", (*Server).createTenant},
+	{"POST " + tenantsPattern, "tenants.Create (HTTP)", (*Server).createTenant},
+	{"GET " + tenantPattern, "tenants.Read (HTTP)", (*Server).getTenant},
 	{"GET " + tenantPattern, "Tenants.Get", (*Server).getTenant},
-	{"PATCH " + tenantPattern, "Tenants.Update", (*Server).updateTenant},
+	{"PATCH " + tenantPattern, "tenants.Update (HTTP)", (*Server).updateTenant},
 	{"DELETE " + tenantPattern, "Tenants.Delete", (*Server).deleteTenant},
 }
 

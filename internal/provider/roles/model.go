@@ -33,9 +33,8 @@ func (m *roleModel) isResourceRole() bool {
 }
 
 // RoleRead is a top-level role or a role of a resource as the API returns it. The
-// provider reads roles itself, not with the SDK's models: the SDK's RoleRead takes
-// only strings as attribute values, and its ResourceRoleRead has no attributes. It
-// is exported for apicoverage, which decodes the spec's answers into it.
+// provider reads roles with this type rather than the SDK's models. It is exported
+// for apicoverage, which decodes the spec's answers into it.
 type RoleRead struct {
 	ID             string    `json:"id"`
 	Key            string    `json:"key"`

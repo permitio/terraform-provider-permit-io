@@ -211,10 +211,20 @@ func TestRead(t *testing.T) {
 			wantErr:   listPrefix + "page 1: decoding the answer to " + listRequest,
 			wantPages: []int{1},
 		},
+		// A field of the wrong type is a decode error from the SDK's plain struct.
 		{
-			name:      "assignment without its required fields",
-			body:      `[{"resource_instance": "document:handbook"}]`,
+			name:      "an assignment the SDK cannot decode",
+			body:      `[{"id": 123}]`,
 			wantErr:   listPrefix + "page 1: decoding the answer to " + listRequest,
+			wantPages: []int{1},
+		},
+		// The v2 SDK's RoleAssignmentRead is a plain struct, so, unlike v1's, it
+		// decodes a reply that omits the required fields into zero values instead of
+		// failing; Read rejects the matching assignment rather than write empty values.
+		{
+			name:      "a matching assignment without its required fields",
+			body:      `[{"resource_instance": "document:handbook"}]`,
+			wantErr:   listPrefix + "the API listed a matching assignment without an id",
 			wantPages: []int{1},
 		},
 	}

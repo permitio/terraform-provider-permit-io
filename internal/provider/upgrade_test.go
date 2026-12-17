@@ -85,6 +85,13 @@ var upgradeExpectations = map[string]upgradeExpectation{
 	"permitio_elements_config.users": {
 		excluded: true, why: "added in 1.1.0: earlier releases have no permitio_elements_config",
 	},
+	"permitio_email_template.user_management": {
+		excluded: true, why: "added in 1.2.0: earlier releases have no permitio_email_template",
+	},
+	"permitio_email_configuration.smtp": {
+		excluded: true,
+		why:      "added in 1.2.0: earlier releases have no permitio_email_configuration",
+	},
 	"permitio_group_resource_instance_role_assignment.developers": noChange,
 	"permitio_proxy_config.billing":                               noChange,
 	"permitio_proxy_config.ledger":                                noChange,
@@ -139,6 +146,10 @@ var upgradeExpectations = map[string]upgradeExpectation{
 	},
 	"permitio_tenant.acme":    noChange,
 	"permitio_tenant.sandbox": noChange,
+	"permitio_tenant_attribute.tier": {
+		excluded: true,
+		why:      "added in 1.2.0: earlier releases have no permitio_tenant_attribute",
+	},
 	"permitio_user.ci": {
 		excluded: true, why: "added in 1.1.0: earlier releases have no permitio_user resource",
 	},
@@ -516,7 +527,7 @@ resource "permitio_user_set" "reviewers" {
   description = "Users who review documents"
   parent_id   = permitio_user_set.staff.id
   conditions = jsonencode({
-    allOf = [{ allOf = [{ "subject.team" = { equals = "review" } }] }]
+    allOf = [{ allOf = [{ "user.team" = { equals = "review" } }] }]
   })
 }
 
@@ -524,7 +535,7 @@ resource "permitio_user_set" "staff" {
   key  = "staff"
   name = "Staff"
   conditions = jsonencode({
-    allOf = [{ allOf = [{ "subject.employed" = { equals = true } }] }]
+    allOf = [{ allOf = [{ "user.employed" = { equals = true } }] }]
   })
 }
 

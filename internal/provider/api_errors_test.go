@@ -96,7 +96,7 @@ func TestUpdateErrorsShowStatusAndMessage(t *testing.T) {
 
 			resource.UnitTest(t, resource.TestCase{
 				ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
-				CheckDestroy:             m.CheckStored(c.kept...),
+				CheckDestroy:             m.CheckStored(c.afterDestroy()...),
 				Steps: []resource.TestStep{
 					{
 						Config: c.config,
@@ -162,6 +162,13 @@ func TestDataSourceReadErrorsShowStatusAndMessage(t *testing.T) {
 		{"user attribute", mockpermit.ResourceAttributes,
 			`data "permitio_user_attribute" "ghost" { key = "ghost" }`,
 			mockSchemaPath + "/resources/__user/attributes/ghost", `user attribute "ghost"`},
+		{"tenant attribute", mockpermit.TenantAttributes,
+			`data "permitio_tenant_attribute" "ghost" { key = "ghost" }`,
+			mockSchemaPath + "/resources/__tenant/attributes/ghost", `tenant attribute "ghost"`},
+		{"email template", mockpermit.EmailTemplates,
+			`data "permitio_email_template" "ghost" { template_type = "user_management" }`,
+			mockFactsPath + "/email_templates/user_management",
+			`email template "user_management"`},
 		{"environment API key", mockpermit.APIKeys,
 			`data "permitio_environment_api_key" "ghost" { environment = "ghost" }`,
 			mockEnvironmentsPath + "/ghost",
@@ -306,6 +313,15 @@ func apiErrorCases() map[string]apiErrorCase {
 				to:   `description = "The user's team"`,
 			},
 		},
+		"tenant attribute": {
+			object:     `tenant attribute "tier"`,
+			createPath: mockSchemaPath + "/resources/__tenant/attributes",
+			update: &configUpdate{
+				path: mockSchemaPath + "/resources/__tenant/attributes/${key}",
+				from: `description = "The tenant's subscription tier"`,
+				to:   `description = "The tenant's premium tier"`,
+			},
+		},
 		"role assignment": {
 			object:     `role assignment "alice:editor:acme"`,
 			createPath: mockFactsPath + "/users/alice/roles",
@@ -406,6 +422,17 @@ func apiErrorCases() map[string]apiErrorCase {
 		"policy repository": {
 			object:     `policy repository "policies"`,
 			createPath: mockPolicyReposPath,
+		},
+		// The create and the update are the same upsert POST.
+		"email configuration": {
+			object: `email configuration "` + mockpermit.ProjectID + "/" +
+				mockpermit.EnvironmentID + `"`,
+			createPath: mockFactsPath + "/email_configurations",
+			update: &configUpdate{
+				path:   mockFactsPath + "/email_configurations",
+				method: http.MethodPost,
+				from:   "smtp.example.com", to: "smtp2.example.com",
+			},
 		},
 	}
 }

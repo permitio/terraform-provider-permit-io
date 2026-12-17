@@ -2,7 +2,7 @@ package role_derivations
 
 import (
 	"github.com/hashicorp/terraform-plugin-framework/types"
-	"github.com/permitio/permit-golang/pkg/models"
+	"github.com/permitio/permit-golang/v2/models"
 )
 
 type roleDerivationModel struct {

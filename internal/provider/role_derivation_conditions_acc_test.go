@@ -120,15 +120,15 @@ func testAccCheckDerivationConditions(
 			return fmt.Errorf("building the client to check the conditions of %s:%s: %w",
 				resourceKey, roleKey, err)
 		}
-		role, err := client.Api.ResourceRoles.Get(t.Context(), resourceKey, roleKey)
+		role, err := client.ResourceRoles.Get(t.Context(), resourceKey, roleKey)
 		if err != nil {
 			return fmt.Errorf("getting role %s:%s: %w", resourceKey, roleKey, err)
 		}
 		if role.GrantedTo == nil {
 			return fmt.Errorf("role %s:%s has no derivation in Permit", resourceKey, roleKey)
 		}
-		when := role.GrantedTo.GetWhen()
-		if got := when.GetNoDirectRolesOnObject(); got != want {
+		got := role.GrantedTo.When != nil && role.GrantedTo.When.NoDirectRolesOnObject
+		if got != want {
 			return fmt.Errorf("role %s:%s has no_direct_roles_on_object %t in Permit, want %t",
 				resourceKey, roleKey, got, want)
 		}

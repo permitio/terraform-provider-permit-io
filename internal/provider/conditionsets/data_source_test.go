@@ -29,7 +29,7 @@ resource "permitio_user_set" "contractors" {
   key  = "contractors"
   name = "Contractors"
   conditions = jsonencode({
-    allOf = [{ allOf = [{ "subject.contractor" = { equals = true } }] }]
+    allOf = [{ allOf = [{ "user.contractor" = { equals = true } }] }]
   })
 }
 
@@ -66,7 +66,7 @@ data "permitio_condition_set" "legacy" {
 					resource.TestCheckResourceAttr(userSet, "type", "userset"),
 					resource.TestCheckNoResourceAttr(userSet, "resource"),
 					resource.TestCheckResourceAttr(userSet, "conditions",
-						`{"allOf":[{"allOf":[{"subject.contractor":{"equals":true}}]}]}`),
+						`{"allOf":[{"allOf":[{"user.contractor":{"equals":true}}]}]}`),
 					resource.TestCheckNoResourceAttr(userSet, "parent_id"),
 					resource.TestCheckResourceAttr(userSet, "organization_id",
 						mockpermit.OrganizationID),
@@ -100,7 +100,7 @@ data "permitio_condition_set" "legacy" {
 					resource.TestCheckResourceAttr(legacy, "type", "userset"),
 					resource.TestCheckNoResourceAttr(legacy, "resource"),
 					resource.TestCheckResourceAttr(legacy, "conditions",
-						`{"allOf":[{"allOf":[{"subject.contractor":{"equals":true}}]}]}`),
+						`{"allOf":[{"allOf":[{"user.contractor":{"equals":true}}]}]}`),
 				),
 			},
 			{

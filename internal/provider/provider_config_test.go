@@ -206,6 +206,10 @@ func TestProviderSettingsErrors(t *testing.T) {
 			env: map[string]string{"PERMITIO_API_URL": "https://"}, want: badURL,
 		},
 		{
+			name: "PERMITIO_API_URL with a port and no host", block: keyOnly,
+			env: map[string]string{"PERMITIO_API_URL": "https://:8080"}, want: badURL,
+		},
+		{
 			name: "PERMITIO_API_URL with a path", block: keyOnly,
 			env:  map[string]string{"PERMITIO_API_URL": "https://proxy.example.com/permit"},
 			want: urlWith("a path"),

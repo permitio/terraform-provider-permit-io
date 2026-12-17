@@ -24,7 +24,8 @@ func TestIDsHaveTheAPIForm(t *testing.T) {
 		"OrganizationID": OrganizationID, "ProjectID": ProjectID,
 		"EnvironmentID": EnvironmentID, "OtherProjectID": OtherProjectID,
 		"OtherEnvironmentID": OtherEnvironmentID, "UserResourceID": UserResourceID,
-		"ObjectID(1)": ObjectID(1), "ObjectID(999999999999)": ObjectID(999999999999),
+		"TenantResourceID": TenantResourceID,
+		"ObjectID(1)":      ObjectID(1), "ObjectID(999999999999)": ObjectID(999999999999),
 	} {
 		if !apiIDForm.MatchString(id) {
 			t.Errorf("%s = %q, want 32 lower-case hex digits", name, id)

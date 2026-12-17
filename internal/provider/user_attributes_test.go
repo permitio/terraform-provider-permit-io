@@ -98,7 +98,7 @@ func testAccDeleteUserAttribute(t *testing.T, key string) {
 	if err != nil {
 		t.Fatalf("building the client to delete user attribute %s: %v", key, err)
 	}
-	err = client.Api.ResourceAttributes.Delete(context.Background(), user_attributes.UserKey, key)
+	err = client.ResourceAttributes.Delete(context.Background(), user_attributes.UserKey, key)
 	if err != nil {
 		t.Fatalf("deleting user attribute %s outside Terraform: %v", key, err)
 	}

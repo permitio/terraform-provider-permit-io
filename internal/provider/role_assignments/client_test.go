@@ -12,8 +12,7 @@ import (
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-framework/types"
-	"github.com/permitio/permit-golang/pkg/config"
-	"github.com/permitio/permit-golang/pkg/permit"
+	permit "github.com/permitio/permit-golang/v2"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
 )
 
@@ -59,12 +58,20 @@ func instances(n int) []string {
 }
 
 // newClient returns a client of the API at url, in the project proj and the
-// environment env.
-func newClient(url string) roleAssignmentClient {
-	return roleAssignmentClient{client: permit.NewPermit(
-		config.NewConfigBuilder("key").WithApiUrl(url).
-			WithContext(config.NewPermitContext(config.EnvironmentAPIKeyLevel, "proj", "env")).
-			Build())}
+// environment env, with the SDK's own retries off, as the provider configures it,
+// so that a walk sends each page once.
+func newClient(t *testing.T, url string) roleAssignmentClient {
+	t.Helper()
+	client, err := permit.New(
+		permit.WithAPIKey("key"),
+		permit.WithAPIURL(url),
+		permit.WithScope("proj", "env"),
+		permit.WithRetry(permit.RetryPolicy{}),
+	)
+	if err != nil {
+		t.Fatalf("building the client: %v", err)
+	}
+	return roleAssignmentClient{client: client}
 }
 
 func TestRead(t *testing.T) {
@@ -84,6 +91,9 @@ func TestRead(t *testing.T) {
 		// blankInstance sends the tenant-level assignment's resource_instance as ""
 		// instead of null.
 		blankInstance bool
+		// missingFields sends the tenant-level assignment without its required fields,
+		// as a reply whose id, user and role decode into empty values.
+		missingFields bool
 		wantErr       string // "" means found
 		notFound      bool
 		wantPages     []int
@@ -97,6 +107,16 @@ func TestRead(t *testing.T) {
 			name:          "tenant assignment with an empty resource_instance",
 			listed:        append(instances(2), inTenant),
 			blankInstance: true,
+			wantPages:     []int{1},
+		},
+		// The v2 SDK's RoleAssignmentRead decodes a reply that omits the required
+		// fields into zero values instead of failing, as v1's did; findAssignment
+		// rejects the matching assignment rather than write empty values to state.
+		{
+			name:          "tenant assignment without its required fields",
+			listed:        append(instances(2), inTenant),
+			missingFields: true,
+			wantErr:       "the API listed a matching assignment without an id",
 			wantPages:     []int{1},
 		},
 		{
@@ -201,6 +221,9 @@ func TestRead(t *testing.T) {
 					if tt.blankInstance && instance == inTenant {
 						row["resource_instance"] = ""
 					}
+					if tt.missingFields && instance == inTenant {
+						row = map[string]any{"resource_instance": nil}
+					}
 					rows = append(rows, row)
 				}
 				if err := json.NewEncoder(w).Encode(rows); err != nil {
@@ -211,7 +234,7 @@ func TestRead(t *testing.T) {
 				}
 			}))
 			defer server.Close()
-			client := newClient(server.URL)
+			client := newClient(t, server.URL)
 
 			got, err := client.Read(t.Context(), aliceViewer)
 
@@ -269,7 +292,7 @@ func TestReadStopsAtThePageLimit(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	client := newClient(server.URL)
+	client := newClient(t, server.URL)
 
 	_, err := client.Read(t.Context(), aliceViewer)
 

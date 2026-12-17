@@ -41,7 +41,7 @@ var ConditionSetRules = Routes{
 		(*Server).assignSetPermission,
 	},
 	{
-		"GET " + setRulesPattern, "ConditionSets.ListSetPermissions",
+		"GET " + setRulesPattern, "ConditionSetRules.List",
 		(*Server).listSetPermissions,
 	},
 	{

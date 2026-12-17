@@ -11,28 +11,26 @@
 // reports how it drifted from the vendored one, leaving those keys aside.
 //
 // A call site is a call in the provider's non-test source that sends requests: a
-// method of the SDK's Api, an operation of the SDK's generated client, any other
-// function or method of the SDK that calls them, such as permit.Client.SyncUser,
-// or a request the provider builds itself and sends through apiclient (or with
-// net/http). apicoverage loads the
-// provider and the SDK's packages with go/packages, follows each SDK call through
-// the SDK's source to the generated client operations it calls, and reads each
-// operation's method and path from its Execute method. It leaves out the API key
-// scope request that the SDK sends to load a client's context lazily, since the
-// provider gives its client a context. An SDK call through an interface, or one
-// that sends net/http requests of its own, is a finding, since its requests
-// cannot be told. A request the provider builds itself takes its route from
-// mockpermit's route table, whose tests check it against the function that sends
-// it, and each SDK call's route is checked against that table too. Calls are
-// named as mockpermit names its routes' operations.
+// method of a service of the SDK's client, such as client.Tenants.Create, or a
+// request the provider builds itself and sends through apiclient (or with
+// net/http). apicoverage loads the provider, mockpermit and the SDK's operation
+// registry with go/packages, reads the SDK's method-to-operations map from the
+// file the SDK ships beside its module, and reflects over the SDK's client. It
+// names each service call <field>.Method, after the client field that holds the
+// service, and maps it through the operation map to the operations it sends and
+// through the registry to each operation's method and path. The provider reads the
+// API key scope itself through apiclient, which mockpermit serves to every test
+// without a route of its own. A request the provider builds itself takes its route
+// from mockpermit's route table, whose tests check it against the function that
+// sends it, and each SDK call's route is checked against that table too.
+// Calls are named as mockpermit names its routes' operations.
 //
 // mockpermit's TestProviderCallSitesHaveRoutes walks the same source by syntax
-// alone, in a test file this command cannot import. That walk cannot follow an
-// Api method to the generated client operations it calls, nor see a direct call
-// of the generated client or of the SDK outside its Api, so this one loads types.
-// mockpermit's route table ties the two together: this walk fails on a call that
-// has no route there, and mockpermit's walk fails on a route for a call it does
-// not find, outside its releasedOnly list.
+// alone, in a test file this command cannot import. That walk reads the client
+// field and method of a call but not the service type behind the field, so this
+// one loads types and reflects over the client. mockpermit's route table ties the
+// two together: this walk fails on a call that has no route there, and mockpermit's
+// walk fails on a route for a call it does not find, outside its releasedOnly list.
 //
 // coverage/operations.yaml triages every operation of the spec: covered (a call
 // site sends it, with the calls that do), equivalent, inline, planned (with a
@@ -44,7 +42,7 @@
 // The decode check builds, for each covered operation whose response the SDK
 // decodes into a model, a fixture from the spec with a field the spec does not
 // have, and a fixture for every enum value and every anyOf or oneOf alternative,
-// and decodes each as the SDK's generated client does. The response of a request
+// and decodes each into the SDK's model, as the SDK does. The response of a request
 // the provider builds itself and decodes into a type of its own, which
 // providerModels lists, is decoded into that type instead of the SDK's model. A
 // route that several calls decode into different types is decoded into each.
@@ -65,8 +63,8 @@
 //	   lock file pins or not in the vendored form, the triage file cannot be
 //	   read or lists a known decode failure without its variant, models, error
 //	   or note, or a variant of a model twice, the packages do not load, or a
-//	   sentinel fails (fewer than 250 operations or 40 tags in the spec, 28 SDK
-//	   call sites, 150 generated client operations, 26 resources or 6 data
+//	   sentinel fails (fewer than 250 operations or 40 tags in the spec, 23 SDK
+//	   call sites, 150 SDK operations, 29 resources or 8 data
 //	   sources)
 //
 // Run it from the root of the checkout it was built from: it reads the call sites

@@ -12,8 +12,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/providerserver"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-go/tfprotov6"
-	permitConfig "github.com/permitio/permit-golang/pkg/config"
-	"github.com/permitio/permit-golang/pkg/permit"
+	permit "github.com/permitio/permit-golang/v2"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/apiclient"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/httpclient"
 )
@@ -53,42 +52,43 @@ func testAccPreCheck(tb testing.TB) {
 }
 
 // testAccPermitClient builds an SDK client that tests use to check or change Permit
-// state outside Terraform.
+// state outside Terraform, in the project and environment of the API key's scope.
 func testAccPermitClient() (*permit.Client, error) {
-	cfg, err := testAccPermitConfig()
+	settings, connection, err := testAccConnection()
 	if err != nil {
 		return nil, err
 	}
-	return permit.NewPermit(cfg), nil
+	scope, _, err := resolveAPIKeyScope(context.Background(), apiclient.New(connection))
+	if err != nil {
+		return nil, err
+	}
+	return newPermitClient(settings, connection.HTTPClient, scope)
 }
 
 // testAccAPIClient builds the provider's own client of the Permit API, which tests
 // use to send the requests that the provider sends itself instead of through the
 // SDK, in the project and environment of the API key's scope.
 func testAccAPIClient(ctx context.Context) (*apiclient.Client, error) {
-	cfg, err := testAccPermitConfig()
+	_, connection, err := testAccConnection()
 	if err != nil {
 		return nil, err
 	}
-	scope, organizationID, err := resolveAPIKeyScope(ctx, &cfg)
+	scope, organizationID, err := resolveAPIKeyScope(ctx, apiclient.New(connection))
 	if err != nil {
 		return nil, err
 	}
-	return apiclient.New(apiclient.Config{
-		HTTPClient:     cfg.GetHTTPClient(),
-		URL:            cfg.GetApiUrl(),
-		Key:            cfg.GetToken(),
-		OrganizationID: organizationID,
-		ProjectID:      scope.GetProject(),
-		EnvironmentID:  scope.GetEnvironment(),
-	}), nil
+	connection.OrganizationID = organizationID
+	connection.ProjectID = scope.GetProject()
+	connection.EnvironmentID = scope.GetEnvironment()
+	return apiclient.New(connection), nil
 }
 
-// testAccPermitConfig reads PERMITIO_API_KEY, PERMITIO_API_URL and PERMITIO_TIMEOUT
+// testAccConnection reads PERMITIO_API_KEY, PERMITIO_API_URL and PERMITIO_TIMEOUT
 // the way the provider does for the empty provider block of the acceptance tests,
 // and builds the provider's HTTP client, so checks made outside Terraform get the
-// same API, retries and time to wait out a 429 as the provider under test.
-func testAccPermitConfig() (permitConfig.PermitConfig, error) {
+// same API, retries and time to wait out a 429 as the provider under test. The
+// connection has no organization, project or environment yet.
+func testAccConnection() (providerSettings, apiclient.Config, error) {
 	settings, diags := resolveSettings(PermitProviderModel{
 		ApiUrl:  types.StringNull(),
 		ApiKey:  types.StringNull(),
@@ -99,9 +99,13 @@ func testAccPermitConfig() (permitConfig.PermitConfig, error) {
 		for _, d := range diags.Errors() {
 			problems = append(problems, d.Summary()+": "+d.Detail())
 		}
-		return permitConfig.PermitConfig{}, errors.New(strings.Join(problems, "; "))
+		return providerSettings{}, apiclient.Config{}, errors.New(strings.Join(problems, "; "))
 	}
-	return newClientConfig(settings.apiKey, settings.apiURL, settings.timeout, "test").Build(), nil
+	return settings, apiclient.Config{
+		HTTPClient: newHTTPClient(settings.timeout, "test"),
+		URL:        settings.apiURL,
+		Key:        settings.apiKey,
+	}, nil
 }
 
 // fatalRecorder stands in for a test's testing.TB and records a call to Fatal
@@ -156,21 +160,24 @@ func TestPermitConfigReadsProviderEnv(t *testing.T) {
 			setOrUnsetEnv(t, "PERMITIO_API_URL", tt.url)
 			setOrUnsetEnv(t, "PERMITIO_TIMEOUT", tt.timeout)
 
-			cfg, err := testAccPermitConfig()
+			settings, connection, err := testAccConnection()
 
 			if err != nil {
-				t.Fatalf("testAccPermitConfig() error = %v", err)
+				t.Fatalf("testAccConnection() error = %v", err)
 			}
-			if got := cfg.GetApiUrl(); got != tt.wantURL {
+			if got := connection.URL; got != tt.wantURL {
 				t.Errorf("API URL = %q, want %q", got, tt.wantURL)
 			}
-			if got := cfg.GetToken(); got != "some-key" {
+			if got := connection.Key; got != "some-key" {
 				t.Errorf("API key = %q, want %q", got, "some-key")
 			}
-			if got := cfg.GetHTTPClient().Timeout; got != tt.wantTimeout {
+			if got := settings.timeout; got != tt.wantTimeout {
+				t.Errorf("timeout = %s, want %s", got, tt.wantTimeout)
+			}
+			if got := connection.HTTPClient.Timeout; got != tt.wantTimeout {
 				t.Errorf("HTTP client timeout = %s, want %s", got, tt.wantTimeout)
 			}
-			transport := cfg.GetHTTPClient().Transport
+			transport := connection.HTTPClient.Transport
 			if _, ok := transport.(*httpclient.Transport); !ok {
 				t.Errorf("HTTP client transport = %T, want the provider's retrying "+
 					"*httpclient.Transport", transport)

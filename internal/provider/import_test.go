@@ -49,6 +49,7 @@ func importCases() map[string]importCase {
 		},
 		"tenant":                                  {id: "acme"},
 		"user attribute":                          {id: "department"},
+		"tenant attribute":                        {id: "tier"},
 		"role assignment":                         {id: "alice:editor:acme"},
 		"resource instance":                       {id: "document:handbook"},
 		"resource instance role assignment":       {id: "alice:reader:document:handbook:acme"},
@@ -68,6 +69,11 @@ func importCases() map[string]importCase {
 		"policy repository": {
 			id:           mockpermit.ProjectID + ":policies",
 			verifyIgnore: []string{"credentials.private_key"},
+		},
+		// The SMTP password, which the API never returns, is left out of the import.
+		"email configuration": {
+			id:           mockpermit.ProjectID + ":" + mockpermit.EnvironmentID,
+			verifyIgnore: []string{"smtp.password"},
 		},
 	}
 }
@@ -94,7 +100,7 @@ func TestImportEveryResource(t *testing.T) {
 
 			resource.UnitTest(t, resource.TestCase{
 				ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
-				CheckDestroy:             m.CheckStored(c.kept...),
+				CheckDestroy:             m.CheckStored(c.afterDestroy()...),
 				Steps: []resource.TestStep{
 					{
 						Config: c.config,
@@ -123,14 +129,19 @@ func TestImportRejectsMalformedIDs(t *testing.T) {
 		ids    []string
 		format string
 	}{
-		"permitio_resource":        {ids: []string{""}, format: keyFormat},
-		"permitio_user_set":        {ids: []string{""}, format: keyFormat},
-		"permitio_resource_set":    {ids: []string{""}, format: keyFormat},
-		"permitio_proxy_config":    {ids: []string{""}, format: keyFormat},
-		"permitio_tenant":          {ids: []string{""}, format: keyFormat},
-		"permitio_user_attribute":  {ids: []string{""}, format: keyFormat},
-		"permitio_user":            {ids: []string{""}, format: keyFormat},
-		"permitio_elements_config": {ids: []string{""}, format: keyFormat},
+		"permitio_resource":         {ids: []string{""}, format: keyFormat},
+		"permitio_user_set":         {ids: []string{""}, format: keyFormat},
+		"permitio_resource_set":     {ids: []string{""}, format: keyFormat},
+		"permitio_proxy_config":     {ids: []string{""}, format: keyFormat},
+		"permitio_tenant":           {ids: []string{""}, format: keyFormat},
+		"permitio_user_attribute":   {ids: []string{""}, format: keyFormat},
+		"permitio_tenant_attribute": {ids: []string{""}, format: keyFormat},
+		"permitio_user":             {ids: []string{""}, format: keyFormat},
+		"permitio_elements_config":  {ids: []string{""}, format: keyFormat},
+		"permitio_email_template": {
+			ids:    []string{""},
+			format: `Expected an import ID in the format "template_type", got ""`,
+		},
 		"permitio_relation": {
 			ids:    []string{"", "file", "file:parent:x", ":parent", "file:"},
 			format: `"object_resource:key"`,
@@ -202,6 +213,10 @@ func TestImportRejectsMalformedIDs(t *testing.T) {
 			ids:    []string{"", "policies", "billing:policies:x", ":policies", "billing:"},
 			format: `"project:key"`,
 		},
+		"permitio_email_configuration": {
+			ids:    []string{"", "project", "project:env:x", ":env", "project:"},
+			format: `"project_id:environment_id"`,
+		},
 		// The IDs below are checked against the example of the format that the
 		// errors of these resource types give.
 		"permitio_role": {
@@ -262,7 +277,7 @@ func TestImportByKeyTakesTheWholeID(t *testing.T) {
 	for _, resourceType := range []string{
 		"permitio_resource", "permitio_user_set", "permitio_resource_set",
 		"permitio_proxy_config", "permitio_tenant", "permitio_user_attribute",
-		"permitio_user",
+		"permitio_tenant_attribute", "permitio_user",
 	} {
 		t.Run(resourceType, func(t *testing.T) {
 			state, diags := importState(t, resourceType, "billing:eu")

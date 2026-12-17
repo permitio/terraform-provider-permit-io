@@ -20,8 +20,8 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-go/tftypes"
 	"github.com/hashicorp/terraform-plugin-log/tflogtest"
-	"github.com/permitio/permit-golang/pkg/models"
-	"github.com/permitio/permit-golang/pkg/permit"
+	permit "github.com/permitio/permit-golang/v2"
+	"github.com/permitio/permit-golang/v2/models"
 	"github.com/permitio/terraform-provider-permit-io/internal/acctest/mockpermit"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/providerdata"
 )
@@ -98,8 +98,8 @@ func TestConfigureResolvesScopeOnce(t *testing.T) {
 	for i := range creates {
 		wg.Go(func() {
 			key := fmt.Sprintf("tenant-%d", i)
-			if _, err := client.Api.Tenants.Create(t.Context(),
-				*models.NewTenantCreate(key, key)); err != nil {
+			if _, err := client.Tenants.Create(t.Context(),
+				models.TenantCreate{Key: key, Name: key}); err != nil {
 				errs <- fmt.Errorf("creating %s: %w", key, err)
 			}
 		})
@@ -630,6 +630,39 @@ func TestConfigureRejectsAPIURLParts(t *testing.T) {
 	}
 }
 
+// TestConfigureFailsWhenTheSDKRejectsTheScope drives Configure into the branch
+// where permit.New rejects the options it builds: the API key scope read succeeds
+// with a project that holds a "/", which the SDK cannot put in a route, so it
+// refuses to build the client. Configure then fails with the client-creation
+// diagnostic, and the detail shows no API key.
+func TestConfigureFailsWhenTheSDKRejectsTheScope(t *testing.T) {
+	scopeServer(t, func(w http.ResponseWriter) {
+		_, _ = io.WriteString(w,
+			`{"organization_id":"org","project_id":"pro/j","environment_id":"env"}`)
+	})
+	t.Setenv("PERMITIO_API_KEY", mockpermit.APIKey)
+
+	resp := configure(t)
+
+	if !resp.Diagnostics.HasError() {
+		t.Fatal("Configure() has no error, want the client-creation error")
+	}
+	if resp.ResourceData != nil || resp.DataSourceData != nil {
+		t.Error("Configure() failed but set the client, want none")
+	}
+	diagnostic := resp.Diagnostics.Errors()[0]
+	if got, want := diagnostic.Summary(), "Unable to create the Permit.io API client"; got != want {
+		t.Errorf("error summary = %q, want %q", got, want)
+	}
+	detail := diagnostic.Detail()
+	if !strings.Contains(detail, "WithScope") {
+		t.Errorf("error detail = %q, want it to name the rejected option WithScope", detail)
+	}
+	if strings.Contains(detail, mockpermit.APIKey) {
+		t.Errorf("error detail = %q, want it without the API key", detail)
+	}
+}
+
 func TestConfigureFailsWhenAPIUnreachable(t *testing.T) {
 	server := httptest.NewServer(http.NotFoundHandler())
 	server.Close()
@@ -697,7 +730,7 @@ func TestConfigureAppliesTimeout(t *testing.T) {
 	client := configuredClient(t)
 
 	start := time.Now()
-	_, err := client.Api.Tenants.Get(t.Context(), "acme")
+	_, err := client.Tenants.Get(t.Context(), "acme")
 	elapsed := time.Since(start)
 
 	if err == nil {

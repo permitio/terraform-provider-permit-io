@@ -18,7 +18,7 @@ resource "permitio_user_set" "finance" {
   description = "Users in the finance department"
   conditions = jsonencode({
     allOf = [
-      { allOf = [{ "subject.department" = { equals = "finance" } }] },
+      { allOf = [{ "user.department" = { equals = "finance" } }] },
     ]
   })
   depends_on = [permitio_user_attribute.department]

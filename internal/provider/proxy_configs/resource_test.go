@@ -604,3 +604,29 @@ func TestProxyConfigPriorityIsAnInt32(t *testing.T) {
 		t.Errorf("the provider sent %d creates, want none", len(requests))
 	}
 }
+
+// TestProxyConfigEmptyActionRoundTrips checks that a mapping rule whose action is
+// the empty string applies and then plans no change. The API treats an empty action
+// as none and returns none, so the provider keeps the configured "" in the state.
+func TestProxyConfigEmptyActionRoundTrips(t *testing.T) {
+	mockpermit.New(t, mockpermit.ProxyConfigs)
+	config := proxyConfigWithRules(`
+    {
+      url         = "https://billing.example.com/v1/invoices"
+      http_method = "get"
+      resource    = "invoice"
+      action      = ""
+    },`)
+
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: providerFactories,
+		Steps: []resource.TestStep{
+			{
+				Config: config,
+				Check: resource.TestCheckResourceAttr(
+					"permitio_proxy_config.billing", "mapping_rules.0.action", ""),
+			},
+			{Config: config, PlanOnly: true},
+		},
+	})
+}

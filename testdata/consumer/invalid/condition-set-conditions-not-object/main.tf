@@ -12,6 +12,6 @@ resource "permitio_user_set" "engineering" {
   key  = "engineering"
   name = "Engineering"
   conditions = jsonencode([
-    { "subject.department" = { equals = "engineering" } },
+    { "user.department" = { equals = "engineering" } },
   ])
 }

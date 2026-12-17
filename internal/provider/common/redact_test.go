@@ -2,12 +2,9 @@ package common
 
 import (
 	"fmt"
-	"io"
-	"net/http"
 	"strings"
 	"testing"
 
-	permitErrors "github.com/permitio/permit-golang/pkg/errors"
 	"github.com/permitio/terraform-provider-permit-io/internal/acctest/mockpermit"
 )
 
@@ -28,26 +25,13 @@ func jsonEscaped(s, chars string) string {
 	return escaped.String()
 }
 
-// sdkRedacted returns body as the SDK redacts the ResponseBody of the error it
-// makes for a response to a request sent with apiKey.
-func sdkRedacted(body, apiKey string) string {
-	response := &http.Response{
-		StatusCode: http.StatusBadRequest,
-		Body:       io.NopCloser(strings.NewReader(body)),
-		Request:    &http.Request{Header: http.Header{"Authorization": {"Bearer " + apiKey}}},
-	}
-	return permitErrors.NewPermitError("bad request", permitErrors.UnexpectedError,
-		permitErrors.API_ERROR, response).ResponseBody
-}
-
-// redactionCase is a text and API key, and the text as RedactCredentials and the
-// SDK redact it.
+// redactionCase is a text and API key, and the text as RedactCredentials redacts it.
 type redactionCase struct {
 	name, text, apiKey, want string
 }
 
-// redactionCases are the cases of the SDK's own tests of its redaction, and
-// mockpermit's credentials body.
+// redactionCases are the cases of the redaction rules, and mockpermit's credentials
+// body.
 var redactionCases = []redactionCase{
 	{name: "the API key wherever it appears", text: "a " + fakeKey + " b " + fakeKey,
 		apiKey: fakeKey, want: "a [REDACTED] b [REDACTED]"},
@@ -158,39 +142,6 @@ func TestRedactCredentials(t *testing.T) {
 			}
 		})
 	}
-}
-
-// TestRedactCredentialsMatchesTheSDK checks that every case redacts as the SDK
-// redacts its own errors, so an SDK update that changes its rules fails here until
-// RedactCredentials follows.
-func TestRedactCredentialsMatchesTheSDK(t *testing.T) {
-	for _, tt := range redactionCases {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := sdkRedacted(tt.text, tt.apiKey); got != tt.want {
-				t.Errorf("the SDK redacts %q with the API key %q to\n%q, the case wants\n%q",
-					tt.text, tt.apiKey, got, tt.want)
-			}
-		})
-	}
-}
-
-// FuzzRedactCredentialsMatchesTheSDK checks that RedactCredentials redacts any text
-// as the SDK redacts the body of its errors. The SDK takes the API key from the
-// request's Authorization header and trims it, so keys with surrounding spaces are
-// skipped.
-func FuzzRedactCredentialsMatchesTheSDK(f *testing.F) {
-	for _, tt := range redactionCases {
-		f.Add(tt.text, tt.apiKey)
-	}
-	f.Fuzz(func(t *testing.T, text, apiKey string) {
-		if strings.TrimSpace(apiKey) != apiKey {
-			t.Skip()
-		}
-		if got, want := RedactCredentials(text, apiKey), sdkRedacted(text, apiKey); got != want {
-			t.Errorf("RedactCredentials(%q, %q) =\n%q, the SDK redacts it to\n%q",
-				text, apiKey, got, want)
-		}
-	})
 }
 
 func TestCredentialNamesMatchBySuffixIgnoringCaseAndSeparators(t *testing.T) {

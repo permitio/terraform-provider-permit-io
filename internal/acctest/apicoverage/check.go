@@ -9,15 +9,15 @@ import (
 
 // minimums are the sentinels: the least a run must read, or it did not run.
 type minimums struct {
-	operations, tags, sdkCallSites, clientOperations, resources, dataSources int
+	operations, tags, sdkCallSites, sdkOperations, resources, dataSources int
 }
 
 // defaultMinimums hold for the Permit API spec, the SDK and the provider as they
-// are. The spec has 263 operations with 43 tags, the SDK's generated client 178
-// operations, and the provider 29 SDK call sites, 26 resources and 6 data sources.
+// are. The spec has 263 operations with 43 tags, the SDK's operation registry 204
+// operations, and the provider 23 SDK call sites, 29 resources and 8 data sources.
 var defaultMinimums = minimums{
-	operations: 250, tags: 40, sdkCallSites: 28, clientOperations: 150, resources: 26,
-	dataSources: 6,
+	operations: 250, tags: 40, sdkCallSites: 23, sdkOperations: 150, resources: 29,
+	dataSources: 8,
 }
 
 // specSentinels returns why a spec is too small to be the Permit API's.
@@ -50,7 +50,7 @@ func factSentinels(f facts, least minimums) []string {
 		}
 	}
 	atLeast(sdkSites, least.sdkCallSites, "SDK call sites in the provider")
-	atLeast(f.clientOperations, least.clientOperations, "operations in the SDK's generated client")
+	atLeast(f.sdkOperations, least.sdkOperations, "operations in the SDK's operation registry")
 	atLeast(f.resources, least.resources, "resources")
 	atLeast(f.dataSources, least.dataSources, "data sources")
 	return failed

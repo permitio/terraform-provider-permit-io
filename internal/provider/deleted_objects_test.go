@@ -65,6 +65,11 @@ type deletedObjectCase struct {
 	// deleteMethod to deletePath too, as setting the conditions of a role and
 	// resetting them do.
 	createSendsDeleteRequest bool
+	// destroyMakesNoRequest is set for a resource type whose Delete sends no request,
+	// because the API has no delete for its object, such as an email configuration.
+	// Destroy then drops the object from the state only, and the object stays in the
+	// mock.
+	destroyMakesNoRequest bool
 	// kept are the objects setup added, which are left after destroy unless the
 	// delete test removes them.
 	kept []string
@@ -78,6 +83,17 @@ func (c deletedObjectCase) method() string {
 	return c.deleteMethod
 }
 
+// afterDestroy returns the objects the mock holds after a destroy that is not
+// preceded by an out-of-band delete: the kept objects, and the case's own object
+// when its Delete sends no request, so the object stays in the mock.
+func (c deletedObjectCase) afterDestroy() []string {
+	remaining := slices.Clone(c.kept)
+	if c.destroyMakesNoRequest {
+		remaining = append(remaining, c.stored)
+	}
+	return remaining
+}
+
 // TestReadRemovesObjectsDeletedOutsideTerraform deletes each resource type's object
 // in the mock after it is created, and checks that the next plan creates it again
 // instead of failing to read it.
@@ -89,7 +105,7 @@ func TestReadRemovesObjectsDeletedOutsideTerraform(t *testing.T) {
 
 			resource.UnitTest(t, resource.TestCase{
 				ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
-				CheckDestroy:             m.CheckStored(c.kept...),
+				CheckDestroy:             m.CheckStored(c.afterDestroy()...),
 				Steps: []resource.TestStep{
 					{
 						Config: c.config,
@@ -132,6 +148,12 @@ func TestDeleteSucceedsWhenObjectIsAlreadyGone(t *testing.T) {
 			if c.createSendsDeleteRequest {
 				createRequests = 1
 			}
+			// Destroy sends one delete, unless the object has no delete: then it drops
+			// the object from the state only and sends none.
+			deleteRequests := createRequests + 1
+			if c.destroyMakesNoRequest {
+				deleteRequests = createRequests
+			}
 
 			resource.UnitTest(t, resource.TestCase{
 				ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
@@ -140,7 +162,7 @@ func TestDeleteSucceedsWhenObjectIsAlreadyGone(t *testing.T) {
 				},
 				CheckDestroy: resource.ComposeAggregateTestCheckFunc(
 					m.CheckStored(kept...),
-					checkRequestCount(m, c.method(), c.deletePath, createRequests+1),
+					checkRequestCount(m, c.method(), c.deletePath, deleteRequests),
 				),
 				Steps: []resource.TestStep{
 					{
@@ -189,31 +211,33 @@ func TestReadAndDeleteFailOnOtherErrors(t *testing.T) {
 			var readPath string
 			var stop func()
 
-			resource.UnitTest(t, resource.TestCase{
-				ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
-				CheckDestroy:             m.CheckStored(c.kept...),
-				Steps: []resource.TestStep{
-					{
-						Config: c.config,
-						Check: resource.ComposeAggregateTestCheckFunc(
-							checkMockHolds(m, c.stored),
-							expandStatePath(c.address, c.readPath, &readPath),
-						),
+			steps := []resource.TestStep{
+				{
+					Config: c.config,
+					Check: resource.ComposeAggregateTestCheckFunc(
+						checkMockHolds(m, c.stored),
+						expandStatePath(c.address, c.readPath, &readPath),
+					),
+				},
+				{
+					PreConfig: func() {
+						stop = m.FailRequests(http.MethodGet, readPath,
+							http.StatusInternalServerError, c.readsBefore)
 					},
-					{
-						PreConfig: func() {
-							stop = m.FailRequests(http.MethodGet, readPath,
-								http.StatusInternalServerError, c.readsBefore)
-						},
-						RefreshState: true,
-						ExpectError:  serverErrorPattern("read", errCase.object),
-					},
-					{
-						PreConfig: func() { stop() },
-						Config:    c.config,
-						PlanOnly:  true,
-					},
-					{
+					RefreshState: true,
+					ExpectError:  serverErrorPattern("read", errCase.object),
+				},
+				{
+					PreConfig: func() { stop() },
+					Config:    c.config,
+					PlanOnly:  true,
+				},
+			}
+			// A resource type whose Delete sends no request cannot have its delete
+			// fail, so the delete-failure steps apply only to the others.
+			if !c.destroyMakesNoRequest {
+				steps = append(steps,
+					resource.TestStep{
 						PreConfig: func() {
 							stop = m.FailRequests(c.method(), c.deletePath,
 								http.StatusInternalServerError, 0)
@@ -222,25 +246,42 @@ func TestReadAndDeleteFailOnOtherErrors(t *testing.T) {
 						Destroy:     true,
 						ExpectError: serverErrorPattern("delete", errCase.object),
 					},
-					{
+					resource.TestStep{
 						PreConfig: func() { stop() },
 						Config:    c.config,
 						PlanOnly:  true,
 					},
-				},
+				)
+			}
+
+			resource.UnitTest(t, resource.TestCase{
+				ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+				CheckDestroy:             m.CheckStored(c.afterDestroy()...),
+				Steps:                    steps,
 			})
 		})
 	}
 }
 
+// updateOnlyResourceTypes are the resource types the Permit API has no delete for:
+// it ships the object and only reads and updates it. The deleted object tests do
+// not cover them, because destroying one sends no request and leaves it in Permit,
+// so there is no out-of-band deletion to detect. Their replacement and no-op-delete
+// behaviour is covered in their own packages and in immutableAttributesCases.
+var updateOnlyResourceTypes = map[string]bool{"permitio_email_template": true}
+
 // TestDeletedObjectCasesCoverEveryResource checks that the tests above have a case
-// for each resource type the provider serves, and only for those.
+// for each resource type the provider serves, apart from the update-only ones, and
+// only for those.
 func TestDeletedObjectCasesCoverEveryResource(t *testing.T) {
 	var served []string
 	for _, newResource := range (&PermitProvider{}).Resources(context.Background()) {
 		var metadata fwresource.MetadataResponse
 		newResource().Metadata(context.Background(),
 			fwresource.MetadataRequest{ProviderTypeName: "permitio"}, &metadata)
+		if updateOnlyResourceTypes[metadata.TypeName] {
+			continue
+		}
 		served = append(served, metadata.TypeName)
 	}
 	var covered []string
@@ -470,6 +511,22 @@ resource "permitio_user_attribute" "department" {
 			readPath:   mockSchemaPath + "/resources/__user/attributes/department",
 			stored:     "resource_attributes/__user:department",
 			deletePath: mockSchemaPath + "/resources/__user/attributes/department",
+		},
+		{
+			name:   "tenant attribute",
+			routes: []mockpermit.Routes{mockpermit.TenantAttributes},
+			setup:  noSetup,
+			config: `
+resource "permitio_tenant_attribute" "tier" {
+  key         = "tier"
+  type        = "string"
+  description = "The tenant's subscription tier"
+}
+`,
+			address:    "permitio_tenant_attribute.tier",
+			readPath:   mockSchemaPath + "/resources/__tenant/attributes/tier",
+			stored:     "resource_attributes/__tenant:tier",
+			deletePath: mockSchemaPath + "/resources/__tenant/attributes/tier",
 		},
 		{
 			name: "role assignment",
@@ -718,8 +775,38 @@ resource "permitio_group_resource_instance_role_assignment" "readers" {
 			stored:     "policy_repos/" + mockpermit.ProjectKey + ":policies",
 			deletePath: mockPolicyReposPath + "/" + mockpermit.ObjectID(1),
 		},
+		{
+			// The API has no delete for an email configuration: destroy drops it from
+			// the state only and sends no request, so the object stays in the mock.
+			name:                  "email configuration",
+			routes:                []mockpermit.Routes{mockpermit.EmailConfigurations},
+			setup:                 noSetup,
+			config:                smtpEmailConfigurationConfig,
+			address:               "permitio_email_configuration.smtp",
+			readPath:              mockFactsPath + "/email_configurations",
+			stored:                "email_configurations/config",
+			deletePath:            mockFactsPath + "/email_configurations",
+			destroyMakesNoRequest: true,
+		},
 	}
 }
+
+// smtpEmailConfigurationConfig is the SMTP email configuration of the mock's project
+// and environment, named by their IDs so its requests use the ID paths.
+const smtpEmailConfigurationConfig = `
+resource "permitio_email_configuration" "smtp" {
+  project_id          = "` + mockpermit.ProjectID + `"
+  environment_id      = "` + mockpermit.EnvironmentID + `"
+  email_provider_type = "smtp"
+  smtp = {
+    host         = "smtp.example.com"
+    port         = 587
+    username     = "mailer"
+    password     = "smtp-pass-fake"
+    from_address = "noreply@example.com"
+  }
+}
+`
 
 // ciAPIKeyConfig is an API key of the mock's environment, named by the keys of
 // the environment and its project.
@@ -769,7 +856,7 @@ resource "permitio_user_set" "reviewers" {
   key  = "reviewers"
   name = "Reviewers"
   conditions = jsonencode({
-    allOf = [{ allOf = [{ "subject.team" = { equals = "review" } }] }]
+    allOf = [{ allOf = [{ "user.team" = { equals = "review" } }] }]
   })
 }
 `

@@ -6,7 +6,6 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework-jsontypes/jsontypes"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
-	"github.com/permitio/permit-golang/pkg/models"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/providerdata"
 
@@ -60,15 +59,15 @@ func newAttributesModelsWithPlan(
 	return attributes
 }
 
-func (a attributesModel) toSDK() map[string]models.AttributeBlockEditable {
-	var attributes map[string]models.AttributeBlockEditable
+func (a attributesModel) toBlocks() map[string]attributeBlockCreate {
+	var attributes map[string]attributeBlockCreate
 	if a == nil {
 		return attributes
 	}
-	attributes = make(map[string]models.AttributeBlockEditable)
+	attributes = make(map[string]attributeBlockCreate)
 	for key, attribute := range a {
-		attributes[key] = models.AttributeBlockEditable{
-			Type:        models.AttributeType(attribute.Type.ValueString()),
+		attributes[key] = attributeBlockCreate{
+			Type:        attribute.Type.ValueString(),
 			Description: attribute.Description.ValueStringPointer(),
 		}
 	}

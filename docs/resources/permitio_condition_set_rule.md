@@ -37,7 +37,7 @@ resource "permitio_user_set" "security_team" {
   name = "Security team"
   conditions = jsonencode({
     allOf = [
-      { allOf = [{ "subject.email" = { contains = "@security.example.com" } }] },
+      { allOf = [{ "user.email" = { contains = "@security.example.com" } }] },
     ]
   })
 }

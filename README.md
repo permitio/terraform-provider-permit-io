@@ -5,14 +5,15 @@
 Permit.io is a cloud-based authorization service that allows you to define and manage permissions for your application.
 In order to make it easier and safer to manage your objects and policies in Permit.io, we have created a Terraform provider.
 
-The provider has 26 resource types and 6 data sources. With an environment-level API key, it
+The provider has 29 resource types and 8 data sources. With an environment-level API key, it
 manages the policy of the key's environment (resources, action groups, roles, relations, role
 derivations, condition sets and their rules, user attributes and proxy configs), its tenants,
-users, groups, resource instances, relationship tuples, role assignments and Elements
-configurations. It also manages projects, their environments, API keys and policy
-repositories; most of these operations need a project-level or organization-level key, and each
-page says which key it needs. With a project-level or organization-level key, the `project` and
-`environment` arguments name the environment whose objects the provider manages. The
+users, groups, resource instances, relationship tuples, role assignments, Elements
+configurations, the environment's email provider configuration and email templates. It also
+manages projects, their environments, API keys and policy repositories; most of these operations
+need a project-level or organization-level key, and each page says which key it needs. With a
+project-level or organization-level key, the `project` and `environment` arguments name the
+environment whose objects the provider manages. The
 [docs index](https://registry.terraform.io/providers/permitio/permit-io/latest/docs) lists the
 resource types and data sources by area.
 
@@ -44,6 +45,15 @@ constraint selects it. Read
 [Upgrading from 1.0.x to 1.1.0](docs/guides/version-1-upgrade.md#upgrading-from-10x-to-110) in
 the upgrade guide: it lists the 1.0.x known issues that 1.1.0 fixes, and the one change that
 can fail a run that passes on 1.0.x.
+
+## Upgrading from 1.1.x to 1.2.0
+
+1.2.0 adds the `permitio_tenant_attribute`, `permitio_email_template` and
+`permitio_email_configuration` resource types, and the `permitio_tenant_attribute` and
+`permitio_email_template` data sources. It removes or renames nothing, and a `~> 1.1` constraint
+selects it. Read
+[Upgrading from 1.1.x to 1.2.0](docs/guides/version-1-upgrade.md#upgrading-from-11x-to-120) in
+the upgrade guide: it asks you to check user set conditions written with the `subject.` prefix.
 
 ## Usage
 
@@ -144,6 +154,19 @@ resource "permitio_tenant" "acme_corp" {
   })
 }
 ```
+
+#### Create a Tenant Attribute
+
+```hcl
+resource "permitio_tenant_attribute" "tier" {
+  key         = "tier"
+  description = "The subscription tier of the tenant"
+  type        = "string"
+}
+```
+
+Tenant attributes are defined on the built-in `__tenant` resource and can be used in
+ABAC condition sets.
 
 ## Requirements
 

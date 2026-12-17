@@ -11,8 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	permitErrors "github.com/permitio/permit-golang/pkg/errors"
-	"github.com/permitio/permit-golang/pkg/openapi"
+	permit "github.com/permitio/permit-golang/v2"
 	"github.com/permitio/terraform-provider-permit-io/internal/acctest/mockpermit"
 )
 
@@ -32,14 +31,11 @@ func TestIsNotFoundErr(t *testing.T) {
 		{"SDK 422", sdkError(t, http.StatusUnprocessableEntity), false},
 		{"SDK 500", sdkError(t, http.StatusInternalServerError), false},
 		{
-			"SDK non-404 code with a not found message",
-			permitErrors.NewPermitUnprocessableEntityError(errors.New("parent not found"), nil),
+			"SDK non-404 status with a not found message",
+			sdkErrorWithBody(t, http.StatusUnprocessableEntity,
+				`{"message":"parent not found"}`),
 			false,
 		},
-		{"OpenAPI 404", openAPIError(t, http.StatusNotFound), true},
-		{"OpenAPI 404, wrapped", fmt.Errorf("x: %w", openAPIError(t, http.StatusNotFound)), true},
-		{"OpenAPI 400", openAPIError(t, http.StatusBadRequest), false},
-		{"OpenAPI 500", openAPIError(t, http.StatusInternalServerError), false},
 		{"HTTP 404", &APIStatusError{statusCode: http.StatusNotFound, body: "{}"}, true},
 		{
 			"HTTP 404, wrapped",
@@ -84,6 +80,7 @@ func TestAPIErrorDetail(t *testing.T) {
 	const prefix = `Unable to create resource "docs": `
 	// The cut at maxMessageLength falls inside a two-byte character.
 	longBody := "a" + strings.Repeat("é", maxMessageLength)
+	connectionError := sdkConnectionError(t)
 	tests := []struct {
 		name string
 		err  error
@@ -137,11 +134,6 @@ func TestAPIErrorDetail(t *testing.T) {
 			prefix + "getting target role docs/viewer: 404 Not Found: Role not found",
 		},
 		{
-			"OpenAPI 404",
-			openAPIError(t, http.StatusNotFound),
-			prefix + "404 Not Found: object not found",
-		},
-		{
 			"HTTP 409 from the provider's own request",
 			fmt.Errorf("assign: %w", &APIStatusError{
 				statusCode: http.StatusConflict, body: `{"message":"Already assigned"}`,
@@ -150,9 +142,8 @@ func TestAPIErrorDetail(t *testing.T) {
 		},
 		{
 			"SDK connection error without a response",
-			permitErrors.NewPermitConnectionError(errors.New("dial tcp: connection refused")),
-			prefix + "ErrorCode: ConnectionError, ErrorType: general_error, " +
-				"Message: dial tcp: connection refused",
+			connectionError,
+			prefix + connectionError.Error(),
 		},
 		{
 			"provider error",
@@ -165,13 +156,8 @@ func TestAPIErrorDetail(t *testing.T) {
 				`{"message":"Bad key permit_key_AbC123-x_y for this environment"}`),
 			prefix + "401 Unauthorized: Bad key [REDACTED] for this environment",
 		},
-		// The SDK does not redact these two, so the provider must.
-		{
-			"API key in the body of an OpenAPI error",
-			openAPIErrorWithBody(t, http.StatusUnauthorized,
-				`{"message":"Bad key permit_key_AbC123-x_y for this environment"}`),
-			prefix + "401 Unauthorized: Bad key [REDACTED] for this environment",
-		},
+		// The SDK makes no error for the provider's own requests, so the provider
+		// redacts these.
 		{
 			"API key in the body of the provider's own request",
 			&APIStatusError{
@@ -204,10 +190,10 @@ func TestAPIErrorDetail(t *testing.T) {
 
 // TestAPIErrorDetailRedactsCredentials gives APIErrorDetail the same answer full
 // of credentials in each kind of error the provider shows, and checks that every
-// one is redacted the same way, as the SDK redacts its own errors: the provider's
-// API key, permit_key_ values and the values under keys that name credentials,
-// with the answer encoded again, compact and with sorted keys. Only the SDK's error
-// for a request that carried the API key comes redacted already.
+// one is redacted the same way: the provider's API key, permit_key_ values and the
+// values under keys that name credentials, with the answer encoded again, compact
+// and with sorted keys. Only the SDK's error for a request that carried the API key
+// comes redacted already.
 func TestAPIErrorDetailRedactsCredentials(t *testing.T) {
 	useProviderAPIKey(t, mockpermit.APIKey)
 	const prefix = `Unable to update proxy config "billing": `
@@ -229,11 +215,6 @@ func TestAPIErrorDetailRedactsCredentials(t *testing.T) {
 			prefix + redacted,
 		},
 		{
-			"generated client's error, which ResourceAttributes returns for user attributes",
-			openAPIErrorWithBody(t, http.StatusBadRequest, body),
-			prefix + redacted,
-		},
-		{
 			"error of the provider's own request",
 			NewAPIStatusError(http.StatusBadRequest, []byte(body), mockpermit.APIKey),
 			prefix + redacted,
@@ -252,7 +233,7 @@ func TestAPIErrorDetailRedactsCredentials(t *testing.T) {
 		{
 			"provider's context that holds API keys",
 			fmt.Errorf("role %s of permit_key_FAKEcontext01: %w", mockpermit.APIKey,
-				openAPIErrorWithBody(t, http.StatusBadRequest, body)),
+				sdkErrorWithBody(t, http.StatusBadRequest, body)),
 			prefix + "role [REDACTED] of [REDACTED]: " + redacted,
 		},
 		{
@@ -457,40 +438,29 @@ func TestReplaceRedactedAPIKeysRestores(t *testing.T) {
 
 // TestAPIErrorDetailHidesSuccessfulResponses answers a request with a 200 whose
 // body the SDK cannot decode and holds a secret and private data, and checks that
-// the detail gives the decode error, not the status and the body, both for the
-// generated client's error and for the SDK's error that wraps it with the response.
-// The SDK redacts the secret in its error's body but keeps the private data, which
-// is under a key that names no credential, so only the provider hides it.
+// the detail gives the decode error, not the status and the body.
 func TestAPIErrorDetailHidesSuccessfulResponses(t *testing.T) {
 	const (
 		secret  = "Bearer s3cr3t-t0ken"
 		private = "private billing note"
 	)
-	response, openAPIErr := openAPIResponse(t, http.StatusOK,
-		`{"key": 5, "secret": "`+secret+`", "description": "`+private+`"}`)
-	sdkErr := permitErrors.HttpErrorHandle(openAPIErr, response)
-	var permitErr permitErrors.PermitError
-	if !errors.As(sdkErr, &permitErr) || permitErr.StatusCode != http.StatusOK ||
-		!strings.Contains(permitErr.ResponseBody, private) {
-		t.Fatalf("the SDK error %#v does not hold the 200 response and its body", sdkErr)
+	err := sdkCall(t, http.StatusOK,
+		`{"key": 5, "secret": "`+secret+`", "description": "`+private+`"}`, "sdk-test-key")
+	if err == nil {
+		t.Fatal("the SDK made no error for a 200 response it cannot decode")
 	}
 
-	for name, err := range map[string]error{"OpenAPI": openAPIErr, "SDK": sdkErr} {
-		t.Run(name, func(t *testing.T) {
-			got := APIErrorDetail("read", "proxy config", "billing", err)
-			for _, want := range []string{
-				`Unable to read proxy config "billing": `, "cannot unmarshal number",
-			} {
-				if !strings.Contains(got, want) {
-					t.Errorf("APIErrorDetail = %q, want it to contain %q", got, want)
-				}
-			}
-			for _, hidden := range []string{secret, private, "200 OK"} {
-				if strings.Contains(got, hidden) {
-					t.Errorf("APIErrorDetail = %q, want it without %q", got, hidden)
-				}
-			}
-		})
+	got := APIErrorDetail("read", "tenant", "billing", err)
+	// A successful response has no status and body for the detail to show, so the
+	// detail ends with the SDK's decode error itself, after the operation and the
+	// object. Showing it is what keeps the detail from going silent on these errors.
+	if want := `Unable to read tenant "billing": ` + err.Error(); got != want {
+		t.Errorf("APIErrorDetail =\n%q, want\n%q", got, want)
+	}
+	for _, hidden := range []string{secret, private, "200 OK"} {
+		if strings.Contains(got, hidden) {
+			t.Errorf("APIErrorDetail = %q, want it without %q", got, hidden)
+		}
 	}
 }
 
@@ -506,53 +476,28 @@ func sdkError(t *testing.T, status int) error {
 }
 
 // sdkErrorWithBody returns the error the SDK makes for a response with this status
-// and body.
+// and body to a request sent with a key that the body does not hold.
 func sdkErrorWithBody(t *testing.T, status int, body string) error {
 	t.Helper()
-	err := permitErrors.HttpErrorHandle(errors.New("object not found"), &http.Response{
-		StatusCode: status,
-		Body:       io.NopCloser(strings.NewReader(body)),
-	})
-	if err == nil {
-		t.Fatalf("the SDK made no error for status %d", status)
-	}
-	return err
+	return sdkErrorForRequest(t, status, body, "sdk-test-key")
 }
 
-// sdkErrorForRequest returns the error the SDK makes for a response with this
-// status and body to a request sent with apiKey.
+// sdkErrorForRequest returns the *permit.Error the SDK makes for a response with
+// this status and body to a request sent with apiKey.
 func sdkErrorForRequest(t *testing.T, status int, body, apiKey string) error {
 	t.Helper()
-	err := permitErrors.HttpErrorHandle(errors.New("bad request"), &http.Response{
-		StatusCode: status,
-		Body:       io.NopCloser(strings.NewReader(body)),
-		Request:    &http.Request{Header: http.Header{"Authorization": {"Bearer " + apiKey}}},
-	})
-	if err == nil {
-		t.Fatalf("the SDK made no error for status %d", status)
+	err := sdkCall(t, status, body, apiKey)
+	var permitErr *permit.Error
+	if !errors.As(err, &permitErr) || permitErr.StatusCode != status {
+		t.Fatalf("status %d: got error %v (%T), want a *permit.Error with that status",
+			status, err, err)
 	}
 	return err
 }
 
-// openAPIError returns the error the SDK's generated client returns for a response
-// with this status, which the SDK passes on unwrapped from ResourceAttributes.Delete.
-func openAPIError(t *testing.T, status int) error {
-	t.Helper()
-	return openAPIErrorWithBody(t, status, notFoundBody)
-}
-
-// openAPIErrorWithBody returns the error the SDK's generated client returns for a
-// response with this status and body.
-func openAPIErrorWithBody(t *testing.T, status int, body string) error {
-	t.Helper()
-	_, err := openAPIResponse(t, status, body)
-	return err
-}
-
-// openAPIResponse sends the generated client's ResourceAttributes.Get to a server
-// that answers with this status and body, and returns the response and the error,
-// which must be a *openapi.GenericOpenAPIError.
-func openAPIResponse(t *testing.T, status int, body string) (*http.Response, error) {
+// sdkCall sends a tenant read, with apiKey, to a server that answers it with this
+// status and body, and returns the SDK's error, or nil.
+func sdkCall(t *testing.T, status int, body, apiKey string) error {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -560,14 +505,33 @@ func openAPIResponse(t *testing.T, status int, body string) (*http.Response, err
 		_, _ = io.WriteString(w, body)
 	}))
 	defer server.Close()
-	config := openapi.NewConfiguration()
-	config.Servers = openapi.ServerConfigurations{{URL: server.URL}}
-	_, response, err := openapi.NewAPIClient(config).ResourceAttributesApi.
-		GetResourceAttribute(context.Background(), "proj", "env", "__user", "tier").Execute()
-	var openAPIErr *openapi.GenericOpenAPIError
-	if !errors.As(err, &openAPIErr) {
-		t.Fatalf("status %d: got error %v (%T), want a *openapi.GenericOpenAPIError",
-			status, err, err)
+	return tenantReadError(t, server.URL, apiKey)
+}
+
+// sdkConnectionError returns the SDK's error for a request to a server that is gone.
+func sdkConnectionError(t *testing.T) error {
+	t.Helper()
+	server := httptest.NewServer(http.NotFoundHandler())
+	url := server.URL
+	server.Close()
+	err := tenantReadError(t, url, "sdk-test-key")
+	if err == nil {
+		t.Fatal("the SDK made no error for a request to a server that is gone")
 	}
-	return response, err
+	return err
+}
+
+// tenantReadError reads a tenant with an SDK client for the API at apiURL, which
+// sends each request once, and returns the call's error.
+func tenantReadError(t *testing.T, apiURL, apiKey string) error {
+	t.Helper()
+	client, err := permit.New(permit.WithAPIKey(apiKey), permit.WithAPIURL(apiURL),
+		permit.WithPDPURL("http://localhost:7766"), permit.WithScope("proj", "env"),
+		permit.WithRetry(permit.RetryPolicy{}))
+	if err != nil {
+		t.Fatalf("permit.New: %v", err)
+	}
+	t.Cleanup(func() { _ = client.Close() })
+	_, err = client.Tenants.Get(context.Background(), "tenant")
+	return err
 }

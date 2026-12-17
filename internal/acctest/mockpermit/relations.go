@@ -17,8 +17,8 @@ const (
 // in a create body may be a key or an ID; the fake returns keys and IDs for both
 // resources, as the API does.
 var ResourceRelations = Routes{
-	{"POST " + relationsPattern, "ResourceRelations.Create", (*Server).createRelation},
-	{"GET " + relationPattern, "ResourceRelations.Get", (*Server).getRelation},
+	{"POST " + relationsPattern, "relations.Create (HTTP)", (*Server).createRelation},
+	{"GET " + relationPattern, "relations.Read (HTTP)", (*Server).getRelation},
 	{"DELETE " + relationPattern, "ResourceRelations.Delete", (*Server).deleteRelation},
 }
 

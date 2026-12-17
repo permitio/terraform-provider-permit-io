@@ -20,6 +20,10 @@ data "permitio_user_attribute" "email" {
   key = "email"
 }
 
+data "permitio_tenant_attribute" "tier" {
+  key = "tier"
+}
+
 output "alice_email" {
   value = data.permitio_user.alice.email
 }
@@ -34,4 +38,8 @@ output "staff_conditions" {
 
 output "email_attribute_type" {
   value = data.permitio_user_attribute.email.type
+}
+
+output "tier_attribute_type" {
+  value = data.permitio_tenant_attribute.tier.type
 }

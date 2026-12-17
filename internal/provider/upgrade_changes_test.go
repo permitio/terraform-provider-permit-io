@@ -211,7 +211,7 @@ resource "permitio_user_set" "reviewers" {
   description = "Users who review documents"
 {{- end}}
   conditions = jsonencode({
-    allOf = [{ allOf = [{ "subject.team" = { equals = "review" } }] }]
+    allOf = [{ allOf = [{ "user.team" = { equals = "review" } }] }]
   })
 }
 
@@ -219,7 +219,7 @@ resource "permitio_user_set" "staff" {
   key  = "staff"
   name = "Staff"
   conditions = jsonencode({
-    allOf = [{ allOf = [{ "subject.employed" = { equals = true } }] }]
+    allOf = [{ allOf = [{ "user.employed" = { equals = true } }] }]
   })
 }
 
@@ -231,7 +231,7 @@ resource "permitio_user_set" "interns" {
   parent_id = permitio_user_set.staff.id
 {{- end}}
   conditions = jsonencode({
-    allOf = [{ allOf = [{ "subject.intern" = { equals = true } }] }]
+    allOf = [{ allOf = [{ "user.intern" = { equals = true } }] }]
   })
 }
 

@@ -6,7 +6,7 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-framework-jsontypes/jsontypes"
 	"github.com/hashicorp/terraform-plugin-framework/types"
-	"github.com/permitio/permit-golang/pkg/models"
+	"github.com/permitio/permit-golang/v2/models"
 	"github.com/permitio/terraform-provider-permit-io/internal/acctest/mockpermit"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/apiclient"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/httpclient"
@@ -34,7 +34,7 @@ func TestConditionSetHTTPRoutes(t *testing.T) {
 			"conditionsets.Create (HTTP)": func(ctx context.Context, url string) {
 				c := testClient(url)
 				plan := model
-				_ = c.Create(ctx, models.USERSET, &plan)
+				_ = c.Create(ctx, models.ConditionSetTypeUserSet, &plan)
 			},
 			"conditionsets.get (HTTP)": func(ctx context.Context, url string) {
 				c := testClient(url)

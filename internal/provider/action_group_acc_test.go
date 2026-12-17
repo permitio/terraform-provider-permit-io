@@ -109,14 +109,14 @@ func testAccCheckActionGroup(
 			return fmt.Errorf("building the client to check action group %s:%s: %w",
 				resourceKey, key, err)
 		}
-		group, err := client.Api.ResourceActionGroups.Get(t.Context(), resourceKey, key)
+		group, err := client.ResourceActionGroups.Get(t.Context(), resourceKey, key)
 		if err != nil {
 			return fmt.Errorf("getting action group %s:%s: %w", resourceKey, key, err)
 		}
 		got := testAccActionGroup{
-			name: group.Name, description: group.GetDescription(),
+			name: group.Name, description: group.Description,
 			actions:    slices.Sorted(slices.Values(group.Actions)),
-			attributes: group.Attributes,
+			attributes: map[string]any(group.Attributes),
 		}
 		if len(got.attributes) == 0 {
 			got.attributes = nil

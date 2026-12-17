@@ -78,7 +78,8 @@ func replacementSteps(resourceType string, config func(map[string]string) string
 						plancheck.ResourceActionDestroyBeforeCreate),
 				},
 			},
-			Check: resource.TestCheckResourceAttr(address, change.attribute, change.value),
+			Check: resource.TestCheckResourceAttr(address,
+				change.attribute, change.value),
 		})
 	}
 	return steps
@@ -682,7 +683,7 @@ resource "permitio_user_set" "reviewers" {
   key  = "reviewers"
   name = "Reviewers"
   conditions = jsonencode({
-    allOf = [{ allOf = [{ "subject.team" = { equals = "review" } }] }]
+    allOf = [{ allOf = [{ "user.team" = { equals = "review" } }] }]
   })
 }
 
@@ -690,7 +691,7 @@ resource "permitio_user_set" "editors" {
   key  = "editors"
   name = "Editors"
   conditions = jsonencode({
-    allOf = [{ allOf = [{ "subject.team" = { equals = "edit" } }] }]
+    allOf = [{ allOf = [{ "user.team" = { equals = "edit" } }] }]
   })
 }
 

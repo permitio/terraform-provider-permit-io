@@ -11,8 +11,8 @@ import (
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
 	"github.com/hashicorp/terraform-plugin-testing/plancheck"
 	"github.com/hashicorp/terraform-plugin-testing/terraform"
-	"github.com/permitio/permit-golang/pkg/models"
-	"github.com/permitio/permit-golang/pkg/permit"
+	permit "github.com/permitio/permit-golang/v2"
+	"github.com/permitio/permit-golang/v2/models"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
 )
 
@@ -115,8 +115,11 @@ func TestAccRoleAssignment(t *testing.T) {
 			},
 			{
 				PreConfig: func() {
-					_, err := testAccClient(t).Api.Users.AssignResourceRole(t.Context(),
-						onInstance.user, onInstance.role, onInstance.tenant, onInstance.instance)
+					_, err := testAccClient(t).Users.AssignRole(t.Context(), onInstance.user,
+						models.UserRoleCreate{
+							Role: onInstance.role, Tenant: onInstance.tenant,
+							ResourceInstance: onInstance.instance,
+						})
 					if err != nil {
 						t.Fatalf("making %s outside Terraform: %v", onInstance, err)
 					}
@@ -139,8 +142,8 @@ func TestAccRoleAssignment(t *testing.T) {
 			},
 			{
 				PreConfig: func() {
-					_, err := testAccClient(t).Api.Users.UnassignRole(t.Context(),
-						inTenant.user, inTenant.role, inTenant.tenant)
+					err := testAccClient(t).Users.UnassignRole(t.Context(), inTenant.user,
+						models.UserRoleRemove{Role: inTenant.role, Tenant: inTenant.tenant})
 					if err != nil {
 						t.Fatalf("deleting %s outside Terraform: %v", inTenant, err)
 					}
@@ -355,12 +358,12 @@ func testAccCreateUser(t *testing.T, key string) {
 	client := testAccClient(t)
 	t.Cleanup(func() {
 		// The test's context is canceled before cleanup runs.
-		err := client.Api.Users.Delete(context.WithoutCancel(t.Context()), key)
+		err := client.Users.Delete(context.WithoutCancel(t.Context()), key)
 		if err != nil && !common.IsNotFoundErr(err) {
 			t.Errorf("deleting user %s: %v", key, err)
 		}
 	})
-	if _, err := client.Api.Users.Create(t.Context(), *models.NewUserCreate(key)); err != nil {
+	if _, err := client.Users.Create(t.Context(), models.UserCreate{Key: key}); err != nil {
 		t.Fatalf("creating user %s: %v", key, err)
 	}
 }
@@ -406,9 +409,9 @@ func testAccCheckAssignmentInState(
 		if !found {
 			return fmt.Errorf("%s is not in Permit", keys)
 		}
-		if got := rs.Primary.Attributes["id"]; got != assignment.Id {
+		if got := rs.Primary.Attributes["id"]; got != assignment.ID {
 			return fmt.Errorf("%s has the id %q, want %q, the ID of %s", address, got,
-				assignment.Id, keys)
+				assignment.ID, keys)
 		}
 		return nil
 	}

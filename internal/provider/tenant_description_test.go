@@ -169,11 +169,11 @@ func testAccCheckTenantDescription(key, want string) resource.TestCheckFunc {
 		if err != nil {
 			return fmt.Errorf("building the client to read tenant %s: %w", key, err)
 		}
-		tenant, err := client.Api.Tenants.Get(context.Background(), key)
+		tenant, err := client.Tenants.Get(context.Background(), key)
 		if err != nil {
 			return fmt.Errorf("reading tenant %s: %w", key, err)
 		}
-		if got := tenant.GetDescription(); got != want {
+		if got := tenant.Description; got != want {
 			return fmt.Errorf("tenant %s has the description %q in Permit, want %q", key,
 				got, want)
 		}

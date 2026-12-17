@@ -87,6 +87,7 @@ func TestAttributeTypeValidatorRejects(t *testing.T) {
 	for _, tc := range []struct {
 		name        string
 		path        path.Path
+		subject     string
 		config      tfsdk.Config
 		wantPath    path.Path
 		wantSummary string
@@ -98,6 +99,15 @@ func TestAttributeTypeValidatorRejects(t *testing.T) {
 			wantPath:    path.Root("attributes").AtMapKey("title"),
 			wantSummary: "Invalid resource attribute type",
 			wantDetail:  `Resource attribute "title" has type "text"`,
+		},
+		{
+			name:        "tenant attribute",
+			path:        path.Root("type"),
+			subject:     "tenant attribute",
+			config:      userAttributeConfig(t, tftypes.NewValue(tftypes.String, "tier")),
+			wantPath:    path.Root("type"),
+			wantSummary: "Invalid tenant attribute type",
+			wantDetail:  `Tenant attribute "tier" has type "text"`,
 		},
 		{
 			name:        "user attribute with a known key",
@@ -127,11 +137,12 @@ func TestAttributeTypeValidatorRejects(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var response validator.StringResponse
-			AttributeTypeValidator{}.ValidateString(t.Context(), validator.StringRequest{
-				Path:        tc.path,
-				Config:      tc.config,
-				ConfigValue: types.StringValue("text"),
-			}, &response)
+			AttributeTypeValidator{Subject: tc.subject}.ValidateString(t.Context(),
+				validator.StringRequest{
+					Path:        tc.path,
+					Config:      tc.config,
+					ConfigValue: types.StringValue("text"),
+				}, &response)
 			if len(response.Diagnostics) != 1 || !response.Diagnostics.HasError() {
 				t.Fatalf("got %v, want one error", response.Diagnostics)
 			}

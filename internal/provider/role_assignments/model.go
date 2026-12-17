@@ -2,7 +2,7 @@ package role_assignments
 
 import (
 	"github.com/hashicorp/terraform-plugin-framework/types"
-	"github.com/permitio/permit-golang/pkg/models"
+	"github.com/permitio/permit-golang/v2/models"
 )
 
 type RoleAssignmentModel struct {
@@ -18,10 +18,10 @@ type RoleAssignmentModel struct {
 
 func tfModelFromRoleAssignmentRead(assignment models.RoleAssignmentRead) RoleAssignmentModel {
 	return RoleAssignmentModel{
-		Id:             types.StringValue(assignment.Id),
-		OrganizationId: types.StringValue(assignment.OrganizationId),
-		ProjectId:      types.StringValue(assignment.ProjectId),
-		EnvironmentId:  types.StringValue(assignment.EnvironmentId),
+		Id:             types.StringValue(assignment.ID),
+		OrganizationId: types.StringValue(assignment.OrganizationID),
+		ProjectId:      types.StringValue(assignment.ProjectID),
+		EnvironmentId:  types.StringValue(assignment.EnvironmentID),
 		User:           types.StringValue(assignment.User),
 		Role:           types.StringValue(assignment.Role),
 		Tenant:         types.StringValue(assignment.Tenant),

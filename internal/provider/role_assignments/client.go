@@ -4,12 +4,13 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/permitio/permit-golang/pkg/permit"
+	permit "github.com/permitio/permit-golang/v2"
+	"github.com/permitio/permit-golang/v2/models"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
 )
 
-// assignmentsPerPage is the largest page size the SDK's RoleAssignments.List
-// accepts.
+// assignmentsPerPage is the number of role assignments findAssignment asks each
+// page of the list for.
 const assignmentsPerPage = 100
 
 // maxAssignmentPages bounds how many pages a walk of findAssignment lists, so that
@@ -24,11 +25,13 @@ type roleAssignmentClient struct {
 // Create assigns the role in the tenant. The request names no resource instance,
 // so the API makes, and returns, the tenant-level assignment.
 func (c *roleAssignmentClient) Create(ctx context.Context, plan *RoleAssignmentModel) error {
-	assignment, err := c.client.Api.Users.AssignRole(
+	assignment, err := c.client.Users.AssignRole(
 		ctx,
 		plan.User.ValueString(),
-		plan.Role.ValueString(),
-		plan.Tenant.ValueString(),
+		models.UserRoleCreate{
+			Role:   plan.Role.ValueString(),
+			Tenant: plan.Tenant.ValueString(),
+		},
 	)
 	if err != nil {
 		return err
@@ -65,22 +68,34 @@ func (c *roleAssignmentClient) Read(ctx context.Context, data RoleAssignmentMode
 func (c *roleAssignmentClient) findAssignment(ctx context.Context,
 	data RoleAssignmentModel) (RoleAssignmentModel, bool, error) {
 	for page := 1; page <= maxAssignmentPages; page++ {
-		assignments, err := c.client.Api.RoleAssignments.List(
+		assignments, err := c.client.RoleAssignments.List(
 			ctx,
-			page, assignmentsPerPage,
-			data.User.ValueString(),
-			data.Role.ValueString(),
-			data.Tenant.ValueString(),
+			&permit.RoleAssignmentsListOptions{
+				ListOptions: permit.ListOptions{Page: page, PerPage: assignmentsPerPage},
+				Users:       []string{data.User.ValueString()},
+				Roles:       []string{data.Role.ValueString()},
+				Tenants:     []string{data.Tenant.ValueString()},
+			},
 		)
 		if err != nil {
 			return RoleAssignmentModel{}, false,
 				fmt.Errorf("list role assignments (page %d): %w", page, err)
 		}
-		if len(*assignments) == 0 {
+		if len(assignments.Data) == 0 {
 			return RoleAssignmentModel{}, false, nil
 		}
-		for _, a := range *assignments {
-			if a.GetResourceInstance() == "" {
+		for _, a := range assignments.Data {
+			if a.ResourceInstance == "" {
+				// A reply that omits the assignment's required fields decodes into zero
+				// values; reject it rather than write an empty id, user and role to state,
+				// as the v1 SDK's validating decode did.
+				if a.ID == "" {
+					return RoleAssignmentModel{}, false, fmt.Errorf(
+						"list role assignments of role %q to user %q in tenant %q: "+
+							"the API listed a matching assignment without an id",
+						data.Role.ValueString(), data.User.ValueString(),
+						data.Tenant.ValueString())
+				}
 				return tfModelFromRoleAssignmentRead(a), true, nil
 			}
 		}
@@ -96,11 +111,13 @@ func (c *roleAssignmentClient) findAssignment(ctx context.Context,
 // Delete unassigns the role in the tenant. The request names no resource instance,
 // so it removes the tenant-level assignment only.
 func (c *roleAssignmentClient) Delete(ctx context.Context, plan *RoleAssignmentModel) error {
-	_, err := c.client.Api.Users.UnassignRole(
+	err := c.client.Users.UnassignRole(
 		ctx,
 		plan.User.ValueString(),
-		plan.Role.ValueString(),
-		plan.Tenant.ValueString(),
+		models.UserRoleRemove{
+			Role:   plan.Role.ValueString(),
+			Tenant: plan.Tenant.ValueString(),
+		},
 	)
 	return err
 }
