@@ -6,7 +6,6 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
-	"github.com/hashicorp/terraform-plugin-framework/resource/schema/objectplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
@@ -88,26 +87,6 @@ func (r *RoleDerivationResource) Schema(_ context.Context, _ resource.SchemaRequ
 			stringplanmodifier.RequiresReplace(),
 		},
 		Validators: []validator.String{common.KeyNotID("permitio_relation")},
-	}
-	attributes["when"] = schema.SingleNestedAttribute{
-		MarkdownDescription: "The conditions under which this derivation applies. Leave it out " +
-			"for Permit's defaults. Changing it replaces the derivation. To set the " +
-			"conditions once for every derivation that grants `to_role`, rather than for this " +
-			"one, use `permitio_role_derivation_conditions`.",
-		Optional: true,
-		PlanModifiers: []planmodifier.Object{
-			objectplanmodifier.RequiresReplace(),
-		},
-		Attributes: map[string]schema.Attribute{
-			"no_direct_roles_on_object": schema.BoolAttribute{
-				MarkdownDescription: "When `true`, a user who has a role assigned directly on a " +
-					"`resource` instance does not also get `to_role` on that instance through " +
-					"this derivation: the direct assignment takes precedence. When the block is " +
-					"left out, Permit's default applies and the derivation grants `to_role` " +
-					"whether or not the user has a direct role on the instance.",
-				Required: true,
-			},
-		},
 	}
 
 	resp.Schema = schema.Schema{

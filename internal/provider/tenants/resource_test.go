@@ -92,6 +92,50 @@ func TestTenantCreateUpdateDestroy(t *testing.T) {
 	m.AssertAllRoutesHit()
 }
 
+// TestTenantUpdateToEmptyName updates a tenant's name to "". The update must send
+// the name, not drop it, so the API replaces the stored name with "" and the read
+// gives back "", which matches the plan; a later plan is then empty. Without the
+// name on the wire the API would keep the old name and the apply would report an
+// inconsistent result.
+func TestTenantUpdateToEmptyName(t *testing.T) {
+	m := mockpermit.New(t, mockpermit.Tenants)
+	const address = "permitio_tenant.test"
+	empty := tenantConfig("", "First tenant", `{ tier = "gold" }`)
+
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: providerFactories,
+		CheckDestroy:             m.CheckEmpty,
+		Steps: []resource.TestStep{
+			{
+				Config: tenantConfig("Acme", "First tenant", `{ tier = "gold" }`),
+				Check:  resource.TestCheckResourceAttr(address, "name", "Acme"),
+			},
+			{
+				Config: empty,
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectResourceAction(address, plancheck.ResourceActionUpdate),
+					},
+				},
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(address, "name", ""),
+					m.CheckRequests(http.MethodPatch, tenantsPath+"/acme", `{
+						"name": "",
+						"description": "First tenant",
+						"attributes": {"tier": "gold"}
+					}`),
+				),
+			},
+			{
+				Config: empty,
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
+				},
+			},
+		},
+	})
+}
+
 // heredocAttributes are tenant attributes written as a heredoc, with other
 // whitespace and key order than the API answers with, and an account number beyond
 // 2^53 that a float64 would round to 9007199254740992.

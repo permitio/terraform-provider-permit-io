@@ -65,7 +65,7 @@ func (c *TenantAttributeResource) Schema(_ context.Context, _ resource.SchemaReq
 		Required:            true,
 		MarkdownDescription: common.AttributeTypeDescription,
 		Validators: []validator.String{
-			common.AttributeTypeValidator{},
+			common.AttributeTypeValidator{Subject: "tenant attribute"},
 		},
 	}
 	attributes["description"] = schema.StringAttribute{
@@ -141,7 +141,7 @@ func (c *TenantAttributeResource) Update(ctx context.Context, request resource.U
 		return
 	}
 
-	reality, err := c.client.Update(ctx, model.Id.ValueString(), model)
+	reality, err := c.client.Update(ctx, model.Key.ValueString(), model)
 	if err != nil {
 		response.Diagnostics.AddError(
 			"Failed updating tenant attribute",

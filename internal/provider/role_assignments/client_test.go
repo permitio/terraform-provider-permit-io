@@ -91,6 +91,9 @@ func TestRead(t *testing.T) {
 		// blankInstance sends the tenant-level assignment's resource_instance as ""
 		// instead of null.
 		blankInstance bool
+		// missingFields sends the tenant-level assignment without its required fields,
+		// as a reply whose id, user and role decode into empty values.
+		missingFields bool
 		wantErr       string // "" means found
 		notFound      bool
 		wantPages     []int
@@ -104,6 +107,16 @@ func TestRead(t *testing.T) {
 			name:          "tenant assignment with an empty resource_instance",
 			listed:        append(instances(2), inTenant),
 			blankInstance: true,
+			wantPages:     []int{1},
+		},
+		// The v2 SDK's RoleAssignmentRead decodes a reply that omits the required
+		// fields into zero values instead of failing, as v1's did; findAssignment
+		// rejects the matching assignment rather than write empty values to state.
+		{
+			name:          "tenant assignment without its required fields",
+			listed:        append(instances(2), inTenant),
+			missingFields: true,
+			wantErr:       "the API listed a matching assignment without an id",
 			wantPages:     []int{1},
 		},
 		{
@@ -207,6 +220,9 @@ func TestRead(t *testing.T) {
 					row := assignment(instance)
 					if tt.blankInstance && instance == inTenant {
 						row["resource_instance"] = ""
+					}
+					if tt.missingFields && instance == inTenant {
+						row = map[string]any{"resource_instance": nil}
 					}
 					rows = append(rows, row)
 				}

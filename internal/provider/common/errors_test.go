@@ -451,8 +451,11 @@ func TestAPIErrorDetailHidesSuccessfulResponses(t *testing.T) {
 	}
 
 	got := APIErrorDetail("read", "tenant", "billing", err)
-	if !strings.HasPrefix(got, `Unable to read tenant "billing": `) {
-		t.Errorf("APIErrorDetail = %q, want the operation and the object first", got)
+	// A successful response has no status and body for the detail to show, so the
+	// detail ends with the SDK's decode error itself, after the operation and the
+	// object. Showing it is what keeps the detail from going silent on these errors.
+	if want := `Unable to read tenant "billing": ` + err.Error(); got != want {
+		t.Errorf("APIErrorDetail =\n%q, want\n%q", got, want)
 	}
 	for _, hidden := range []string{secret, private, "200 OK"} {
 		if strings.Contains(got, hidden) {

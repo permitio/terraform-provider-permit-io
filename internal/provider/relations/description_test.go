@@ -95,6 +95,41 @@ resource "permitio_relation" "parent" {
 	})
 }
 
+// TestRelationEmptyDescriptionRoundTrips sets an explicit empty description on a
+// relation. The create must send "", not drop it, and the read must give back "",
+// not null, so the apply does not report an inconsistent result and a later plan is
+// empty.
+func TestRelationEmptyDescriptionRoundTrips(t *testing.T) {
+	m := mockpermit.New(t, mockpermit.Resources, mockpermit.ResourceRelations)
+	const address = "permitio_relation.parent"
+	config := relationResources + `
+resource "permitio_relation" "parent" {
+  key              = "parent"
+  name             = "Parent folder"
+  description      = ""
+  subject_resource = permitio_resource.folder.key
+  object_resource  = permitio_resource.file.key
+}
+`
+
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: providerFactories,
+		CheckDestroy:             m.CheckEmpty,
+		Steps: []resource.TestStep{
+			{
+				Config: config,
+				Check:  resource.TestCheckResourceAttr(address, "description", ""),
+			},
+			{
+				Config: config,
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
+				},
+			},
+		},
+	})
+}
+
 // TestRelationUpdateReportsReplaceOnlyError calls Update, which Terraform never
 // does because every argument replaces a relation, and checks that it reports the
 // error the other replace-only resources report.

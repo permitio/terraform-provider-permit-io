@@ -38,3 +38,9 @@ func listThings(ctx context.Context, c *apiclient.Client) error {
 func sendLater(c *apiclient.Client) func(context.Context, string, string, any, any) error {
 	return c.Do
 }
+
+// wait calls a service method the SDK's operation map does not list, which the walk
+// reports because the requests it sends cannot be told.
+func wait(c *permit.Client) {
+	_ = c.RoleAssignments.WaitForSync(0)
+}

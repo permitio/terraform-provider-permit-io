@@ -35,12 +35,16 @@ func attributeTypeDescription() string {
 }
 
 // AttributeTypeValidator rejects an attribute type that Permit does not have. It
-// validates the type of a user attribute, the type argument of
-// permitio_user_attribute, and the type of a resource attribute, an element of the
-// attributes map of permitio_resource. The error names the attribute: a resource
-// attribute by its key in the map, a user attribute by the key argument beside the
-// type.
-type AttributeTypeValidator struct{}
+// validates the type argument of permitio_user_attribute and of
+// permitio_tenant_attribute, and the type of a resource attribute, an element of
+// the attributes map of permitio_resource. The error names the attribute: a
+// resource attribute by its key in the map, a user or tenant attribute by the key
+// argument beside the type. Subject names that non-map attribute in the error,
+// "user attribute" or "tenant attribute", and defaults to "user attribute" so the
+// zero value validates a user attribute.
+type AttributeTypeValidator struct {
+	Subject string
+}
 
 func (v AttributeTypeValidator) Description(context.Context) string {
 	return fmt.Sprintf("value must be one of: %q", AttributeTypes)
@@ -77,18 +81,32 @@ func (v AttributeTypeValidator) ValidateString(
 			return
 		}
 	}
-	response.Diagnostics.AddAttributeError(request.Path, "Invalid user attribute type",
-		fmt.Sprintf("%s has type %q; %s", userAttributeSubject(ctx, request), value, allowed))
+	noun := v.Subject
+	if noun == "" {
+		noun = "user attribute"
+	}
+	response.Diagnostics.AddAttributeError(request.Path, fmt.Sprintf("Invalid %s type", noun),
+		fmt.Sprintf("%s has type %q; %s", attributeSubject(ctx, request, noun), value, allowed))
 }
 
-// userAttributeSubject returns the subject of a sentence about the user attribute
-// whose type request validates: the attribute named by the key argument beside the
-// type, or "The user attribute" while that key is not known.
-func userAttributeSubject(ctx context.Context, request validator.StringRequest) string {
+// attributeSubject returns the subject of a sentence about the attribute whose type
+// request validates: the attribute named by the key argument beside the type, or
+// "The <noun>" while that key is not known. noun is the lowercase object name, such
+// as "user attribute".
+func attributeSubject(ctx context.Context, request validator.StringRequest, noun string) string {
 	var key types.String
 	diags := request.Config.GetAttribute(ctx, request.Path.ParentPath().AtName("key"), &key)
 	if diags.HasError() || key.IsNull() || key.IsUnknown() {
-		return "The user attribute"
+		return "The " + noun
 	}
-	return fmt.Sprintf("User attribute %q", key.ValueString())
+	return fmt.Sprintf("%s %q", upperFirst(noun), key.ValueString())
+}
+
+// upperFirst returns noun with its first letter in upper case, so that
+// "user attribute" becomes "User attribute".
+func upperFirst(noun string) string {
+	if noun == "" {
+		return noun
+	}
+	return strings.ToUpper(noun[:1]) + noun[1:]
 }

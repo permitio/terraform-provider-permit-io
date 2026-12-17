@@ -99,10 +99,6 @@ func (s *Server) withGrant(w http.ResponseWriter, r *http.Request,
 			"no relation with this key from on_resource to the role's resource")
 		return
 	}
-	when := body["when"]
-	if when == nil {
-		when = map[string]any{"no_direct_roles_on_object": false}
-	}
 	grant := map[string]any{
 		"resource": resource["key"],
 		"to_role":  toRole["key"],
@@ -113,7 +109,10 @@ func (s *Server) withGrant(w http.ResponseWriter, r *http.Request,
 			"role":               role["key"],
 			"on_resource":        onResource["key"],
 			"linked_by_relation": relation["key"],
-			"when":               when,
+			// The API ignores the when of a rule: a rule reads back with the default
+			// whatever the create body sends. Role-level conditions are set through
+			// the implicit_grants/conditions route; see RoleDerivationConditions.
+			"when": map[string]any{"no_direct_roles_on_object": false},
 		},
 	}
 	storedKey := strings.Join([]string{

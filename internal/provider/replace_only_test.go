@@ -57,16 +57,6 @@ func TestReplaceOnlyResourcesReplaceOnEveryChange(t *testing.T) {
 	}
 }
 
-// replacementStatePath returns where the state holds the value of a changed
-// attribute: the attribute itself, except for one that is an object, whose changed
-// value is the one flag its change sets.
-func replacementStatePath(resourceType, attribute string) string {
-	if resourceType == "permitio_role_derivation" && attribute == "when" {
-		return "when.no_direct_roles_on_object"
-	}
-	return attribute
-}
-
 // replacementSteps returns a step that applies config with the base values, then
 // a step for each change that applies it with that value changed too, and checks
 // that Terraform plans to replace the resource of this type named "this" and that
@@ -89,7 +79,7 @@ func replacementSteps(resourceType string, config func(map[string]string) string
 				},
 			},
 			Check: resource.TestCheckResourceAttr(address,
-				replacementStatePath(resourceType, change.attribute), change.value),
+				change.attribute, change.value),
 		})
 	}
 	return steps
@@ -271,11 +261,11 @@ resource "permitio_group_resource_instance_role_assignment" "this" {
 			config: derivationsConfig,
 			base: map[string]string{
 				"role": "manager", "on_resource": "folder", "to_role": "editor",
-				"resource": "file", "linked_by": "parent", "when": "true",
+				"resource": "file", "linked_by": "parent",
 			},
 			changes: []attributeChange{
 				{"role", "owner"}, {"to_role", "viewer"}, {"linked_by", "home"},
-				{"resource", "note"}, {"on_resource", "drive"}, {"when", "false"},
+				{"resource", "note"}, {"on_resource", "drive"},
 			},
 		},
 		{
@@ -671,13 +661,10 @@ resource "permitio_role_derivation" "this" {
   on_resource = %q
   role        = %q
   linked_by   = %q
-  when = {
-    no_direct_roles_on_object = %s
-  }
 
   depends_on = [%s]
 }
-`, v["resource"], v["to_role"], v["on_resource"], v["role"], v["linked_by"], v["when"],
+`, v["resource"], v["to_role"], v["on_resource"], v["role"], v["linked_by"],
 		strings.Join(dependencies, ", "))
 	return config.String()
 }

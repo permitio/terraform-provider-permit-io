@@ -388,7 +388,7 @@ func resolveSettings(config PermitProviderModel) (providerSettings, diag.Diagnos
 func parseAPIURL(value string) (apiURL, problem string) {
 	parsed, err := url.Parse(value)
 	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") ||
-		parsed.Host == "" {
+		parsed.Hostname() == "" {
 		return "", "is not an absolute http or https URL such as " + DefaultApiUrl
 	}
 	const onlySchemeAndHost = ". The provider needs only the scheme and host of the API, " +

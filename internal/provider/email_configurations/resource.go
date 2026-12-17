@@ -95,7 +95,7 @@ func (r *EmailConfigurationResource) Schema(_ context.Context, _ resource.Schema
 			"only, and the configuration stays in Permit. Its create and update are the " +
 			"same API call, an upsert.\n\n" +
 			"The SMTP password and the Mailgun API key are sensitive and write-only: Permit " +
-			"never returns them, so the state keeps the value last applied, a change made " +
+			"returns them masked, so the state keeps the value last applied, a change made " +
 			"outside Terraform does not show, and an imported configuration has neither " +
 			"until the next apply. Each is stored in plain text in the state: take it from " +
 			"a variable marked `sensitive = true` rather than writing it in the " +
@@ -140,7 +140,7 @@ func (r *EmailConfigurationResource) Schema(_ context.Context, _ resource.Schema
 					},
 					"password": schema.StringAttribute{
 						MarkdownDescription: "The password to authenticate to the SMTP " +
-							"server with. Permit never returns it, so the state keeps the " +
+							"server with. Permit returns it masked, so the state keeps the " +
 							"value last applied. It is sensitive and stored in plain text " +
 							"in the state.",
 						Required:   true,
@@ -160,7 +160,7 @@ func (r *EmailConfigurationResource) Schema(_ context.Context, _ resource.Schema
 				Optional: true,
 				Attributes: map[string]schema.Attribute{
 					"api_key": schema.StringAttribute{
-						MarkdownDescription: "The Mailgun API key. Permit never returns it, " +
+						MarkdownDescription: "The Mailgun API key. Permit returns it masked, " +
 							"so the state keeps the value last applied. It is sensitive and " +
 							"stored in plain text in the state.",
 						Required:   true,
@@ -311,7 +311,7 @@ func (r *EmailConfigurationResource) Delete(_ context.Context, _ resource.Delete
 
 // ImportState imports an email configuration by its project and environment,
 // "project_id:environment_id", each a key or an ID. Read then sets the rest; the
-// SMTP password and Mailgun API key, which the API never returns, stay unset until
+// SMTP password and Mailgun API key, which the API returns masked, stay unset until
 // the next apply.
 func (r *EmailConfigurationResource) ImportState(ctx context.Context,
 	request resource.ImportStateRequest, response *resource.ImportStateResponse,

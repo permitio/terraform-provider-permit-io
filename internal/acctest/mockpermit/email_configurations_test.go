@@ -38,10 +38,11 @@ func TestEmailConfigurationReadBeforeUpsertNotFound(t *testing.T) {
 	}
 }
 
-// TestEmailConfigurationUpsertKeepsIDAndDropsSecrets checks that a POST of another
+// TestEmailConfigurationUpsertKeepsIDAndMasksSecrets checks that a POST of another
 // body replaces the configuration but keeps its ID, that a POST of the other
-// provider type drops the old type's fields, and that no answer returns a secret.
-func TestEmailConfigurationUpsertKeepsIDAndDropsSecrets(t *testing.T) {
+// provider type drops the old type's fields, and that every answer returns the
+// secret masked, never its value.
+func TestEmailConfigurationUpsertKeepsIDAndMasksSecrets(t *testing.T) {
 	m := New(t, EmailConfigurations)
 
 	status, body := call(t, m, http.MethodPost, emailConfigurationsBase, bearer, smtpBodyJSON)
@@ -49,8 +50,9 @@ func TestEmailConfigurationUpsertKeepsIDAndDropsSecrets(t *testing.T) {
 		t.Fatalf("first POST: status %d, body %s", status, body)
 	}
 	first := decodeEmailConfiguration(t, body)
-	if _, leaked := first["password"]; leaked {
-		t.Errorf("the SMTP answer returns the password: %s", body)
+	if got := first["password"]; got != maskedSecret {
+		t.Errorf("the SMTP answer returns the password as %v, want it masked as %q: %s",
+			got, maskedSecret, body)
 	}
 
 	status, body = call(t, m, http.MethodPost, emailConfigurationsBase, bearer, mailgunBodyJSON)
@@ -64,8 +66,9 @@ func TestEmailConfigurationUpsertKeepsIDAndDropsSecrets(t *testing.T) {
 	if _, kept := second["host"]; kept {
 		t.Errorf("the Mailgun answer keeps the SMTP host: %s", body)
 	}
-	if _, leaked := second["api_key"]; leaked {
-		t.Errorf("the Mailgun answer returns the API key: %s", body)
+	if got := second["api_key"]; got != maskedSecret {
+		t.Errorf("the Mailgun answer returns the API key as %v, want it masked as %q: %s",
+			got, maskedSecret, body)
 	}
 
 	status, body = call(t, m, http.MethodGet, emailConfigurationsBase, bearer, "")

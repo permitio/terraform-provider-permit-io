@@ -18,11 +18,14 @@ const (
 	// discriminator names them.
 	providerTypeSMTP    = "smtp"
 	providerTypeMailgun = "mailgun"
-	// The sensitive fields the API never returns: the SMTP password and the Mailgun
-	// API key. The fake stores them, so a test can assert what it received, and
-	// leaves them out of every answer.
+	// The sensitive fields the API returns only masked: the SMTP password and the
+	// Mailgun API key. The fake stores the value it received, so a test can assert
+	// it, and returns maskedSecret in its place in every answer, as the API does.
 	smtpPasswordField  = "password" //nolint:gosec // G101: a field name, not a secret.
 	mailgunAPIKeyField = "api_key"  //nolint:gosec // G101: a field name, not a secret.
+	// maskedSecret is what the API returns in place of the SMTP password and the
+	// Mailgun API key, so a client never reads either back.
+	maskedSecret = "********" //nolint:gosec // G101: a mask, not a secret.
 )
 
 // emailConfigurationFields are the body fields of each provider type, besides the
@@ -47,7 +50,7 @@ var emailConfigurationFields = map[string][]string{
 //     or leaves one out, is a 422. A POST of the other type replaces the
 //     configuration with one of that type, dropping the fields of the old type.
 //   - The SMTP password and the Mailgun API key are write-only: the fake stores
-//     them, but no answer returns them, as the API never does.
+//     them, but returns them masked, as the API does, so no answer carries either.
 var EmailConfigurations = Routes{
 	{
 		"POST /v2/facts/{proj_id}/{env_id}/email_configurations",
@@ -149,12 +152,15 @@ func isWholeNumber(value any) bool {
 	return ok && !strings.ContainsAny(string(number), ".eE")
 }
 
-// emailConfigurationRead returns config as the API returns it: without the SMTP
-// password or the Mailgun API key, which the API never sends back. The caller holds
-// s.mu.
+// emailConfigurationRead returns config as the API returns it, with the SMTP
+// password and the Mailgun API key masked as maskedSecret, as the API returns them,
+// so no answer carries either secret. The caller holds s.mu.
 func emailConfigurationRead(config map[string]any) map[string]any {
 	read := maps.Clone(config)
-	delete(read, smtpPasswordField)
-	delete(read, mailgunAPIKeyField)
+	for _, field := range []string{smtpPasswordField, mailgunAPIKeyField} {
+		if _, ok := read[field]; ok {
+			read[field] = maskedSecret
+		}
+	}
 	return read
 }

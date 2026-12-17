@@ -66,6 +66,27 @@ Each entry has an ID, such as `S4`, that stays the same across versions of this 
 
 A configuration that uses a fix or an addition of 1.1.0, such as Headers authentication, `object` attribute types or a resource type that 1.0.x lacks, needs 1.1.0 or later. Require it with `version = "~> 1.1"`, so that `terraform init` fails on a lock file that still selects 1.0.x, instead of the plan or the apply.
 
+## Upgrading from 1.1.x to 1.2.0
+
+1.2.0 adds resource types and data sources, and removes or renames none. A `~> 1.1` constraint selects it on the next `terraform init -upgrade`. A configuration that plans no change on 1.1.x plans none on 1.2.0 either.
+
+1.2.0 adds three resource types:
+
+- `permitio_tenant_attribute`: an attribute definition on the built-in `__tenant` resource, for use in ABAC condition sets.
+- `permitio_email_template`: the email Permit sends for one template type in the environment the provider manages.
+- `permitio_email_configuration`: the SMTP or Mailgun server Permit sends email through for the environment.
+
+It adds two data sources:
+
+- `permitio_tenant_attribute`: reads a tenant attribute definition by its key.
+- `permitio_email_template`: reads an email template by its template type.
+
+Nothing else in 1.2.0 changes what an existing configuration does.
+
+Check the `conditions` of your `permitio_user_set` and `permitio_resource_set` for keys written with the `subject.` prefix, such as `subject.email`. Permit stores such a condition but leaves it out of the policy, so it never has an effect. A user set names user attributes with the `user.` prefix, such as `user.email`, and a resource set names resource attributes with the `resource.` prefix. Rename the keys to the right prefix and apply again.
+
+The built-in user attributes are `email` and `key`; reference them as `user.email` and `user.key`. Any other user attribute, such as `user.department`, must exist in Permit before a user set uses it: declare it with `permitio_user_attribute`.
+
 ## Summary
 
 | ID | Change | Plan impact |

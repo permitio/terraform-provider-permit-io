@@ -58,7 +58,6 @@ func addProfileAttribute(t *testing.T, m *mockpermit.Server, attributeType strin
 func TestTenantAttributeObjectTypes(t *testing.T) {
 	m := mockpermit.New(t, mockpermit.TenantAttributes)
 	const address = "permitio_tenant_attribute.profile"
-	attributeID := mockpermit.ObjectID(1)
 
 	resource.UnitTest(t, resource.TestCase{
 		ProtoV6ProviderFactories: providerFactories,
@@ -94,7 +93,7 @@ func TestTenantAttributeObjectTypes(t *testing.T) {
 				},
 				Check: resource.ComposeAggregateTestCheckFunc(
 					resource.TestCheckResourceAttr(address, "type", "object_array"),
-					m.CheckRequests(http.MethodPatch, tenantAttributesPath+"/"+attributeID, `{
+					m.CheckRequests(http.MethodPatch, tenantAttributesPath+"/profile", `{
 						"type": "object_array",
 						"description": "What the tenant is"
 					}`),

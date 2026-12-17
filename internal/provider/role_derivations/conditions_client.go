@@ -8,7 +8,10 @@ import (
 )
 
 // conditionsClient sends the requests of permitio_role_derivation_conditions
-// through apiclient, with its own request bodies and types.
+// through apiclient so the resource controls the exact PUT body its tests pin
+// ({"no_direct_roles_on_object":true|false}) and decodes only granted_to.when,
+// telling a role with no derivation (null granted_to) apart from one left at the
+// API's defaults.
 type conditionsClient struct {
 	api *apiclient.Client
 }

@@ -569,7 +569,9 @@ func subject(at location) string {
 }
 
 // describeSchema names an alternative: its component schema, or its type and
-// format.
+// format. An array is named by its item type too, so that two array alternatives
+// of one anyOf, such as an array of RoleAssignmentRead and an array of
+// RoleAssignmentDetailedRead, get labels of their own rather than both "array".
 func describeSchema(schema any) string {
 	m, ok := schema.(map[string]any)
 	if !ok {
@@ -584,6 +586,11 @@ func describeSchema(schema any) string {
 	}
 	if format, ok := m["format"].(string); ok {
 		description += "/" + format
+	}
+	if m["type"] == "array" {
+		if items, ok := m["items"]; ok {
+			description += " of " + describeSchema(items)
+		}
 	}
 	return description
 }

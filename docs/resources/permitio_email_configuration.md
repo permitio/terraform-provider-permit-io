@@ -5,7 +5,7 @@ subcategory: ""
 description: |-
   Manages the email provider configuration of one Permit environment: the SMTP or Mailgun server that Permit sends email through for the environment, such as the invitations and approval requests of its Elements components. An environment has one email configuration, so this resource is one per project and environment.
   The Permit API has no delete for an email configuration: terraform destroy, and anything that replaces the resource, removes it from the Terraform state only, and the configuration stays in Permit. Its create and update are the same API call, an upsert.
-  The SMTP password and the Mailgun API key are sensitive and write-only: Permit never returns them, so the state keeps the value last applied, a change made outside Terraform does not show, and an imported configuration has neither until the next apply. Each is stored in plain text in the state: take it from a variable marked sensitive = true rather than writing it in the configuration. See the documentation https://api.permit.io/v2/redoc#tag/Email-Configurations for more information.
+  The SMTP password and the Mailgun API key are sensitive and write-only: Permit returns them masked, so the state keeps the value last applied, a change made outside Terraform does not show, and an imported configuration has neither until the next apply. Each is stored in plain text in the state: take it from a variable marked sensitive = true rather than writing it in the configuration. See the documentation https://api.permit.io/v2/redoc#tag/Email-Configurations for more information.
 ---
 
 # permitio_email_configuration (Resource)
@@ -14,7 +14,7 @@ Manages the email provider configuration of one Permit environment: the SMTP or 
 
 The Permit API has no delete for an email configuration: `terraform destroy`, and anything that replaces the resource, removes it from the Terraform state only, and the configuration stays in Permit. Its create and update are the same API call, an upsert.
 
-The SMTP password and the Mailgun API key are sensitive and write-only: Permit never returns them, so the state keeps the value last applied, a change made outside Terraform does not show, and an imported configuration has neither until the next apply. Each is stored in plain text in the state: take it from a variable marked `sensitive = true` rather than writing it in the configuration. See [the documentation](https://api.permit.io/v2/redoc#tag/Email-Configurations) for more information.
+The SMTP password and the Mailgun API key are sensitive and write-only: Permit returns them masked, so the state keeps the value last applied, a change made outside Terraform does not show, and an imported configuration has neither until the next apply. Each is stored in plain text in the state: take it from a variable marked `sensitive = true` rather than writing it in the configuration. See [the documentation](https://api.permit.io/v2/redoc#tag/Email-Configurations) for more information.
 
 ## Example Usage
 
@@ -40,7 +40,7 @@ variable "mailgun_api_key" {
 }
 
 # An SMTP email configuration for the production environment of the billing
-# project. The password is sensitive and write-only: Permit never returns it, so
+# project. The password is sensitive and write-only: Permit returns it masked, so
 # the state keeps the value last applied, and a change made to it outside
 # Terraform is not detected. Take it from a variable marked sensitive rather than
 # writing it in the configuration.
@@ -97,7 +97,7 @@ resource "permitio_email_configuration" "staging_mailgun" {
 
 Required:
 
-- `api_key` (String, Sensitive) The Mailgun API key. Permit never returns it, so the state keeps the value last applied. It is sensitive and stored in plain text in the state.
+- `api_key` (String, Sensitive) The Mailgun API key. Permit returns it masked, so the state keeps the value last applied. It is sensitive and stored in plain text in the state.
 - `domain` (String) The Mailgun sending domain.
 - `from_address` (String) The email address Permit sends email from.
 - `region` (String) The Mailgun region, such as `us` or `eu`.
@@ -110,7 +110,7 @@ Required:
 
 - `from_address` (String) The email address Permit sends email from.
 - `host` (String) The host name of the SMTP server.
-- `password` (String, Sensitive) The password to authenticate to the SMTP server with. Permit never returns it, so the state keeps the value last applied. It is sensitive and stored in plain text in the state.
+- `password` (String, Sensitive) The password to authenticate to the SMTP server with. Permit returns it masked, so the state keeps the value last applied. It is sensitive and stored in plain text in the state.
 - `port` (Number) The port of the SMTP server, from 1 to 65535.
 - `username` (String) The username to authenticate to the SMTP server with.
 
@@ -120,8 +120,8 @@ Import is supported using the following syntax:
 
 ```shell
 # Import an email configuration by its project and environment, using the format
-# project:environment. Each part is a key or an ID. Permit never returns the SMTP
-# password or the Mailgun API key, so the imported state has neither until the
-# first apply, which sends the value in the configuration.
+# project:environment. Each part is a key or an ID. Permit returns the SMTP
+# password and the Mailgun API key masked, so the imported state has neither until
+# the first apply, which sends the value in the configuration.
 terraform import permitio_email_configuration.production_smtp billing:production
 ```

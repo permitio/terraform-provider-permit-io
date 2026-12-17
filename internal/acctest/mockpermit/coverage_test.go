@@ -133,10 +133,12 @@ func exportedRouteSets(file *ast.File) []string {
 // where the SDK sends the route's operation. It reads the operation's route from
 // the SDK's operation map and operation registry, the same offline, SDK-maintained
 // source that apicoverage trusts, so it does not have to send a request, which a v2
-// service method may refuse to do with placeholder arguments. A route for a request
-// the provider builds itself is checked by CheckHTTPRoutes in the tests of the
-// provider package that builds it instead, which TestProviderCallSitesHaveRoutes
-// requires.
+// service method may refuse to do with placeholder arguments. Because that route is
+// the SDK's own operation registry and map, not the result of a sent request, the
+// check that it is the real wire behaviour rests on the SDK's own tests and on the
+// provider's acceptance tests, not on this one. A route for a request the provider
+// builds itself is checked by CheckHTTPRoutes in the tests of the provider package
+// that builds it instead, which TestProviderCallSitesHaveRoutes requires.
 func TestRoutesMatchTheSDK(t *testing.T) {
 	sdk := loadSDK(t)
 	sdkRoutes := 0

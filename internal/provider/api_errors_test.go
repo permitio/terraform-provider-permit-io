@@ -317,7 +317,7 @@ func apiErrorCases() map[string]apiErrorCase {
 			object:     `tenant attribute "tier"`,
 			createPath: mockSchemaPath + "/resources/__tenant/attributes",
 			update: &configUpdate{
-				path: mockSchemaPath + "/resources/__tenant/attributes/${id}",
+				path: mockSchemaPath + "/resources/__tenant/attributes/${key}",
 				from: `description = "The tenant's subscription tier"`,
 				to:   `description = "The tenant's premium tier"`,
 			},

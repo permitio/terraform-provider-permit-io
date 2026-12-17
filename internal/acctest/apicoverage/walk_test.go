@@ -51,8 +51,8 @@ func TestGatherFacts(t *testing.T) {
 		routes []route
 	}{
 		{
-			call: "Tenants.Update", pkg: "tenants", sdk: true,
-			routes: []route{{"PATCH", "/v2/facts/{proj_id}/{env_id}/tenants/{tenant_id}"}},
+			call: "Tenants.Create", pkg: "tenants", sdk: true,
+			routes: []route{{"POST", "/v2/facts/{proj_id}/{env_id}/tenants"}},
 		},
 		{
 			call: "ProxyConfigs.Delete", pkg: "proxy_configs", sdk: true,
@@ -249,8 +249,9 @@ func loadWalkTestdata(t *testing.T) (*packages.Package, *sdkIndex) {
 // TestWalkPackage walks the testdata/walk fixture against the real SDK: a service
 // method called directly becomes an SDK call named <field>.Method with the routes
 // of the operations the SDK's map gives it, net/http and apiclient requests become
-// HTTP calls, and a service method or apiclient request used as a value is a
-// finding, since the requests it sends cannot be told.
+// HTTP calls, a service method or apiclient request used as a value is a finding,
+// since the requests it sends cannot be told, and a service method the operation map
+// does not list is a finding too.
 func TestWalkPackage(t *testing.T) {
 	pkg, sdk := loadWalkTestdata(t)
 
@@ -258,6 +259,9 @@ func TestWalkPackage(t *testing.T) {
 
 	notCalled := " is used but not called directly, so its requests cannot be told"
 	want := []string{
+		"testdata/walk/walk.go:45:6: the provider calls RoleAssignments.WaitForSync, which the " +
+			"SDK's operation map does not list, so the requests it sends cannot be told; add it " +
+			"to the SDK's operation map, or stop calling it",
 		"testdata/walk/walk.go:20:20: Delete" + notCalled,
 		"testdata/walk/walk.go:39:9: Do" + notCalled,
 	}

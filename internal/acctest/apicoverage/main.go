@@ -20,10 +20,9 @@
 // service, and maps it through the operation map to the operations it sends and
 // through the registry to each operation's method and path. The provider reads the
 // API key scope itself through apiclient, which mockpermit serves to every test
-// without a route of its own. An SDK call through an interface is a finding, since
-// its requests cannot be told. A request the provider builds itself takes its
-// route from mockpermit's route table, whose tests check it against the function
-// that sends it, and each SDK call's route is checked against that table too.
+// without a route of its own. A request the provider builds itself takes its route
+// from mockpermit's route table, whose tests check it against the function that
+// sends it, and each SDK call's route is checked against that table too.
 // Calls are named as mockpermit names its routes' operations.
 //
 // mockpermit's TestProviderCallSitesHaveRoutes walks the same source by syntax
@@ -64,7 +63,7 @@
 //	   lock file pins or not in the vendored form, the triage file cannot be
 //	   read or lists a known decode failure without its variant, models, error
 //	   or note, or a variant of a model twice, the packages do not load, or a
-//	   sentinel fails (fewer than 250 operations or 40 tags in the spec, 28 SDK
+//	   sentinel fails (fewer than 250 operations or 40 tags in the spec, 26 SDK
 //	   call sites, 150 SDK operations, 29 resources or 8 data
 //	   sources)
 //

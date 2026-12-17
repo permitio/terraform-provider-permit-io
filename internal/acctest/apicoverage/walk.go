@@ -606,7 +606,8 @@ func isHTTPRequest(fn *types.Func) bool {
 
 // walkPackage returns the call sites in a provider package, and a problem for each
 // service method or apiclient request that is used but not called directly, so its
-// requests cannot be told, and for each SDK call the operation map does not place.
+// requests cannot be told, and for each SDK service method the operation map does
+// not list, whose requests cannot be told either.
 func walkPackage(pkg *packages.Package, root string, sdk *sdkIndex) ([]callSite, []string) {
 	dir := strings.TrimPrefix(strings.TrimPrefix(pkg.PkgPath, providerPath), "/")
 	if dir == "" {
@@ -639,8 +640,10 @@ func walkPackage(pkg *packages.Package, root string, sdk *sdkIndex) ([]callSite,
 				case isService:
 					operations, listed := sdk.methodOps[mapKey]
 					if !listed {
-						// A service method the operation map does not list sends no
-						// request, such as an accessor or a WaitForSync copy.
+						problems = append(problems, fmt.Sprintf("%s: the provider calls %s, which "+
+							"the SDK's operation map does not list, so the requests it sends cannot "+
+							"be told; add it to the SDK's operation map, or stop calling it",
+							site.position, name))
 						return true
 					}
 					site.call = name

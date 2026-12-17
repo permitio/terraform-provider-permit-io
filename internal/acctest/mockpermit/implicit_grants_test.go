@@ -73,6 +73,30 @@ func TestImplicitGrantState(t *testing.T) {
 		"resources/folder")
 }
 
+// TestImplicitGrantIgnoresWhen pins that the API ignores the when of a rule: a
+// grant created with no_direct_roles_on_object true reads back with the default
+// false, both in the create reply and in the role's granted_to. Rule-level
+// conditions are set through the implicit_grants/conditions route instead.
+func TestImplicitGrantIgnoresWhen(t *testing.T) {
+	m := newFilesAndFolders(t)
+	editor := resourcesPath + "/file/roles/editor"
+	grant := `{"role": "manager", "on_resource": "folder", "linked_by_relation": "parent",
+		"when": {"no_direct_roles_on_object": true}}`
+	wantWhen := `{"when": {"no_direct_roles_on_object": false}}`
+
+	created := send(t, m, http.MethodPost, editor+"/implicit_grants", grant, http.StatusOK)
+
+	wantFields(t, created, wantWhen)
+	grantedTo := send(t, m, http.MethodGet, editor, "", http.StatusOK)["granted_to"]
+	granted, _ := grantedTo.(map[string]any)
+	rules, _ := granted["users_with_role"].([]any)
+	if len(rules) != 1 {
+		t.Fatalf("granted_to = %v, want one rule", grantedTo)
+	}
+	rule, _ := rules[0].(map[string]any)
+	wantFields(t, rule, wantWhen)
+}
+
 func TestImplicitGrantErrors(t *testing.T) {
 	tests := []struct {
 		name                           string

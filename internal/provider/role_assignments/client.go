@@ -86,6 +86,16 @@ func (c *roleAssignmentClient) findAssignment(ctx context.Context,
 		}
 		for _, a := range assignments.Data {
 			if a.ResourceInstance == "" {
+				// A reply that omits the assignment's required fields decodes into zero
+				// values; reject it rather than write an empty id, user and role to state,
+				// as the v1 SDK's validating decode did.
+				if a.ID == "" {
+					return RoleAssignmentModel{}, false, fmt.Errorf(
+						"list role assignments of role %q to user %q in tenant %q: "+
+							"the API listed a matching assignment without an id",
+						data.Role.ValueString(), data.User.ValueString(),
+						data.Tenant.ValueString())
+				}
 				return tfModelFromRoleAssignmentRead(a), true, nil
 			}
 		}

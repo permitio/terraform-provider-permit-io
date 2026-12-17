@@ -101,9 +101,9 @@ func requestBody(plan emailConfigurationModel) any {
 
 // EmailConfigurationRead is an email configuration as the API returns it, for
 // either provider type. It is exported for apicoverage, which decodes the spec's
-// responses into it. The API never returns the SMTP password or the Mailgun API
-// key, so those fields are left out: the state keeps the value of the
-// configuration.
+// responses into it. The API returns the SMTP password and the Mailgun API key
+// only masked, never the value set, so those fields are left out: the provider
+// ignores the masked value and the state keeps the value of the configuration.
 type EmailConfigurationRead struct {
 	ID                string `json:"id"`
 	OrganizationID    string `json:"organization_id"`
@@ -124,8 +124,8 @@ type EmailConfigurationRead struct {
 // toModel returns the model of the email configuration the API answered with.
 // prior is the plan or the prior state: the model keeps its project_id and
 // environment_id, which the configuration may name by key or ID while the API
-// returns IDs, and the SMTP password or Mailgun API key, which the API never
-// returns. It fails when the API returns a provider type the provider does not
+// returns IDs, and the SMTP password or Mailgun API key, which the API returns
+// only masked. It fails when the API returns a provider type the provider does not
 // know, which would leave the state without a matching block.
 func (r EmailConfigurationRead) toModel(prior emailConfigurationModel) (
 	emailConfigurationModel, error,

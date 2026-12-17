@@ -117,7 +117,7 @@ operations:
   update_resource_attribute: {status: covered, surface: [permitio_user_attribute, permitio_tenant_attribute], calls: ["user_attributes.Update (HTTP)", "tenant_attributes.Update (HTTP)"]}
   # Resource Relations
   list_resource_relations: {status: equivalent, surface: [permitio_relation], reason: list-variant}
-  create_resource_relation: {status: covered, surface: [permitio_relation], calls: [ResourceRelations.Create]}
+  create_resource_relation: {status: covered, surface: [permitio_relation], calls: ["relations.Create (HTTP)"]}
   get_resource_relation: {status: covered, surface: [permitio_relation], calls: [ResourceRelations.Get]}
   delete_resource_relation: {status: covered, surface: [permitio_relation], calls: [ResourceRelations.Delete]}
   # Resource Roles
@@ -186,7 +186,7 @@ operations:
   create_tenant: {status: covered, surface: [permitio_tenant], calls: [Tenants.Create]}
   get_tenant: {status: covered, surface: [permitio_tenant, permitio_group_resource_instance_role_assignment, permitio_group], calls: [Tenants.Get, "groups.tenantKey (HTTP)"]}
   delete_tenant: {status: covered, surface: [permitio_tenant], calls: [Tenants.Delete]}
-  update_tenant: {status: covered, surface: [permitio_tenant], calls: [Tenants.Update]}
+  update_tenant: {status: covered, surface: [permitio_tenant], calls: ["tenants.Update (HTTP)"]}
   delete_tenant_user: {status: excluded, reason: runtime-data}
   # Role Assignments
   list_role_assignments_detailed: {status: equivalent, surface: [permitio_role_assignment, permitio_resource_instance_role_assignment], reason: list-variant}
@@ -355,10 +355,19 @@ operations:
 # value; the SDK reads that form through its Page handling, so the failure is
 # expected and allowed here.
 known_decode_failures:
-  - variant: RoleAssignmentRead as array
+  - variant: RoleAssignmentRead as array of RoleAssignmentRead
     models: ['models.RoleAssignmentRead']
     error: 'json: cannot unmarshal array into Go value of type models.RoleAssignmentRead'
-    note: list_role_assignments returns a bare array of RoleAssignmentRead. The SDK's
-      RoleAssignments.List reads it through its Page handling into Page.Data; the decode
-      check models the response as the item type, so the array form does not decode into
-      it, but the SDK itself decodes it correctly.
+    note: list_role_assignments can return a bare array of RoleAssignmentRead. The SDK's
+      RoleAssignments.List reads that array, or the paginated object, through its Page
+      handling into Page.Data; the decode check models the response as the item type, so
+      the array does not decode into a single value, but the SDK itself reads it correctly.
+  - variant: RoleAssignmentRead as array of RoleAssignmentDetailedRead
+    models: ['models.RoleAssignmentRead']
+    error: 'json: cannot unmarshal array into Go value of type models.RoleAssignmentRead'
+    note: the anyOf of list_role_assignments also offers a bare array of
+      RoleAssignmentDetailedRead, the detailed form the route returns with detailed=true.
+      The provider reads the non-detailed form into RoleAssignmentRead; the SDK's
+      RoleAssignments.ListDetailed reads the detailed form into RoleAssignmentDetailedRead
+      on /role_assignments/detailed, so the detailed array not decoding into
+      RoleAssignmentRead is expected.

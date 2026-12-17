@@ -80,8 +80,8 @@ const maxMessageLength = 1000
 // about a successful response, such as a body the SDK cannot decode, the detail
 // ends with err's text. Both the body and the detail are redacted as
 // RedactCredentials redacts them, of the API key of every provider configuration
-// that AddRedactedAPIKey added, whichever error they come from: the SDK's, the
-// generated client's that ResourceAttributes returns, or an APIStatusError.
+// that AddRedactedAPIKey added, whichever error they come from: the SDK's or an
+// APIStatusError.
 // Request headers are never read. An empty key is left out.
 func APIErrorDetail(operation, objectType, key string, err error) string {
 	object := objectType

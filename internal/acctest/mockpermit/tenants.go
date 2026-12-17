@@ -20,7 +20,7 @@ const (
 var Tenants = Routes{
 	{"POST " + tenantsPattern, "Tenants.Create", (*Server).createTenant},
 	{"GET " + tenantPattern, "Tenants.Get", (*Server).getTenant},
-	{"PATCH " + tenantPattern, "Tenants.Update", (*Server).updateTenant},
+	{"PATCH " + tenantPattern, "tenants.Update (HTTP)", (*Server).updateTenant},
 	{"DELETE " + tenantPattern, "Tenants.Delete", (*Server).deleteTenant},
 }
 

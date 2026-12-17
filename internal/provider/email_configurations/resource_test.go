@@ -133,6 +133,29 @@ func TestEmailConfigurationSMTPLifecycle(t *testing.T) {
 	m.AssertRoutesHit(mockpermit.EmailConfigurations)
 }
 
+// TestEmailConfigurationKeepsSecretWhenAPIMasksIt pins that the provider ignores the
+// masked SMTP password the API returns on a read and keeps the configured value: a
+// second apply of the same configuration refreshes against the mock's masked answer,
+// and must plan no change and keep the password in state.
+func TestEmailConfigurationKeepsSecretWhenAPIMasksIt(t *testing.T) {
+	m := mockpermit.New(t, mockpermit.EmailConfigurations)
+
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: providerFactories,
+		CheckDestroy:             checkConfigurationKept(m),
+		Steps: []resource.TestStep{
+			{Config: smtpConfig("smtp.example.com")},
+			{
+				Config: smtpConfig("smtp.example.com"),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
+				},
+				Check: resource.TestCheckResourceAttr(address, "smtp.password", smtpSecret),
+			},
+		},
+	})
+}
+
 // TestEmailConfigurationMailgunLifecycle creates a Mailgun configuration and checks
 // the upsert body, that the mock stores the API key, and that the API key never
 // shows as a diff after the refresh.

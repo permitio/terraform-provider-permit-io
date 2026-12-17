@@ -38,7 +38,7 @@ func (c *RelationResource) Configure(ctx context.Context, request resource.Confi
 	if data == nil {
 		return
 	}
-	c.client = relationClient{client: data.Client}
+	c.client = relationClient{client: data.Client, api: data.API}
 }
 
 func (c *RelationResource) Schema(_ context.Context, _ resource.SchemaRequest, response *resource.SchemaResponse) {
@@ -144,7 +144,8 @@ func (c *RelationResource) Read(ctx context.Context, request resource.ReadReques
 	if objectResource.IsNull() {
 		objectResource = model.ObjectResource
 	}
-	reality, err := c.client.Read(ctx, objectResource.ValueString(), model.Key.ValueString())
+	reality, err := c.client.Read(ctx, objectResource.ValueString(), model.Key.ValueString(),
+		model.Description)
 
 	if err != nil {
 		if common.IsNotFoundErr(err) {

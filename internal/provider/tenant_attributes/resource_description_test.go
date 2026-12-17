@@ -12,9 +12,10 @@ import (
 
 // TestTenantAttributeWithoutDescription runs permitio_tenant_attribute, whose
 // description is optional, through the ways a configuration can leave it out. A
-// new attribute without one gets an empty description. Removing a description
+// new attribute without one gets an empty description that re-plans clean, so the
+// field does not drift between known-after-apply and "". Removing a description
 // that was set plans no change and keeps it, also when the type changes in the
-// same apply; setting it to "" clears it.
+// same apply; setting it to "" clears it and re-plans clean.
 func TestTenantAttributeWithoutDescription(t *testing.T) {
 	m := mockpermit.New(t, mockpermit.TenantAttributes)
 	const (
@@ -22,7 +23,7 @@ func TestTenantAttributeWithoutDescription(t *testing.T) {
 		description = "The region the tenant is in"
 	)
 	attributeID := mockpermit.ObjectID(1)
-	attributePath := tenantAttributesPath + "/" + attributeID
+	attributePath := tenantAttributesPath + "/region"
 	withoutDescription := func(attributeType string) string {
 		return fmt.Sprintf(`
 resource "permitio_tenant_attribute" "region" {
@@ -61,6 +62,10 @@ resource "permitio_tenant_attribute" "region" {
 						"description": ""
 					}`),
 				),
+			},
+			{
+				Config:   withoutDescription("string"),
+				PlanOnly: true,
 			},
 			{
 				Config: withDescription("string", description),
@@ -112,6 +117,10 @@ resource "permitio_tenant_attribute" "region" {
 					m.CheckRequests(http.MethodPatch, attributePath, setDescription,
 						changeType, clearDescription),
 				),
+			},
+			{
+				Config:   withDescription("number", ""),
+				PlanOnly: true,
 			},
 		},
 	})

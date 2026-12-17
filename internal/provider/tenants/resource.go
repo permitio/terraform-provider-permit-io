@@ -31,7 +31,7 @@ func (r *TenantResource) Configure(ctx context.Context, request resource.Configu
 	if data == nil {
 		return
 	}
-	r.client = tenantClient{client: data.Client}
+	r.client = tenantClient{client: data.Client, api: data.API}
 }
 
 func (r *TenantResource) Metadata(_ context.Context, request resource.MetadataRequest, response *resource.MetadataResponse) {

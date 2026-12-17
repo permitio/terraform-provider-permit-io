@@ -17,10 +17,11 @@ import (
 )
 
 // TestErrorsRedactCredentials answers each call of the client, which the resource
-// and the data source make, with an error that echoes the API key and other
-// credentials. The SDK passes the generated client's error of the delete on without
-// redacting it, so the test checks that the diagnostic the resource and the data
-// source make of each error shows the answer as the SDK redacts its own errors.
+// and the data source make, with an error answer that echoes the API key and other
+// credentials, and checks that the diagnostic the resource and the data source make
+// of each error shows the answer with every credential redacted. The create, read
+// and update requests go through the provider's own client, which redacts the
+// answer; the delete goes through the SDK, which redacts its own error.
 func TestErrorsRedactCredentials(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

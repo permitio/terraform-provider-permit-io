@@ -66,16 +66,6 @@ resource "permitio_role_derivation" "folder_managers_edit_files" {
   to_role     = permitio_role.file_editor.key
   resource    = permitio_resource.file.key
   linked_by   = permitio_relation.parent.key
-
-  # The when block sets the conditions for this one derivation. Here, a manager
-  # who is assigned a role directly on a file keeps that role instead of also
-  # getting editor through the folder. Leave the block out to take Permit's
-  # default, which grants the role whether or not a direct role exists. To set
-  # this once for every derivation that grants file_editor, rather than for this
-  # one, use permitio_role_derivation_conditions.
-  when = {
-    no_direct_roles_on_object = true
-  }
 }
 ```
 
@@ -89,17 +79,6 @@ resource "permitio_role_derivation" "folder_managers_edit_files" {
 - `resource` (String) The key of the resource that `to_role` belongs to. Users get `to_role` on instances of this resource. A value that has the form of an ID, a UUID with or without its dashes, fails validation.
 - `role` (String) The key of a role on `on_resource`. Users who have this role on an `on_resource` instance get `to_role` on the linked `resource` instances. A value that has the form of an ID, a UUID with or without its dashes, fails validation.
 - `to_role` (String) The key of the role on `resource` that users get through this derivation. A value that has the form of an ID, a UUID with or without its dashes, fails validation.
-
-### Optional
-
-- `when` (Attributes) The conditions under which this derivation applies. Leave it out for Permit's defaults. Changing it replaces the derivation. To set the conditions once for every derivation that grants `to_role`, rather than for this one, use `permitio_role_derivation_conditions`. (see [below for nested schema](#nestedatt--when))
-
-<a id="nestedatt--when"></a>
-### Nested Schema for `when`
-
-Required:
-
-- `no_direct_roles_on_object` (Boolean) When `true`, a user who has a role assigned directly on a `resource` instance does not also get `to_role` on that instance through this derivation: the direct assignment takes precedence. When the block is left out, Permit's default applies and the derivation grants `to_role` whether or not the user has a direct role on the instance.
 
 ## Import
 

@@ -24,18 +24,12 @@ type relationModel struct {
 
 var invalidModel = relationModel{}
 
-func tfModelFromSDK(m models.RelationRead) relationModel {
+func tfModelFromSDK(m models.RelationRead, priorDescription types.String) relationModel {
 	r := relationModel{}
 	r.Id = types.StringValue(m.ID)
 	r.Key = types.StringValue(m.Key)
 	r.Name = types.StringValue(m.Name)
-	// The v2 SDK reads a relation with no description as an empty string, where v1
-	// read a nil pointer; keep the provider's null so an omitted description stays
-	// null in state.
-	r.Description = types.StringNull()
-	if m.Description != "" {
-		r.Description = types.StringValue(m.Description)
-	}
+	r.Description = descriptionValue(m.Description, priorDescription)
 	r.SubjectResourceId = types.StringValue(m.SubjectResourceID)
 	r.SubjectResource = types.StringValue(m.SubjectResource)
 	r.ObjectResourceId = types.StringValue(m.ObjectResourceID)
@@ -47,4 +41,20 @@ func tfModelFromSDK(m models.RelationRead) relationModel {
 	r.UpdatedAt = types.StringValue(m.UpdatedAt.String())
 
 	return r
+}
+
+// descriptionValue reconciles the description the API returns with the planned or
+// prior one. The v2 SDK reads a relation with no description as an empty string,
+// which the API also returns for a description the configuration set to "", so the
+// API answer alone cannot tell the two apart. An explicit empty string stays "", so
+// it round-trips; a description the configuration left out, which is null or
+// unknown, stays null.
+func descriptionValue(apiDescription string, prior types.String) types.String {
+	if apiDescription != "" {
+		return types.StringValue(apiDescription)
+	}
+	if !prior.IsNull() && !prior.IsUnknown() && prior.ValueString() == "" {
+		return types.StringValue("")
+	}
+	return types.StringNull()
 }

@@ -337,7 +337,7 @@
     },
     "permitio_email_configuration": {
       "version": 0,
-      "description": "Manages the email provider configuration of one Permit environment: the SMTP or Mailgun server that Permit sends email through for the environment, such as the invitations and approval requests of its Elements components. An environment has one email configuration, so this resource is one per project and environment.\n\nThe Permit API has no delete for an email configuration: `terraform destroy`, and anything that replaces the resource, removes it from the Terraform state only, and the configuration stays in Permit. Its create and update are the same API call, an upsert.\n\nThe SMTP password and the Mailgun API key are sensitive and write-only: Permit never returns them, so the state keeps the value last applied, a change made outside Terraform does not show, and an imported configuration has neither until the next apply. Each is stored in plain text in the state: take it from a variable marked `sensitive = true` rather than writing it in the configuration. See [the documentation](https://api.permit.io/v2/redoc#tag/Email-Configurations) for more information.",
+      "description": "Manages the email provider configuration of one Permit environment: the SMTP or Mailgun server that Permit sends email through for the environment, such as the invitations and approval requests of its Elements components. An environment has one email configuration, so this resource is one per project and environment.\n\nThe Permit API has no delete for an email configuration: `terraform destroy`, and anything that replaces the resource, removes it from the Terraform state only, and the configuration stays in Permit. Its create and update are the same API call, an upsert.\n\nThe SMTP password and the Mailgun API key are sensitive and write-only: Permit returns them masked, so the state keeps the value last applied, a change made outside Terraform does not show, and an imported configuration has neither until the next apply. Each is stored in plain text in the state: take it from a variable marked `sensitive = true` rather than writing it in the configuration. See [the documentation](https://api.permit.io/v2/redoc#tag/Email-Configurations) for more information.",
       "validate_config": true,
       "import_state": true,
       "attributes": {
@@ -377,7 +377,7 @@
           "type": "string",
           "required": true,
           "sensitive": true,
-          "description": "The Mailgun API key. Permit never returns it, so the state keeps the value last applied. It is sensitive and stored in plain text in the state.",
+          "description": "The Mailgun API key. Permit returns it masked, so the state keeps the value last applied. It is sensitive and stored in plain text in the state.",
           "validators": [
             "stringvalidator.lengthAtLeastValidator: string length must be at least 1"
           ]
@@ -450,7 +450,7 @@
           "type": "string",
           "required": true,
           "sensitive": true,
-          "description": "The password to authenticate to the SMTP server with. Permit never returns it, so the state keeps the value last applied. It is sensitive and stored in plain text in the state.",
+          "description": "The password to authenticate to the SMTP server with. Permit returns it masked, so the state keeps the value last applied. It is sensitive and stored in plain text in the state.",
           "validators": [
             "stringvalidator.lengthAtLeastValidator: string length must be at least 1"
           ]
@@ -483,7 +483,7 @@
           "computed": true,
           "description": "The ID of the environment the template is in.",
           "plan_modifiers": [
-            "stringplanmodifier.useStateForUnknownModifier: Once set, the value of this attribute in state will not change."
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
           ]
         },
         "from_address": {
@@ -496,7 +496,7 @@
           "computed": true,
           "description": "The ID Permit assigns to the email template.",
           "plan_modifiers": [
-            "stringplanmodifier.useStateForUnknownModifier: Once set, the value of this attribute in state will not change."
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
           ]
         },
         "messages": {
@@ -512,7 +512,7 @@
           "computed": true,
           "description": "The ID of the organization the template is in.",
           "plan_modifiers": [
-            "stringplanmodifier.useStateForUnknownModifier: Once set, the value of this attribute in state will not change."
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
           ]
         },
         "project_id": {
@@ -520,7 +520,7 @@
           "computed": true,
           "description": "The ID of the project the template is in.",
           "plan_modifiers": [
-            "stringplanmodifier.useStateForUnknownModifier: Once set, the value of this attribute in state will not change."
+            "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
           ]
         },
         "redirect_to": {
@@ -1062,7 +1062,10 @@
         "mapping_rules.action": {
           "type": "string",
           "optional": true,
-          "description": "The key of the action on `resource` that a matching request is checked for. Without it, the action is `http_method`, such as `get`. When it creates the proxy config, the Permit API adds the action to `resource` if it lacks it; an update of the proxy config adds none. Declare the action in the `permitio_resource` that manages the resource, or that resource's next plan removes it."
+          "description": "The key of the action on `resource` that a matching request is checked for. Without it, the action is `http_method`, such as `get`. When it creates the proxy config, the Permit API adds the action to `resource` if it lacks it; an update of the proxy config adds none. Declare the action in the `permitio_resource` that manages the resource, or that resource's next plan removes it.",
+          "validators": [
+            "stringvalidator.lengthAtLeastValidator: string length must be at least 1"
+          ]
         },
         "mapping_rules.headers": {
           "type": "map(string)",
@@ -2030,19 +2033,6 @@
           "validators": [
             "common.keyNotIDValidator: value must be the key of a permitio_role, not its ID"
           ]
-        },
-        "when": {
-          "type": "single_nested",
-          "optional": true,
-          "description": "The conditions under which this derivation applies. Leave it out for Permit's defaults. Changing it replaces the derivation. To set the conditions once for every derivation that grants `to_role`, rather than for this one, use `permitio_role_derivation_conditions`.",
-          "plan_modifiers": [
-            "objectplanmodifier.requiresReplaceIfModifier: If the value of this attribute changes, Terraform will destroy and recreate the resource."
-          ]
-        },
-        "when.no_direct_roles_on_object": {
-          "type": "bool",
-          "required": true,
-          "description": "When `true`, a user who has a role assigned directly on a `resource` instance does not also get `to_role` on that instance through this derivation: the direct assignment takes precedence. When the block is left out, Permit's default applies and the derivation grants `to_role` whether or not the user has a direct role on the instance."
         }
       }
     },

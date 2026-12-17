@@ -67,7 +67,7 @@ func TestTenantAttributeCreateUpdateDestroy(t *testing.T) {
 					resource.TestCheckResourceAttr(address, "type", "array"),
 					resource.TestCheckResourceAttr(address, "description",
 						"The tenant's subscription tiers"),
-					m.CheckRequests(http.MethodPatch, tenantAttributesPath+"/"+attributeID, `{
+					m.CheckRequests(http.MethodPatch, tenantAttributesPath+"/tier", `{
 						"type": "array",
 						"description": "The tenant's subscription tiers"
 					}`),

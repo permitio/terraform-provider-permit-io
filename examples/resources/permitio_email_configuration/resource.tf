@@ -19,7 +19,7 @@ variable "mailgun_api_key" {
 }
 
 # An SMTP email configuration for the production environment of the billing
-# project. The password is sensitive and write-only: Permit never returns it, so
+# project. The password is sensitive and write-only: Permit returns it masked, so
 # the state keeps the value last applied, and a change made to it outside
 # Terraform is not detected. Take it from a variable marked sensitive rather than
 # writing it in the configuration.

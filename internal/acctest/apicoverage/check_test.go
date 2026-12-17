@@ -583,6 +583,81 @@ func TestCheck(t *testing.T) {
 	}
 }
 
+// arrayAnyOfSpec has one covered operation whose response is an anyOf of two arrays
+// of different item types and a paginated object, as list_role_assignments is.
+// Neither array decodes into the single item model, so each is a decode failure of
+// its own.
+const arrayAnyOfSpec = `{
+  "openapi": "3.1.0",
+  "info": {"title": "Test API", "version": "1"},
+  "paths": {"/v2/items": {"get": {"operationId": "list_items", "tags": ["Items"],
+    "responses": {"200": {"content": {"application/json": {"schema": {"anyOf": [
+      {"type": "array", "items": {"$ref": "#/components/schemas/ItemRead"}},
+      {"$ref": "#/components/schemas/ItemPage"},
+      {"type": "array", "items": {"$ref": "#/components/schemas/ItemDetailedRead"}}
+    ]}}}}}}}},
+  "components": {"schemas": {
+    "ItemRead": {"type": "object", "properties": {"key": {"type": "string"}}},
+    "ItemDetailedRead": {"type": "object", "properties": {"name": {"type": "string"}}},
+    "ItemPage": {"type": "object", "properties": {"count": {"type": "integer"}}}
+  }}
+}`
+
+// listItem is a single item; an array of items does not decode into it, as a bare
+// array does not decode into the SDK's item model.
+type listItem struct {
+	Key string `json:"key"`
+}
+
+// TestCheckDecodingKnownArrayFailures proves that two array alternatives of one anyOf
+// get labels of their own by item type, so each real failure has its own entry, and
+// that a known entry that no longer matches a failure is reported stale with its
+// array label.
+func TestCheckDecodingKnownArrayFailures(t *testing.T) {
+	s, err := parseSpec([]byte(arrayAnyOfSpec))
+	if err != nil {
+		t.Fatal(err)
+	}
+	itemsRoute := route{"GET", "/v2/items"}.key()
+	models := map[string][]reflect.Type{itemsRoute: {reflect.TypeFor[*listItem]()}}
+	const cannotArray = "cannot unmarshal array"
+	plain := knownFailure{Variant: "listItem as array of ItemRead",
+		Models: []string{"*main.listItem"}, Error: cannotArray, Note: "List reads the array."}
+	detailed := knownFailure{Variant: "listItem as array of ItemDetailedRead",
+		Models: []string{"*main.listItem"}, Error: cannotArray,
+		Note: "ListDetailed reads the detailed array."}
+
+	t.Run("each array alternative is a failure its own entry allows", func(t *testing.T) {
+		check := checkDecoding(s, []string{"list_items"}, models, []knownFailure{plain, detailed})
+		var labels []string
+		for _, failure := range check.failures {
+			labels = append(labels, failure.result.label)
+		}
+		slices.Sort(labels)
+		want := []string{"listItem as array of ItemDetailedRead", "listItem as array of ItemRead"}
+		if !slices.Equal(labels, want) {
+			t.Errorf("failure labels = %q, want one per item type %q", labels, want)
+		}
+		if len(check.findings) > 0 {
+			t.Errorf("findings = %q, want none; both array failures are allowed", check.findings)
+		}
+	})
+
+	t.Run("an allowed array entry that no longer fails is stale", func(t *testing.T) {
+		gone := knownFailure{Variant: "listItem as array of ItemGoneRead",
+			Models: []string{"*main.listItem"}, Error: cannotArray, Note: "No longer in the spec."}
+		check := checkDecoding(s, []string{"list_items"}, models,
+			[]knownFailure{plain, detailed, gone})
+		want := "stale: the known decode failure listItem as array of ItemGoneRead of " +
+			"*main.listItem no longer fails"
+		if !slices.ContainsFunc(check.findings, func(f string) bool {
+			return strings.Contains(f, want)
+		}) {
+			t.Errorf("findings = %q, want a stale one containing %q", check.findings, want)
+		}
+	})
+}
+
 func TestCheckDidNotRunOnItsInputs(t *testing.T) {
 	t.Run("the spec is not the one the lock pins", func(t *testing.T) {
 		dir := writeCoverage(t, testSpec, testTriage)
