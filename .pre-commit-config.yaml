@@ -19,7 +19,7 @@ repos:
   # golangci-lint with the Go its own go.mod names, and golangci-lint refuses to lint code
   # for a newer Go than the one it was built with.
   - repo: https://github.com/golangci/golangci-lint
-    rev: 25c5369a93aacb8cccea0d46e1569ca4a194564d  # frozen: v2.15.0
+    rev: 4142a21e995c290ebc506d2009f7d12be660f01d  # frozen: v2.16.0
     hooks:
       - id: golangci-lint-config-verify
         language_version: '1.27.5'
