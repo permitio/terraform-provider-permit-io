@@ -516,8 +516,8 @@ func TestConfigureAcceptsKeysWithoutEnvironment(t *testing.T) {
 
 // TestConfigureNormalizesAPIURL checks that Configure accepts an http or https API
 // URL with a trailing "/" or a scheme in any letter case, from the provider block
-// or from PERMITIO_API_URL: the SDK reads the API key scope from the server, and
-// the provider's own requests get the URL with a lower-case scheme and no
+// or from PERMITIO_API_URL: the provider reads the API key scope from the server,
+// and its own requests get the URL with a lower-case scheme and no
 // trailing "/". The server is on a loopback address, so an http URL gives no
 // warning either.
 func TestConfigureNormalizesAPIURL(t *testing.T) {

@@ -171,6 +171,20 @@ func TestAPIErrorDetail(t *testing.T) {
 			sdkErrorWithBody(t, http.StatusBadRequest, longBody),
 			prefix + "400 Bad Request: " + longBody[:maxMessageLength-1] + "... (truncated)",
 		},
+		{
+			"SDK 422 with a body longer than the SDK keeps",
+			sdkErrorWithBody(t, http.StatusUnprocessableEntity,
+				`{"detail":[{"loc":["body","key"],"msg":"field required","input":"`+
+					strings.Repeat("x", 9<<10)+`"}]}`),
+			prefix + "422 Unprocessable Entity: body.key: field required",
+		},
+		{
+			"API key in the message of a body longer than the SDK keeps",
+			sdkErrorWithBody(t, http.StatusUnauthorized,
+				`{"id":"`+strings.Repeat("x", 9<<10)+
+					`","message":"Bad key permit_key_AbC123-x_y for this environment"}`),
+			prefix + "401 Unauthorized: Bad key [REDACTED] for this environment",
+		},
 		{"nil error", nil, prefix + "unknown error"},
 	}
 

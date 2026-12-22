@@ -2,6 +2,7 @@ package role_derivations
 
 import (
 	"github.com/hashicorp/terraform-plugin-framework/types"
+	"github.com/permitio/permit-golang/v2/models"
 )
 
 // conditionsModel is the state of permitio_role_derivation_conditions.
@@ -11,33 +12,18 @@ type conditionsModel struct {
 	NoDirectRolesOnObject types.Bool   `tfsdk:"no_direct_roles_on_object"`
 }
 
-// DerivationSettings is the conditions of the derivations that grant a role, as
-// the API sends and returns them. It is exported for apicoverage, which decodes the
-// spec's answer to the PUT of the conditions into it.
-type DerivationSettings struct {
-	NoDirectRolesOnObject bool `json:"no_direct_roles_on_object"`
-}
-
-// DerivedRoleRead is the part of a resource role that holds its derivations:
-// GrantedTo is nil until a derivation first grants the role. It is exported for
-// apicoverage, which decodes the spec's answer to the read of the role into it.
-type DerivedRoleRead struct {
-	GrantedTo *struct {
-		When *DerivationSettings `json:"when"`
-	} `json:"granted_to"`
-}
-
-// settings returns the conditions of the role's derivations, or nil when no
-// derivation has granted the role. A role whose derivations have no conditions
-// object has the API's defaults.
-func (r DerivedRoleRead) settings() *DerivationSettings {
-	if r.GrantedTo == nil {
+// derivationSettings returns the conditions of the derivations of a role whose
+// granted_to is grantedTo, or nil when no derivation has granted the role, which has
+// no granted_to. A role whose derivations have no conditions object has the API's
+// defaults.
+func derivationSettings(grantedTo *models.DerivedRoleBlockRead) *models.DerivationSettings {
+	if grantedTo == nil {
 		return nil
 	}
-	if r.GrantedTo.When == nil {
-		return &DerivationSettings{}
+	if grantedTo.When == nil {
+		return &models.DerivationSettings{}
 	}
-	return r.GrantedTo.When
+	return grantedTo.When
 }
 
 // conditionsID names the conditions in diagnostics the way their import ID does,

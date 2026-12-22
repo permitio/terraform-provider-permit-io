@@ -56,7 +56,7 @@ const (
 // responses do not change between runs.
 const timestamp = "2026-01-01T00:00:00Z"
 
-// scopePath is where the SDK asks for the API key's scope.
+// scopePath is where the provider asks for the API key's scope.
 const scopePath = "/v2/api-key/scope"
 
 // Request is one HTTP request the fake received.

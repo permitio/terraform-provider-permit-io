@@ -205,6 +205,24 @@ func (c *conditionSetResource) baseAttributes() map[string]schema.Attribute {
 				"place, including a parent set outside Terraform.",
 			Optional: true,
 		},
+		"render_issue": schema.SingleNestedAttribute{
+			Computed:            true,
+			MarkdownDescription: renderIssueDescription(),
+			Attributes: map[string]schema.Attribute{
+				"code": schema.StringAttribute{
+					Computed:            true,
+					MarkdownDescription: renderIssueCodeDescription(),
+				},
+				"message": schema.StringAttribute{
+					Computed:            true,
+					MarkdownDescription: renderIssueMessageDescription,
+				},
+				"since": schema.StringAttribute{
+					Computed:            true,
+					MarkdownDescription: renderIssueSinceDescription,
+				},
+			},
+		},
 	}
 }
 
@@ -224,14 +242,18 @@ func (c *conditionSetResource) get(ctx context.Context, source modelSource,
 	return source.Get(ctx, model)
 }
 
-// set writes the attributes of this type of condition set from model into state.
+// set writes the attributes of this type of condition set from model into state, and
+// warns when Permit cannot apply the set.
 func (c *conditionSetResource) set(ctx context.Context, state *tfsdk.State,
 	model ConditionSetModel,
 ) diag.Diagnostics {
+	diags := renderIssueWarning(c.conditionSetType, model.Key, model.RenderIssue)
 	if c.conditionSetType == models.ConditionSetTypeUserSet {
-		return state.Set(ctx, model.userSetModel)
+		diags.Append(state.Set(ctx, model.userSetModel)...)
+	} else {
+		diags.Append(state.Set(ctx, model)...)
 	}
-	return state.Set(ctx, model)
+	return diags
 }
 
 func (c *conditionSetResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {

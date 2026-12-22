@@ -380,11 +380,11 @@ func resolveSettings(config PermitProviderModel) (providerSettings, diag.Diagnos
 
 // parseAPIURL returns value as the SDK and the provider's own requests need the API
 // URL: its scheme in lower case, "://" and its host, with nothing after the host.
-// The SDK takes only a lower-case "https" prefix for https and puts everything after
-// "://" in the host of each request, so it cannot use user information, a path, a
-// query or a fragment. A trailing "/" is dropped. When value is not an http or https
-// URL with a host and nothing else but a trailing "/", parseAPIURL returns instead
-// what is wrong with value, as words that follow "which".
+// The API has no user information, path, query or fragment in its URL: the SDK would
+// put a path before the route of each request, and refuses the others. A trailing "/"
+// is dropped. When value is not an http or https URL with a host and nothing else but a
+// trailing "/", parseAPIURL returns instead what is wrong with value, as words that
+// follow "which".
 func parseAPIURL(value string) (apiURL, problem string) {
 	parsed, err := url.Parse(value)
 	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") ||
@@ -508,8 +508,8 @@ const apiKeyScopePath = "/v2/api-key/scope" //nolint:gosec // G101: a URL path, 
 // sends itself need the project and environment IDs, and the request that creates
 // an API key needs the organization ID.
 // Asking here fails Configure, before any object is read, with the API's status,
-// its message and a hint. Left to ask on its first call, the SDK reports a failure
-// without the API's message. An error answer is returned as a common.APIStatusError,
+// its message and a hint. Left to ask, the SDK would do so on its first call, and its
+// scope has no organization ID. An error answer is returned as a common.APIStatusError,
 // which holds its body with the credentials redacted, so that APIErrorDetail
 // describes it as it describes the errors of the provider's other requests.
 func resolveAPIKeyScope(ctx context.Context, api *apiclient.Client) (*keyScope, string, error) {

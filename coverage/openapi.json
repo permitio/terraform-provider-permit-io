@@ -2287,6 +2287,16 @@
             "format": "uuid",
             "type": "string"
           },
+          "render_issue": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConditionSetRenderIssueRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "resource": {
             "anyOf": [
               {
@@ -2329,6 +2339,27 @@
           "created_at",
           "updated_at",
           "name"
+        ],
+        "type": "object"
+      },
+      "ConditionSetRenderIssueRead": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/RenderIssueCode"
+          },
+          "message": {
+            "type": "string"
+          },
+          "since": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "since"
         ],
         "type": "object"
       },
@@ -8371,6 +8402,10 @@
           "credentials": {
             "$ref": "#/components/schemas/SSHAuthData"
           },
+          "delete_env_branch_on_env_delete": {
+            "default": false,
+            "type": "boolean"
+          },
           "key": {
             "pattern": "^[A-Za-z0-9\\-_]+$",
             "type": "string"
@@ -8399,6 +8434,20 @@
           },
           "credentials": {
             "$ref": "#/components/schemas/SSHAuthDataRead"
+          },
+          "delete_env_branch_on_env_delete": {
+            "default": false,
+            "type": "boolean"
+          },
+          "failure_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "id": {
             "format": "uuid",
@@ -8435,6 +8484,18 @@
           "valid"
         ],
         "type": "string"
+      },
+      "PolicyRepoUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "delete_env_branch_on_env_delete": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "delete_env_branch_on_env_delete"
+        ],
+        "type": "object"
       },
       "ProjectCreate": {
         "additionalProperties": false,
@@ -8822,8 +8883,7 @@
               {
                 "type": "null"
               }
-            ],
-            "default": "Bearer"
+            ]
           },
           "mapping_rules": {
             "default": [],
@@ -9411,6 +9471,15 @@
           "permissions"
         ],
         "type": "object"
+      },
+      "RenderIssueCode": {
+        "enum": [
+          "opa_check",
+          "unreadable",
+          "portability",
+          "too_large"
+        ],
+        "type": "string"
       },
       "RequestStatus": {
         "enum": [
@@ -27367,6 +27436,65 @@
             }
           }
         ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyRepoRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "tags": [
+          "Policy Git Repositories"
+        ]
+      },
+      "patch": {
+        "operationId": "update_policy_repo",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "proj_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "repo_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PolicyRepoUpdate"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {

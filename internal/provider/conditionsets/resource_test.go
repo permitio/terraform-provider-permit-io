@@ -305,8 +305,7 @@ resource "permitio_user_set" "reviewers" {
 // TestUserSetDescription checks that a user set's description of "" reaches the
 // API and the state as "", on create and on update, and stays "" when the API
 // answers with null for it, and that removing a description clears it: the
-// provider sends "", which the Go SDK can send where it cannot send null, and
-// keeps the description null in the state.
+// provider sends "" and keeps the description null in the state.
 func TestUserSetDescription(t *testing.T) {
 	m := mockpermit.New(t, mockpermit.ConditionSets)
 	const (
@@ -1157,7 +1156,13 @@ func TestUserSetStateWithResourceUpgrades(t *testing.T) {
 		"conditions":      `{"allOf":[{"allOf":[{"user.team":{"equals":"review"}}]}]}`,
 	}
 	saved := map[string]any{"resource": "document", "parent_id": nil}
-	want := map[string]tftypes.Value{"parent_id": tftypes.NewValue(tftypes.String, nil)}
+	renderIssue := tftypes.Object{AttributeTypes: map[string]tftypes.Type{
+		"code": tftypes.String, "message": tftypes.String, "since": tftypes.String,
+	}}
+	want := map[string]tftypes.Value{
+		"parent_id":    tftypes.NewValue(tftypes.String, nil),
+		"render_issue": tftypes.NewValue(renderIssue, nil),
+	}
 	for name, value := range kept {
 		saved[name] = value
 		want[name] = tftypes.NewValue(tftypes.String, value)

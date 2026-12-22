@@ -7,10 +7,10 @@ import (
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/apiclient"
 )
 
-// apiKeyClient sends the API key requests through apiclient: the SDK's calls work
-// only in the project and environment of the provider's API key. The create names
-// the organization, project and environment by ID, which it reads from a key or an
-// ID; every other request takes a key or an ID.
+// apiKeyClient sends the API key requests through apiclient: the SDK reads a null
+// string and an empty one alike, and does not keep the text of a timestamp. The create
+// names the organization, project and environment by ID, which it reads from a key or
+// an ID; every other request takes a key or an ID.
 type apiKeyClient struct {
 	api *apiclient.Client
 }

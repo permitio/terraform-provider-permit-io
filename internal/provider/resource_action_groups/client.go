@@ -9,7 +9,8 @@ import (
 )
 
 // actionGroupClient sends the action group requests through apiclient: the SDK
-// cannot update an action group.
+// leaves an empty description out of a create, and reads a null description and an
+// empty one alike.
 type actionGroupClient struct {
 	api *apiclient.Client
 }

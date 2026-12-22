@@ -7,10 +7,10 @@ import (
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/apiclient"
 )
 
-// projectClient sends the project requests through apiclient: the SDK cannot
-// create a project without environments, nor send the explicit null that clears a
-// description. Each request names the project by key or ID, which the API takes
-// in either form.
+// projectClient sends the project requests through apiclient: the SDK leaves an
+// empty description out of a create, reads a null description and an empty one
+// alike, and does not keep the text of a timestamp. Each request names the project by
+// key or ID, which the API takes in either form.
 type projectClient struct {
 	api *apiclient.Client
 }

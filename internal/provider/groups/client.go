@@ -10,8 +10,10 @@ import (
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
 )
 
-// groupClient sends the group requests through apiclient: the SDK has no groups
-// API.
+// groupClient sends the group requests through apiclient. The SDK has a call for each
+// of them. The provider keeps its own so that hasMember and findChild can use
+// apiclient.WalkPages, which stops after MaxPages: the SDK's AllUsers and AllChildren
+// have no page limit, and its ListUsers and ListChildren read one page.
 type groupClient struct {
 	api *apiclient.Client
 }

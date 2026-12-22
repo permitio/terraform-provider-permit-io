@@ -35,7 +35,6 @@ import (
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/relationship_tuples"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/resource_action_groups"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/resources"
-	"github.com/permitio/terraform-provider-permit-io/internal/provider/role_derivations"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/roles"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/tenant_attributes"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/user_attributes"
@@ -461,19 +460,12 @@ var providerModels = map[string]reflect.Type{
 	"resources.ResourceRead (HTTP)":   reflect.TypeFor[*resources.ResourceRead](),
 	"resources.ResourceUpdate (HTTP)": reflect.TypeFor[*resources.ResourceRead](),
 
-	"role_derivations.putConditions (HTTP)":  reflect.TypeFor[*role_derivations.DerivationSettings](),
-	"role_derivations.readConditions (HTTP)": reflect.TypeFor[*role_derivations.DerivedRoleRead](),
-
-	"roles.assignResourceRolePermissions (HTTP)": nil,
-	"roles.assignRolePermissions (HTTP)":         nil,
-	"roles.createResourceRole (HTTP)":            reflect.TypeFor[*roles.RoleRead](),
-	"roles.createRole (HTTP)":                    reflect.TypeFor[*roles.RoleRead](),
-	"roles.readResourceRole (HTTP)":              reflect.TypeFor[*roles.RoleRead](),
-	"roles.readRole (HTTP)":                      reflect.TypeFor[*roles.RoleRead](),
-	"roles.removeResourceRolePermissions (HTTP)": nil,
-	"roles.removeRolePermissions (HTTP)":         nil,
-	"roles.updateResourceRole (HTTP)":            nil,
-	"roles.updateRole (HTTP)":                    nil,
+	"roles.createResourceRole (HTTP)": reflect.TypeFor[*roles.RoleRead](),
+	"roles.createRole (HTTP)":         reflect.TypeFor[*roles.RoleRead](),
+	"roles.readResourceRole (HTTP)":   reflect.TypeFor[*roles.RoleRead](),
+	"roles.readRole (HTTP)":           reflect.TypeFor[*roles.RoleRead](),
+	"roles.updateResourceRole (HTTP)": nil,
+	"roles.updateRole (HTTP)":         nil,
 
 	"user_attributes.Create (HTTP)": reflect.TypeFor[*user_attributes.AttributeRead](),
 	"user_attributes.Read (HTTP)":   reflect.TypeFor[*user_attributes.AttributeRead](),

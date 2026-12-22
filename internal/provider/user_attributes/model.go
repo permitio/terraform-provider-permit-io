@@ -26,9 +26,9 @@ type userAttributeModel struct {
 }
 
 // AttributeRead is a user attribute as the API returns it. The provider reads it
-// itself, not with the SDK's model, because the SDK's AttributeType enum lacks
-// object and object_array and fails on an attribute of either type. It is exported
-// for apicoverage, which decodes the spec's answers into it.
+// itself, not with the SDK's model, because the SDK reads a null description and an
+// empty one alike. It is exported for apicoverage, which decodes the spec's answers
+// into it.
 type AttributeRead struct {
 	Type           string    `json:"type"`
 	Description    *string   `json:"description"`

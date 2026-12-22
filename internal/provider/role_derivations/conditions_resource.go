@@ -11,6 +11,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
+	"github.com/permitio/permit-golang/v2/models"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/providerdata"
 )
@@ -34,7 +35,7 @@ func NewRoleDerivationConditionsResource() resource.Resource {
 // keeps them on the granted role, shared by all its derivations, so they are a
 // resource of their own rather than arguments of permitio_role_derivation.
 type RoleDerivationConditionsResource struct {
-	client conditionsClient
+	client apiClient
 }
 
 func (r *RoleDerivationConditionsResource) Configure(ctx context.Context,
@@ -44,7 +45,7 @@ func (r *RoleDerivationConditionsResource) Configure(ctx context.Context,
 	if data == nil {
 		return
 	}
-	r.client = conditionsClient{api: data.API}
+	r.client = apiClient{client: data.Client}
 }
 
 func (r *RoleDerivationConditionsResource) Metadata(_ context.Context,
@@ -179,7 +180,7 @@ func (r *RoleDerivationConditionsResource) Delete(ctx context.Context,
 	}
 
 	resourceKey, roleKey := state.Resource.ValueString(), state.Role.ValueString()
-	_, err := r.client.putConditions(ctx, resourceKey, roleKey, DerivationSettings{})
+	_, err := r.client.putConditions(ctx, resourceKey, roleKey, models.DerivationSettings{})
 	if err == nil || common.IsNotFoundErr(err) {
 		return
 	}
@@ -229,7 +230,7 @@ func (r *RoleDerivationConditionsResource) set(ctx context.Context, operation st
 		return conditionsModel{}, false
 	}
 
-	set, err := r.client.putConditions(ctx, resourceKey, roleKey, DerivationSettings{
+	set, err := r.client.putConditions(ctx, resourceKey, roleKey, models.DerivationSettings{
 		NoDirectRolesOnObject: plan.NoDirectRolesOnObject.ValueBool(),
 	})
 	if err != nil {

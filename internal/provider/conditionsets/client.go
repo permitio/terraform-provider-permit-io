@@ -24,6 +24,7 @@ type userSetModel struct {
 	Description    types.String         `tfsdk:"description"`
 	Conditions     jsontypes.Normalized `tfsdk:"conditions"`
 	ParentId       types.String         `tfsdk:"parent_id"`
+	RenderIssue    types.Object         `tfsdk:"render_issue"`
 }
 
 // ConditionSetModel holds a user set or a resource set. A user set has no
@@ -36,9 +37,8 @@ type ConditionSetModel struct {
 type ConditionSetClient struct {
 	client *permit.Client
 	// api sends the create, read and update requests, whose answers the provider
-	// decodes into ConditionSetRead: the answer holds the resource of a resource
-	// set with its attributes, and the SDK cannot decode a resource with an
-	// attribute of type object or object_array.
+	// decodes into ConditionSetRead: the SDK leaves an empty description out of a
+	// create, and reads a null description and an empty one alike.
 	api *apiclient.Client
 }
 
@@ -58,6 +58,10 @@ type ConditionSetRead struct {
 	Description *string                   `json:"description"`
 	Conditions  map[string]any            `json:"conditions"`
 	ParentID    *string                   `json:"parent_id"`
+	// RenderIssue is nil when Permit knows of no issue with this version of the set.
+	// It finds one shortly after a change, so the answer to a create or an update that
+	// changes the policy has none yet.
+	RenderIssue *renderIssueRead `json:"render_issue"`
 }
 
 // conditionSetResourceRead is the resource of a resource set, of which the
@@ -162,6 +166,7 @@ func (c *ConditionSetClient) Read(ctx context.Context, conditionSetType models.C
 			Description:    description,
 			ParentId:       types.StringPointerValue(conditionSet.ParentID),
 			Conditions:     conditions,
+			RenderIssue:    renderIssueValue(conditionSet.RenderIssue),
 		},
 		Resource: resource,
 	}
@@ -191,9 +196,8 @@ func (c *ConditionSetClient) NamesSetResource(ctx context.Context, setKey, resou
 }
 
 // conditionSetCreate is the body of a condition set create. Unlike the SDK's
-// model, its resource_id and parent_id are plain strings, as the API takes them,
-// and it leaves the description out the way the provider did with the SDK's
-// *string.
+// model, it sends a description the configuration set to "", and leaves out conditions
+// that are an empty object.
 type conditionSetCreate struct {
 	Key         string         `json:"key"`
 	Type        string         `json:"type,omitempty"`
@@ -243,12 +247,13 @@ func (c *ConditionSetClient) Create(ctx context.Context, conditionSetType models
 	conditionSetPlan.OrganizationId = types.StringValue(conditionSetRead.OrganizationID)
 	conditionSetPlan.ProjectId = types.StringValue(conditionSetRead.ProjectID)
 	conditionSetPlan.EnvironmentId = types.StringValue(conditionSetRead.EnvironmentID)
+	conditionSetPlan.RenderIssue = renderIssueValue(conditionSetRead.RenderIssue)
 
 	return nil
 }
 
-// conditionSetUpdate is the body of a condition set update. Unlike the SDK's
-// model, it can send parent_id as null, which detaches the set from its parent.
+// conditionSetUpdate is the body of a condition set update. A null parent_id
+// detaches the set from its parent.
 type conditionSetUpdate struct {
 	Name        *string                `json:"name,omitempty"`
 	Description *string                `json:"description,omitempty"`
@@ -313,6 +318,7 @@ func (c *ConditionSetClient) Update(ctx context.Context, conditionSetPlan *Condi
 	conditionSetPlan.Id = types.StringValue(conditionSetRead.ID)
 	conditionSetPlan.OrganizationId = types.StringValue(conditionSetRead.OrganizationID)
 	conditionSetPlan.Conditions = updatedConditions
+	conditionSetPlan.RenderIssue = renderIssueValue(conditionSetRead.RenderIssue)
 
 	return nil
 }

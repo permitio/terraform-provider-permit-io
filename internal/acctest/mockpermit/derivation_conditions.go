@@ -14,15 +14,15 @@ const derivationConditionsPattern = implicitGrantsPattern + "/conditions"
 // object.
 const grantedToField = "granted_to"
 
-// RoleDerivationConditions serves the requests permitio_role_derivation_conditions
-// sends itself: it reads a resource role, as ResourceRoles.Get does, and sets the
+// RoleDerivationConditions serves the operations
+// permitio_role_derivation_conditions calls: it gets a resource role, and sets the
 // conditions of the derivations that grant the role. The API keeps those
 // conditions only for a role that a derivation granted; setting them on any other
 // role fails with a server error, as the API reads conditions it does not have.
 var RoleDerivationConditions = Routes{
-	{"GET " + resourceRolePattern, "role_derivations.readConditions (HTTP)", (*Server).getRole},
+	{"GET " + resourceRolePattern, "ResourceRoles.Get", (*Server).getRole},
 	{
-		"PUT " + derivationConditionsPattern, "role_derivations.putConditions (HTTP)",
+		"PUT " + derivationConditionsPattern, "ImplicitGrants.UpdateConditions",
 		(*Server).putDerivationConditions,
 	},
 }
