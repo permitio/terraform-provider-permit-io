@@ -10,7 +10,7 @@
 // notify job's last step, in bash, which says the run failed when the script's post did not
 // succeed; run-failed-step.ts runs it for the tests and the previews. Node 24 runs those
 // scripts as they are, stripping the types, and needs no package: fetch, fs and the test
-// runner are Node's own. Only `tsc`, oxlint and oxfmt come from package.json, for CI.
+// runner are Node's own. Only `tsc`, oxlint and oxfmt come from the root package.json, for CI.
 //
 // The webhook is never printed: only an https://hooks.slack.com/services/ URL with no
 // user, password or port is posted to, and an error names the secret, never its value.

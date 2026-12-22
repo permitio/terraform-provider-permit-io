@@ -106,10 +106,12 @@ updates:
         patterns:
           - "*"
 
-  # The Slack scripts' dev packages (.github/scripts/package.json): TypeScript, the Node
-  # types, oxlint and oxfmt. pnpm-workspace.yaml holds versions under 7 days old back too.
+  # The Slack scripts' dev packages (package.json): TypeScript, the Node types, oxlint and
+  # oxfmt. pnpm-workspace.yaml holds versions under 7 days old back too. The scripts are in
+  # .github/scripts, but their package files cannot be: GitHub refuses a Dependabot pull
+  # request that changes files under .github, unless it updates GitHub Actions.
   - package-ecosystem: "npm"
-    directory: "/.github/scripts"
+    directory: "/"
     schedule:
       interval: "weekly"
     cooldown:
