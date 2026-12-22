@@ -11,8 +11,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/types"
 )
 
-// AttributeTypes are the types of attribute that Permit has. The SDK's AttributeType
-// enum lacks object and object_array, so the provider keeps its own list.
+// AttributeTypes are the types of attribute that Permit has.
 var AttributeTypes = []string{
 	"bool", "number", "string", "time", "array", "json", "object", "object_array",
 }

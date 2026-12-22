@@ -96,7 +96,7 @@ operations:
   # Implicit Grants
   create_implicit_grant: {status: covered, surface: [permitio_role_derivation], calls: [ImplicitGrants.Create]}
   delete_implicit_grant: {status: covered, surface: [permitio_role_derivation], calls: [ImplicitGrants.Delete]}
-  update_implicit_grants_conditions: {status: covered, surface: [permitio_role_derivation_conditions], calls: ["role_derivations.putConditions (HTTP)"]}
+  update_implicit_grants_conditions: {status: covered, surface: [permitio_role_derivation_conditions], calls: [ImplicitGrants.UpdateConditions]}
   # Resource Action Groups
   list_resource_action_groups: {status: equivalent, surface: [permitio_resource_action_group], reason: list-variant}
   create_resource_action_group: {status: covered, surface: [permitio_resource_action_group], calls: ["resource_action_groups.create (HTTP)"]}
@@ -123,11 +123,11 @@ operations:
   # Resource Roles
   list_resource_roles: {status: equivalent, surface: [permitio_role, data.permitio_role], reason: list-variant}
   create_resource_role: {status: covered, surface: [permitio_role], calls: ["roles.createResourceRole (HTTP)"]}
-  get_resource_role: {status: covered, surface: [permitio_role, data.permitio_role, permitio_role_derivation, permitio_role_derivation_conditions], calls: [ResourceRoles.Get, "roles.readResourceRole (HTTP)", "role_derivations.readConditions (HTTP)"]}
+  get_resource_role: {status: covered, surface: [permitio_role, data.permitio_role, permitio_role_derivation, permitio_role_derivation_conditions], calls: [ResourceRoles.Get, "roles.readResourceRole (HTTP)"]}
   delete_resource_role: {status: covered, surface: [permitio_role], calls: [ResourceRoles.Delete]}
   update_resource_role: {status: covered, surface: [permitio_role], calls: ["roles.updateResourceRole (HTTP)"]}
-  assign_permissions_to_resource_role: {status: covered, surface: [permitio_role], calls: ["roles.assignResourceRolePermissions (HTTP)"]}
-  remove_permissions_from_resource_role: {status: covered, surface: [permitio_role], calls: ["roles.removeResourceRolePermissions (HTTP)"]}
+  assign_permissions_to_resource_role: {status: covered, surface: [permitio_role], calls: [ResourceRoles.AssignPermissions]}
+  remove_permissions_from_resource_role: {status: covered, surface: [permitio_role], calls: [ResourceRoles.RemovePermissions]}
   get_resource_role_ancestors: {status: excluded, reason: read-only}
   get_resource_role_descendants: {status: excluded, reason: read-only}
   # Resources
@@ -143,8 +143,8 @@ operations:
   get_role: {status: covered, surface: [permitio_role, data.permitio_role], calls: ["roles.readRole (HTTP)"]}
   delete_role: {status: covered, surface: [permitio_role], calls: [Roles.Delete]}
   update_role: {status: covered, surface: [permitio_role], calls: ["roles.updateRole (HTTP)"]}
-  assign_permissions_to_role: {status: covered, surface: [permitio_role], calls: ["roles.assignRolePermissions (HTTP)"]}
-  remove_permissions_from_role: {status: covered, surface: [permitio_role], calls: ["roles.removeRolePermissions (HTTP)"]}
+  assign_permissions_to_role: {status: covered, surface: [permitio_role], calls: [Roles.AssignPermissions]}
+  remove_permissions_from_role: {status: covered, surface: [permitio_role], calls: [Roles.RemovePermissions]}
   get_role_ancestors: {status: excluded, reason: read-only}
   get_role_descendants: {status: excluded, reason: read-only}
   # User Attributes

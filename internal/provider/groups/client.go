@@ -10,8 +10,8 @@ import (
 	"github.com/permitio/terraform-provider-permit-io/internal/provider/common"
 )
 
-// groupClient sends the group requests through apiclient: the SDK has no groups
-// API.
+// groupClient sends the group requests through apiclient, which bounds the number of
+// pages it reads of a group's members and child groups; the SDK's lists have no bound.
 type groupClient struct {
 	api *apiclient.Client
 }

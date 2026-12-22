@@ -25,8 +25,8 @@ func (c *userClient) Read(ctx context.Context, key string) (userModel, error) {
 }
 
 // userResourceClient sends the requests of the permitio_user resource through
-// apiclient: the SDK cannot send the explicit nulls that clear a user's email and
-// names.
+// apiclient: the SDK leaves an empty email or name out of a create, and reads a null
+// one and an empty one alike.
 type userResourceClient struct {
 	api *apiclient.Client
 }

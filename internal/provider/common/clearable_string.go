@@ -10,8 +10,7 @@ import (
 // ClearableString is a string field of a request body that the request leaves out,
 // sends as null or sends as a string. Declare the field with the omitzero option,
 // which leaves out the zero ClearableString. The API reads null as "clear this
-// field" and keeps a field the request leaves out; the Go SDK cannot send that
-// null.
+// field" and keeps a field the request leaves out.
 type ClearableString struct {
 	// set is false for a field the request leaves out.
 	set bool

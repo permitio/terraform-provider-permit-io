@@ -305,8 +305,7 @@ resource "permitio_user_set" "reviewers" {
 // TestUserSetDescription checks that a user set's description of "" reaches the
 // API and the state as "", on create and on update, and stays "" when the API
 // answers with null for it, and that removing a description clears it: the
-// provider sends "", which the Go SDK can send where it cannot send null, and
-// keeps the description null in the state.
+// provider sends "" and keeps the description null in the state.
 func TestUserSetDescription(t *testing.T) {
 	m := mockpermit.New(t, mockpermit.ConditionSets)
 	const (

@@ -12,9 +12,10 @@ import (
 )
 
 type roleClient struct {
+	// client deletes a role and changes its permissions.
 	client *permit.Client
-	// api sends every request but the delete, which uses client. The provider decodes
-	// the answers into RoleRead and builds the request bodies itself.
+	// api creates, reads and updates a role. The SDK leaves an empty description out of
+	// a create, and reads a null description and an empty one alike.
 	api *apiclient.Client
 }
 
@@ -37,12 +38,6 @@ type roleUpdate struct {
 	Description *string                    `json:"description,omitempty"`
 	Extends     []string                   `json:"extends,omitzero"`
 	Attributes  common.ClearableJSONObject `json:"attributes,omitzero"`
-}
-
-// rolePermissions is the body of a request that adds permissions to a role or
-// removes them.
-type rolePermissions struct {
-	Permissions []string `json:"permissions"`
 }
 
 func (c *roleClient) Create(ctx context.Context, plan roleModel) (roleModel, error) {
@@ -197,9 +192,12 @@ func (c *roleClient) assignPermissions(ctx context.Context, resourceKey *string,
 	roleKey string, permissions []string,
 ) error {
 	if resourceKey != nil {
-		return c.assignResourceRolePermissions(ctx, *resourceKey, roleKey, permissions)
+		_, err := c.client.ResourceRoles.AssignPermissions(ctx, *resourceKey, roleKey,
+			permissions)
+		return err
 	}
-	return c.assignRolePermissions(ctx, roleKey, permissions)
+	_, err := c.client.Roles.AssignPermissions(ctx, roleKey, permissions)
+	return err
 }
 
 // removePermissions removes permissions from the role read reads.
@@ -207,9 +205,12 @@ func (c *roleClient) removePermissions(ctx context.Context, resourceKey *string,
 	roleKey string, permissions []string,
 ) error {
 	if resourceKey != nil {
-		return c.removeResourceRolePermissions(ctx, *resourceKey, roleKey, permissions)
+		_, err := c.client.ResourceRoles.RemovePermissions(ctx, *resourceKey, roleKey,
+			permissions)
+		return err
 	}
-	return c.removeRolePermissions(ctx, roleKey, permissions)
+	_, err := c.client.Roles.RemovePermissions(ctx, roleKey, permissions)
+	return err
 }
 
 func (c *roleClient) createRole(ctx context.Context, body roleCreate) (RoleRead, error) {
@@ -251,34 +252,4 @@ func (c *roleClient) updateResourceRole(ctx context.Context, resourceKey, roleKe
 ) error {
 	return c.api.Do(ctx, http.MethodPatch,
 		c.api.SchemaURL("resources", resourceKey, "roles", roleKey), body, nil)
-}
-
-func (c *roleClient) assignRolePermissions(ctx context.Context, roleKey string,
-	permissions []string,
-) error {
-	return c.api.Do(ctx, http.MethodPost, c.api.SchemaURL("roles", roleKey, "permissions"),
-		rolePermissions{Permissions: permissions}, nil)
-}
-
-func (c *roleClient) removeRolePermissions(ctx context.Context, roleKey string,
-	permissions []string,
-) error {
-	return c.api.Do(ctx, http.MethodDelete, c.api.SchemaURL("roles", roleKey, "permissions"),
-		rolePermissions{Permissions: permissions}, nil)
-}
-
-func (c *roleClient) assignResourceRolePermissions(ctx context.Context, resourceKey,
-	roleKey string, permissions []string,
-) error {
-	return c.api.Do(ctx, http.MethodPost,
-		c.api.SchemaURL("resources", resourceKey, "roles", roleKey, "permissions"),
-		rolePermissions{Permissions: permissions}, nil)
-}
-
-func (c *roleClient) removeResourceRolePermissions(ctx context.Context, resourceKey,
-	roleKey string, permissions []string,
-) error {
-	return c.api.Do(ctx, http.MethodDelete,
-		c.api.SchemaURL("resources", resourceKey, "roles", roleKey, "permissions"),
-		rolePermissions{Permissions: permissions}, nil)
 }

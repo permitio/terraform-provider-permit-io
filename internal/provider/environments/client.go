@@ -8,9 +8,10 @@ import (
 )
 
 // environmentClient sends the environment requests through apiclient: the SDK
-// works only in the project of its API key, and cannot send the explicit nulls
-// that clear a description or a custom branch name. Each request names the project
-// and the environment by key or ID, which the API takes in either form.
+// leaves an empty description or custom branch name out of a create, reads a null
+// one and an empty one alike, and does not keep the text of a timestamp. Each request
+// names the project and the environment by key or ID, which the API takes in either
+// form.
 type environmentClient struct {
 	api *apiclient.Client
 }

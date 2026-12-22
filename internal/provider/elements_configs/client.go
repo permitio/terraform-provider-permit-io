@@ -9,7 +9,8 @@ import (
 )
 
 // elementsConfigClient sends the Elements config requests through apiclient: the
-// SDK has no call for them.
+// SDK leaves email_notifications out of a create when it is false, and cannot send the
+// null that clears a webhook's bearer_token.
 type elementsConfigClient struct {
 	api *apiclient.Client
 }

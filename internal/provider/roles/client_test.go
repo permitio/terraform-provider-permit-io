@@ -27,7 +27,6 @@ func testClient(url string) roleClient {
 // request that the mock's route for it serves.
 func TestRoleHTTPRoutes(t *testing.T) {
 	body := roleUpdate{Name: "x"}
-	permissions := []string{"x:read"}
 	mockpermit.CheckHTTPRoutes(t, mockpermit.Roles,
 		map[string]func(ctx context.Context, url string){
 			"roles.createRole (HTTP)": func(ctx context.Context, url string) {
@@ -41,14 +40,6 @@ func TestRoleHTTPRoutes(t *testing.T) {
 			"roles.updateRole (HTTP)": func(ctx context.Context, url string) {
 				c := testClient(url)
 				_ = c.updateRole(ctx, "x", body)
-			},
-			"roles.assignRolePermissions (HTTP)": func(ctx context.Context, url string) {
-				c := testClient(url)
-				_ = c.assignRolePermissions(ctx, "x", permissions)
-			},
-			"roles.removeRolePermissions (HTTP)": func(ctx context.Context, url string) {
-				c := testClient(url)
-				_ = c.removeRolePermissions(ctx, "x", permissions)
 			},
 		})
 	mockpermit.CheckHTTPRoutes(t, mockpermit.ResourceRoles,
@@ -64,18 +55,6 @@ func TestRoleHTTPRoutes(t *testing.T) {
 			"roles.updateResourceRole (HTTP)": func(ctx context.Context, url string) {
 				c := testClient(url)
 				_ = c.updateResourceRole(ctx, "x", "x", body)
-			},
-			"roles.assignResourceRolePermissions (HTTP)": func(ctx context.Context,
-				url string,
-			) {
-				c := testClient(url)
-				_ = c.assignResourceRolePermissions(ctx, "x", "x", []string{"read"})
-			},
-			"roles.removeResourceRolePermissions (HTTP)": func(ctx context.Context,
-				url string,
-			) {
-				c := testClient(url)
-				_ = c.removeResourceRolePermissions(ctx, "x", "x", []string{"read"})
 			},
 		})
 }
@@ -93,9 +72,8 @@ func serveRole(t *testing.T, body string) roleClient {
 }
 
 // TestRoleReadAttributeValues checks that a role whose attributes hold values other
-// than strings, which the SDK cannot decode, reads into the model, and that
-// attributes the API answers with as null or {} read as null when the prior state
-// has none.
+// than strings reads into the model, and that attributes the API answers with as null
+// or {} read as null when the prior state has none.
 func TestRoleReadAttributeValues(t *testing.T) {
 	for _, tt := range []struct {
 		name, attributes, want string

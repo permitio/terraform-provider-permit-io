@@ -37,9 +37,8 @@ type ConditionSetModel struct {
 type ConditionSetClient struct {
 	client *permit.Client
 	// api sends the create, read and update requests, whose answers the provider
-	// decodes into ConditionSetRead: the answer holds the resource of a resource
-	// set with its attributes, and the SDK cannot decode a resource with an
-	// attribute of type object or object_array.
+	// decodes into ConditionSetRead: the SDK leaves an empty description out of a
+	// create, and reads a null description and an empty one alike.
 	api *apiclient.Client
 }
 
@@ -197,9 +196,8 @@ func (c *ConditionSetClient) NamesSetResource(ctx context.Context, setKey, resou
 }
 
 // conditionSetCreate is the body of a condition set create. Unlike the SDK's
-// model, its resource_id and parent_id are plain strings, as the API takes them,
-// and it leaves the description out the way the provider did with the SDK's
-// *string.
+// model, it sends a description the configuration set to "", and leaves out conditions
+// that are an empty object.
 type conditionSetCreate struct {
 	Key         string         `json:"key"`
 	Type        string         `json:"type,omitempty"`
@@ -254,8 +252,8 @@ func (c *ConditionSetClient) Create(ctx context.Context, conditionSetType models
 	return nil
 }
 
-// conditionSetUpdate is the body of a condition set update. Unlike the SDK's
-// model, it can send parent_id as null, which detaches the set from its parent.
+// conditionSetUpdate is the body of a condition set update. A null parent_id
+// detaches the set from its parent.
 type conditionSetUpdate struct {
 	Name        *string                `json:"name,omitempty"`
 	Description *string                `json:"description,omitempty"`

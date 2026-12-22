@@ -236,8 +236,8 @@ func testAccAssignmentExists(
 }
 
 // testAccSchemaObjectExists asks for the schema object at the path of segments through
-// the provider's own HTTP client, without decoding it: the SDK cannot decode the object
-// and object_array attribute types, nor a role attribute that is not a string.
+// the provider's own HTTP client, without decoding it: an object that exists counts,
+// whatever it holds.
 func testAccSchemaObjectExists(ctx context.Context, segments ...string) (bool, error) {
 	api, err := testAccAPIClient(ctx)
 	if err != nil {
@@ -248,8 +248,7 @@ func testAccSchemaObjectExists(ctx context.Context, segments ...string) (bool, e
 }
 
 // testAccProxyConfigExists asks for the proxy config with this key through the
-// provider's own HTTP client, as the provider reads it: the SDK cannot decode the
-// secret of a Headers proxy config.
+// provider's own HTTP client, without decoding it.
 func testAccProxyConfigExists(ctx context.Context, key string) (bool, error) {
 	api, err := testAccAPIClient(ctx)
 	if err != nil {
@@ -259,8 +258,8 @@ func testAccProxyConfigExists(ctx context.Context, key string) (bool, error) {
 	return testAccExistsFromErr(err)
 }
 
-// testAccElementsConfigExists reads the Elements config with key key: the SDK has
-// no call for it.
+// testAccElementsConfigExists asks for the Elements config with key key through the
+// provider's own HTTP client, without decoding it.
 func testAccElementsConfigExists(ctx context.Context, key string) (bool, error) {
 	api, err := testAccAPIClient(ctx)
 	if err != nil {
@@ -306,8 +305,8 @@ type testAccGroupRoleKeys struct {
 
 // testAccGroupRoleExists looks for the role on the resource instance among the roles
 // of the group, in one page: an acceptance test's group is its own and has one role.
-// The role is gone when it is missing or the group is. The SDK has no groups API, so
-// the request goes through the provider's own client, as the provider's do.
+// The role is gone when it is missing or the group is. The request goes through the
+// provider's own client, as the provider's do.
 func testAccGroupRoleExists(ctx context.Context, keys testAccGroupRoleKeys) (bool, error) {
 	api, err := testAccAPIClient(ctx)
 	if err != nil {
@@ -640,8 +639,7 @@ func TestCheckDestroy(t *testing.T) {
 			wantErr: "permitio_resource.doc still exists",
 		},
 		{
-			// The SDK cannot decode the object and object_array attribute types, so the
-			// check must not read resources, condition sets or user attributes through it.
+			// What an object holds must not decide whether the check finds it.
 			name: "a resource with an object attribute that still exists fails",
 			replies: map[string]fakeReply{resourceGet: {http.StatusOK,
 				`{"key":"tfacc-1-doc","attributes":{"meta":{"type":"object"}}}`}},
@@ -661,7 +659,6 @@ func TestCheckDestroy(t *testing.T) {
 			wantErr: "permitio_user_attribute.attr still exists",
 		},
 		{
-			// The SDK reads a role's attributes as strings only.
 			name: "a role with a number attribute that still exists fails",
 			replies: map[string]fakeReply{globalRoleGet: {http.StatusOK,
 				`{"key":"tfacc-1-admin","attributes":{"quota":9}}`}},
@@ -803,8 +800,6 @@ func TestCheckDestroy(t *testing.T) {
 			wantErr: "checking that permitio_role_derivation.derive was destroyed",
 		},
 		{
-			// The SDK cannot decode a Headers secret, so the check must not read the
-			// proxy config through it.
 			name: "a Headers proxy config that still exists fails",
 			replies: map[string]fakeReply{proxyGet: {http.StatusOK, `{"key":"tfacc-1-proxy",` +
 				`"auth_mechanism":"Headers","secret":{"x-api-key":"example-key"}}`}},

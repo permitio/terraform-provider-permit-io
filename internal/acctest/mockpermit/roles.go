@@ -21,7 +21,7 @@ const (
 // role's permissions name actions and action groups as resource:key, and the roles
 // it extends are top-level roles; see checkPermissions and checkExtends. A role's
 // attributes are an object or null, and an update that nulls them clears them.
-// The patterns of every route but the delete are written out whole: the provider
+// The patterns of the create, get and update are written out whole: the provider
 // package roles sends those requests itself, through apiclient.
 var Roles = Routes{
 	{"POST /v2/schema/{proj_id}/{env_id}/roles", "roles.createRole (HTTP)", (*Server).createRole},
@@ -35,12 +35,12 @@ var Roles = Routes{
 	},
 	{"DELETE " + rolePattern, "Roles.Delete", (*Server).deleteRole},
 	{
-		"POST /v2/schema/{proj_id}/{env_id}/roles/{role_id}/permissions",
-		"roles.assignRolePermissions (HTTP)", (*Server).assignPermissions,
+		"POST " + rolePattern + "/permissions",
+		"Roles.AssignPermissions", (*Server).assignPermissions,
 	},
 	{
-		"DELETE /v2/schema/{proj_id}/{env_id}/roles/{role_id}/permissions",
-		"roles.removeRolePermissions (HTTP)", (*Server).removePermissions,
+		"DELETE " + rolePattern + "/permissions",
+		"Roles.RemovePermissions", (*Server).removePermissions,
 	},
 }
 
@@ -71,12 +71,12 @@ var ResourceRoles = Routes{
 	},
 	{"DELETE " + resourceRolePattern, "ResourceRoles.Delete", (*Server).deleteRole},
 	{
-		"POST /v2/schema/{proj_id}/{env_id}/resources/{resource_id}/roles/{role_id}/permissions",
-		"roles.assignResourceRolePermissions (HTTP)", (*Server).assignPermissions,
+		"POST " + resourceRolePattern + "/permissions",
+		"ResourceRoles.AssignPermissions", (*Server).assignPermissions,
 	},
 	{
-		"DELETE /v2/schema/{proj_id}/{env_id}/resources/{resource_id}/roles/{role_id}/permissions",
-		"roles.removeResourceRolePermissions (HTTP)", (*Server).removePermissions,
+		"DELETE " + resourceRolePattern + "/permissions",
+		"ResourceRoles.RemovePermissions", (*Server).removePermissions,
 	},
 }
 
