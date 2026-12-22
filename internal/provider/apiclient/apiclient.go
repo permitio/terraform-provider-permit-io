@@ -1,8 +1,8 @@
 // Package apiclient sends the requests that the provider builds itself, instead of
-// calling the SDK, to the Permit API: requests the SDK has no call for, or cannot
-// send as the API needs them. Every such request goes through Client.Do, so each
-// one is authorized, encoded and decoded the same way, and fails with the same
-// redacted errors.
+// calling the SDK, to the Permit API: requests the SDK has no call for, refuses or
+// sends with another body, and requests whose answer or pages the provider reads in
+// its own way. Every such request goes through Client.Do, so each one is authorized,
+// encoded and decoded the same way, and fails with the same redacted errors.
 package apiclient
 
 import (

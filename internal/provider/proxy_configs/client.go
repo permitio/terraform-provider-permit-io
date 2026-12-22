@@ -11,8 +11,10 @@ import (
 
 type proxyConfigClient struct {
 	client *permit.Client
-	// api sends the create, read and update requests. The SDK refuses to send an empty
-	// secret, or a Headers secret without a header, which the provider accepts.
+	// api sends the create, read and update requests. The SDK refuses to send a Headers
+	// secret that has no header or has an empty header value, which the provider accepts.
+	// The read goes the same way, since all three answers are decoded into
+	// ProxyConfigRead.
 	api *apiclient.Client
 }
 

@@ -76,7 +76,8 @@ const maxMessageLength = 1000
 //
 // When err is, or wraps, an error response of the Permit API, the detail gives the
 // response's HTTP status and the message in its body, or the body itself when it
-// has no message, cut to maxMessageLength bytes. For any other error, including one
+// has no message, cut to maxMessageLength bytes. The SDK keeps only the start of a
+// long body, so its message then comes from the SDK. For any other error, including one
 // about a successful response, such as a body the SDK cannot decode, the detail
 // ends with err's text. Both the body and the detail are redacted as
 // RedactCredentials redacts them, of the API key of every provider configuration
@@ -112,10 +113,24 @@ func describeError(err error) string {
 	text := fmt.Sprintf("%s%d %s", prefix, status, http.StatusText(status))
 	// The body is redacted before its message is taken out of it, since the JSON
 	// keys that name credentials are gone from the message.
-	if message := apiMessage(redactCredentials(body, apiKeys)); message != "" {
+	message := apiMessage(redactCredentials(body, apiKeys))
+	if message == "" {
+		message = shorten(sdkErrorDetail(err))
+	}
+	if message != "" {
 		text += ": " + message
 	}
 	return redactCredentials(text, apiKeys)
+}
+
+// sdkErrorDetail returns the message that the SDK read from the whole body of the
+// failed response in err's chain, or "" when it found none or err has no SDK error.
+func sdkErrorDetail(err error) string {
+	var permitErr *permit.Error
+	if errors.As(err, &permitErr) {
+		return permitErr.Detail
+	}
+	return ""
 }
 
 // findAPIResponse returns the HTTP status and body of the API response in err's

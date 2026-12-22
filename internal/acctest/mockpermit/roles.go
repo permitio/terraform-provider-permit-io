@@ -21,8 +21,8 @@ const (
 // role's permissions name actions and action groups as resource:key, and the roles
 // it extends are top-level roles; see checkPermissions and checkExtends. A role's
 // attributes are an object or null, and an update that nulls them clears them.
-// The patterns of the create, get and update are written out whole: the provider
-// package roles sends those requests itself, through apiclient.
+// The patterns of every route but the delete are written out whole. The provider
+// package roles sends the create, get and update itself, through apiclient.
 var Roles = Routes{
 	{"POST /v2/schema/{proj_id}/{env_id}/roles", "roles.createRole (HTTP)", (*Server).createRole},
 	{
@@ -35,11 +35,11 @@ var Roles = Routes{
 	},
 	{"DELETE " + rolePattern, "Roles.Delete", (*Server).deleteRole},
 	{
-		"POST " + rolePattern + "/permissions",
+		"POST /v2/schema/{proj_id}/{env_id}/roles/{role_id}/permissions",
 		"Roles.AssignPermissions", (*Server).assignPermissions,
 	},
 	{
-		"DELETE " + rolePattern + "/permissions",
+		"DELETE /v2/schema/{proj_id}/{env_id}/roles/{role_id}/permissions",
 		"Roles.RemovePermissions", (*Server).removePermissions,
 	},
 }
@@ -52,9 +52,8 @@ var Roles = Routes{
 // from then on lists the derivations that grant it and the conditions they apply
 // under; see ImplicitGrants and RoleDerivationConditions. Deleting a resource role
 // deletes the derivations that grant it and those from it, as the API does. The
-// patterns of the routes the provider package roles sends itself, through
-// apiclient, are written out whole; permitio_role_derivation reads a resource role
-// with ResourceRoles.Get.
+// provider package roles sends the create, get and update itself, through
+// apiclient; permitio_role_derivation reads a resource role with ResourceRoles.Get.
 var ResourceRoles = Routes{
 	{
 		"POST /v2/schema/{proj_id}/{env_id}/resources/{resource_id}/roles",
@@ -71,11 +70,11 @@ var ResourceRoles = Routes{
 	},
 	{"DELETE " + resourceRolePattern, "ResourceRoles.Delete", (*Server).deleteRole},
 	{
-		"POST " + resourceRolePattern + "/permissions",
+		"POST /v2/schema/{proj_id}/{env_id}/resources/{resource_id}/roles/{role_id}/permissions",
 		"ResourceRoles.AssignPermissions", (*Server).assignPermissions,
 	},
 	{
-		"DELETE " + resourceRolePattern + "/permissions",
+		"DELETE /v2/schema/{proj_id}/{env_id}/resources/{resource_id}/roles/{role_id}/permissions",
 		"ResourceRoles.RemovePermissions", (*Server).removePermissions,
 	},
 }
