@@ -1157,7 +1157,13 @@ func TestUserSetStateWithResourceUpgrades(t *testing.T) {
 		"conditions":      `{"allOf":[{"allOf":[{"user.team":{"equals":"review"}}]}]}`,
 	}
 	saved := map[string]any{"resource": "document", "parent_id": nil}
-	want := map[string]tftypes.Value{"parent_id": tftypes.NewValue(tftypes.String, nil)}
+	renderIssue := tftypes.Object{AttributeTypes: map[string]tftypes.Type{
+		"code": tftypes.String, "message": tftypes.String, "since": tftypes.String,
+	}}
+	want := map[string]tftypes.Value{
+		"parent_id":    tftypes.NewValue(tftypes.String, nil),
+		"render_issue": tftypes.NewValue(renderIssue, nil),
+	}
 	for name, value := range kept {
 		saved[name] = value
 		want[name] = tftypes.NewValue(tftypes.String, value)

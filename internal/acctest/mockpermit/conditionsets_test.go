@@ -90,6 +90,45 @@ func TestUserSetState(t *testing.T) {
 	wantStoredKeys(t, m)
 }
 
+// TestConditionSetRenderIssue checks that a set has a null render_issue until a test
+// gives it one, and that an update clears the issue only when it changes the
+// conditions or the parent.
+func TestConditionSetRenderIssue(t *testing.T) {
+	issue := map[string]any{"code": "opa_check", "message": "m", "since": timestamp}
+	tests := map[string]struct {
+		update string
+		want   any
+	}{
+		"a name":              {`{"name": "Admins 2"}`, issue},
+		"the same conditions": {`{"conditions": {"allOf": []}}`, issue},
+		"other conditions":    {`{"conditions": {"anyOf": []}}`, nil},
+		"a parent":            {`{"parent_id": "` + ObjectID(1) + `"}`, nil},
+	}
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			m := New(t, ConditionSets)
+			send(t, m, http.MethodPost, conditionSetsPath,
+				`{"key": "staff", "name": "Staff"}`, http.StatusOK)
+			created := send(t, m, http.MethodPost, conditionSetsPath, `{"key": "admins",
+				"name": "Admins", "conditions": {"allOf": []}}`, http.StatusOK)
+			if got, given := created["render_issue"]; !given || got != nil {
+				t.Errorf("a new set has the render_issue %v (given: %t), want null", got, given)
+			}
+			m.SetStored("condition_sets/admins", map[string]any{"render_issue": issue})
+
+			updated := send(t, m, http.MethodPatch, conditionSetsPath+"/admins", test.update,
+				http.StatusOK)
+			read := send(t, m, http.MethodGet, conditionSetsPath+"/admins", "", http.StatusOK)
+
+			for request, answer := range map[string]map[string]any{"PATCH": updated, "GET": read} {
+				if got := answer["render_issue"]; !reflect.DeepEqual(got, test.want) {
+					t.Errorf("%s answers with the render_issue %v, want %v", request, got, test.want)
+				}
+			}
+		})
+	}
+}
+
 func TestResourceSetState(t *testing.T) {
 	m := New(t, Resources, ConditionSets)
 	send(t, m, http.MethodPost, resourcesPath, `{"key": "document", "name": "Document",

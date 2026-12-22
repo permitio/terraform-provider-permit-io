@@ -39,6 +39,7 @@ type conditionSetDataSourceModel struct {
 	Resource       types.String         `tfsdk:"resource"`
 	Conditions     jsontypes.Normalized `tfsdk:"conditions"`
 	ParentId       types.String         `tfsdk:"parent_id"`
+	RenderIssue    types.Object         `tfsdk:"render_issue"`
 }
 
 func (d *ConditionSetDataSource) Configure(ctx context.Context, request datasource.ConfigureRequest, response *datasource.ConfigureResponse) {
@@ -117,6 +118,24 @@ func (d *ConditionSetDataSource) Schema(_ context.Context, _ datasource.SchemaRe
 				Computed:            true,
 				MarkdownDescription: "The ID of the parent condition set, if any.",
 			},
+			"render_issue": schema.SingleNestedAttribute{
+				Computed:            true,
+				MarkdownDescription: renderIssueDescription(),
+				Attributes: map[string]schema.Attribute{
+					"code": schema.StringAttribute{
+						Computed:            true,
+						MarkdownDescription: renderIssueCodeDescription(),
+					},
+					"message": schema.StringAttribute{
+						Computed:            true,
+						MarkdownDescription: renderIssueMessageDescription,
+					},
+					"since": schema.StringAttribute{
+						Computed:            true,
+						MarkdownDescription: renderIssueSinceDescription,
+					},
+				},
+			},
 		},
 	}
 }
@@ -149,6 +168,8 @@ func (d *ConditionSetDataSource) Read(ctx context.Context, request datasource.Re
 		return
 	}
 
+	response.Diagnostics.Append(renderIssueWarning(typeOf(conditionSet), state.Key,
+		state.RenderIssue)...)
 	response.Diagnostics.Append(response.State.Set(ctx, &state)...)
 }
 
@@ -178,5 +199,6 @@ func newConditionSetDataSourceModel(
 		Resource:       resource,
 		Conditions:     conditions,
 		ParentId:       types.StringPointerValue(conditionSet.ParentID),
+		RenderIssue:    renderIssueValue(conditionSet.RenderIssue),
 	}, nil
 }

@@ -3,6 +3,7 @@ package mockpermit
 import (
 	"maps"
 	"net/http"
+	"reflect"
 )
 
 const (
@@ -27,7 +28,10 @@ const (
 // set is unconfirmed. So is what happens to a set whose parent is deleted, so the
 // fake fails the test on that delete too. The patterns of the create, get and update
 // are written out whole: the provider package conditionsets sends these requests
-// itself, through apiclient.
+// itself, through apiclient. A set has no render_issue until a test gives it one with
+// SetStored, and an update that changes what Permit generates the policy from, its
+// conditions or its parent, clears it, as the API returns an issue only for the version
+// of the set it was found in.
 var ConditionSets = Routes{
 	{
 		"POST /v2/schema/{proj_id}/{env_id}/condition_sets",
@@ -151,6 +155,10 @@ func (s *Server) updateConditionSet(w http.ResponseWriter, r *http.Request) {
 	if parentID, given := body["parent_id"]; given && !s.setParent(w, r, updated, parentID) {
 		return
 	}
+	if !reflect.DeepEqual(updated["conditions"], set["conditions"]) ||
+		updated["parent_id"] != set["parent_id"] {
+		delete(updated, "render_issue")
+	}
 	s.collection(conditionSetCollection)[str(set, "key")] = updated
 	s.writeJSON(w, http.StatusOK, s.conditionSetRead(updated))
 }
@@ -259,10 +267,11 @@ func (s *Server) conditionSetNamed(name string) map[string]any {
 }
 
 // conditionSetRead returns a condition set as the API returns it: a resource set
-// has its resource in it. The caller holds s.mu and has checked that a resource
-// set's resource exists.
+// has its resource in it, and a set without a render_issue has a null one. The caller
+// holds s.mu and has checked that a resource set's resource exists.
 func (s *Server) conditionSetRead(set map[string]any) map[string]any {
-	read := maps.Clone(set)
+	read := map[string]any{"render_issue": nil}
+	maps.Copy(read, set)
 	if resource, ok := s.find(resourceCollection, str(set, "resource_id")); ok {
 		read["resource"] = s.resourceRead(resource)
 	}

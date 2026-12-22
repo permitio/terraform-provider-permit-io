@@ -24,6 +24,7 @@ type userSetModel struct {
 	Description    types.String         `tfsdk:"description"`
 	Conditions     jsontypes.Normalized `tfsdk:"conditions"`
 	ParentId       types.String         `tfsdk:"parent_id"`
+	RenderIssue    types.Object         `tfsdk:"render_issue"`
 }
 
 // ConditionSetModel holds a user set or a resource set. A user set has no
@@ -58,6 +59,10 @@ type ConditionSetRead struct {
 	Description *string                   `json:"description"`
 	Conditions  map[string]any            `json:"conditions"`
 	ParentID    *string                   `json:"parent_id"`
+	// RenderIssue is nil when Permit knows of no issue with this version of the set.
+	// It finds one shortly after a change, so the answer to a create or an update that
+	// changes the policy has none yet.
+	RenderIssue *renderIssueRead `json:"render_issue"`
 }
 
 // conditionSetResourceRead is the resource of a resource set, of which the
@@ -162,6 +167,7 @@ func (c *ConditionSetClient) Read(ctx context.Context, conditionSetType models.C
 			Description:    description,
 			ParentId:       types.StringPointerValue(conditionSet.ParentID),
 			Conditions:     conditions,
+			RenderIssue:    renderIssueValue(conditionSet.RenderIssue),
 		},
 		Resource: resource,
 	}
@@ -243,6 +249,7 @@ func (c *ConditionSetClient) Create(ctx context.Context, conditionSetType models
 	conditionSetPlan.OrganizationId = types.StringValue(conditionSetRead.OrganizationID)
 	conditionSetPlan.ProjectId = types.StringValue(conditionSetRead.ProjectID)
 	conditionSetPlan.EnvironmentId = types.StringValue(conditionSetRead.EnvironmentID)
+	conditionSetPlan.RenderIssue = renderIssueValue(conditionSetRead.RenderIssue)
 
 	return nil
 }
@@ -313,6 +320,7 @@ func (c *ConditionSetClient) Update(ctx context.Context, conditionSetPlan *Condi
 	conditionSetPlan.Id = types.StringValue(conditionSetRead.ID)
 	conditionSetPlan.OrganizationId = types.StringValue(conditionSetRead.OrganizationID)
 	conditionSetPlan.Conditions = updatedConditions
+	conditionSetPlan.RenderIssue = renderIssueValue(conditionSetRead.RenderIssue)
 
 	return nil
 }
