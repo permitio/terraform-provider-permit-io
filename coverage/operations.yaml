@@ -272,6 +272,7 @@ operations:
   activate_policy_repo: {status: excluded, reason: imperative}
   get_policy_repo: {status: covered, surface: [permitio_policy_repo], calls: ["policy_repos.read (HTTP)"]}
   delete_policy_repo: {status: covered, surface: [permitio_policy_repo], calls: ["policy_repos.delete (HTTP)"]}
+  update_policy_repo: {status: excluded, reason: deferred, note: "It changes only delete_env_branch_on_env_delete, which permitio_policy_repo does not have; a user asking for that argument would bring it in."}
   # Elements Configs (EAP)
   list_elements_configs: {status: equivalent, surface: [permitio_elements_config], reason: list-variant}
   create_elements_config: {status: covered, surface: [permitio_elements_config], calls: ["elements_configs.create (HTTP)"], note: "Early access: the resource moves to the GA operations when Permit releases them."}
