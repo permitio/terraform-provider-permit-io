@@ -743,12 +743,20 @@ jobs:
         with:
           node-version-file: .nvmrc
           package-manager-cache: false
+      # The version is packageManager's in package.json.
+      - name: Install pnpm
+        env:
+          PNPM_VERSION: 12.27.0
+          PNPM_SHA256: 6b0aafd6ce9018203dc8121818f011f74a822dbc55c172f96061f67f9e0d2e0a
+        run: |
+          .github/scripts/report-install-tool.sh \
+            "https://github.com/pnpm/pnpm/releases/download/v${PNPM_VERSION}/pnpm-linux-x64.tar.gz" \
+            "$PNPM_SHA256" pnpm "$RUNNER_TEMP/pnpm"
+          echo "$RUNNER_TEMP/pnpm" >>"$GITHUB_PATH"
       # pnpm-workspace.yaml holds packages under 7 days old back and runs no install
       # scripts.
       - name: Install the packages
-        run: |
-          corepack enable pnpm
-          pnpm install --frozen-lockfile
+        run: pnpm install --frozen-lockfile
       - name: Type-check
         run: pnpm exec tsc -p .github/scripts
       - name: Lint
