@@ -735,9 +735,6 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
-    defaults:
-      run:
-        working-directory: .github/scripts
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -753,13 +750,15 @@ jobs:
           corepack enable pnpm
           pnpm install --frozen-lockfile
       - name: Type-check
-        run: pnpm exec tsc -p .
+        run: pnpm exec tsc -p .github/scripts
       - name: Lint
-        run: pnpm exec oxlint --deny-warnings
+        run: pnpm exec oxlint --deny-warnings -c .github/scripts/.oxlintrc.json .github/scripts
       - name: Check the formatting
-        run: pnpm exec oxfmt --check
+        run: >-
+          pnpm exec oxfmt --check -c .github/scripts/.oxfmtrc.json .github/scripts package.json
+          pnpm-workspace.yaml
       - name: Test
-        run: node --test ./*.test.ts
+        run: node --test .github/scripts/*.test.ts
 
   # The migration skill's tests (skill.yml), on every event like the other jobs, so the
   # aggregate job gates them, and a release runs them through its call of this workflow.
