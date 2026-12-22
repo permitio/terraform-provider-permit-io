@@ -19,7 +19,7 @@ repos:
   # golangci-lint with the Go its own go.mod names, and golangci-lint refuses to lint code
   # for a newer Go than the one it was built with.
   - repo: https://github.com/golangci/golangci-lint
-    rev: 25c5369a93aacb8cccea0d46e1569ca4a194564d  # frozen: v2.15.0
+    rev: 4142a21e995c290ebc506d2009f7d12be660f01d  # frozen: v2.16.0
     hooks:
       - id: golangci-lint-config-verify
         language_version: '1.27.5'
@@ -122,7 +122,7 @@ repos:
   # every rule, the S (Bandit) security rules included; ruff-format formats it, and the Python
   # code blocks in Markdown files.
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: 9026c9127e153371d7a78dfcb0c45ae2046a3d10  # frozen: v0.17.6
+    rev: 38633d9dcfcefeec97cfd6ca7d3466f08dd696d4  # frozen: v0.17.7
     hooks:
       - id: ruff-check
       - id: ruff-format
@@ -132,7 +132,7 @@ repos:
   # ty and, when none is found, a Python; --isolated keeps it from writing a uv.lock or a
   # .venv into the repo.
   - repo: https://github.com/astral-sh/ty-pre-commit
-    rev: 22c2950f1fa39cfbf1d44b790dbf624c9ca032c8  # frozen: v1.3.0
+    rev: ea59141dc67af79cd17c920e5f145b706af5442e  # frozen: v1.4.0
     hooks:
       - id: ty
         args: [--isolated]
