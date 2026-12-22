@@ -17,9 +17,11 @@ import (
 
 // TestRenderIssueWarning creates a user set in the mock Permit API and calls each
 // method that puts it in the state or in a data source, before and after Permit finds
-// an issue with it. With an issue, each gives exactly one warning, which names the set
-// and says what is wrong, and no error; without one, no diagnostic. terraform-plugin-testing
-// cannot check a warning, so this calls the methods itself.
+// an issue with it. With an issue, each gives exactly one warning, which names the set,
+// says what is wrong and which version it is about, and no error; without one, no
+// diagnostic. Create is checked only without an issue, since Permit finds one after the
+// create. terraform-plugin-testing cannot check a warning, so this calls the methods
+// itself.
 func TestRenderIssueWarning(t *testing.T) {
 	m := mockpermit.New(t, mockpermit.ConditionSets)
 	ctx := t.Context()
@@ -73,7 +75,10 @@ func TestRenderIssueWarning(t *testing.T) {
 			`Permit cannot apply the user set "engineers"`; got != want {
 			t.Errorf("%s: summary = %q, want %q", name, got, want)
 		}
-		for _, want := range []string{"opa_check", "undefined function", "2026-12-20T10:00:00Z"} {
+		for _, want := range []string{
+			"opa_check", "undefined function", "2026-12-20T10:00:00Z",
+			"the version Permit had when Terraform read the set",
+		} {
 			if !strings.Contains(diags[0].Detail(), want) {
 				t.Errorf("%s: detail = %q, want it to contain %q", name, diags[0].Detail(), want)
 			}

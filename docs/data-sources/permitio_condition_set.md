@@ -60,13 +60,13 @@ resource "permitio_condition_set_rule" "finance_reads_invoices" {
 - `organization_id` (String) The ID of the organization the condition set belongs to.
 - `parent_id` (String) The ID of the parent condition set, if any.
 - `project_id` (String) The ID of the project the condition set belongs to.
-- `render_issue` (Attributes) Why Permit cannot apply this version of the set, or null when it knows of no issue. While it is set, the set has no effect as written: PDPs keep the policy they last received for the set, if any. Terraform shows it as a warning and does not fail. Permit checks a set shortly after a change, so an issue can first show on the next plan. (see [below for nested schema](#nestedatt--render_issue))
+- `render_issue` (Attributes) Why Permit cannot apply this version of the set, or null when it knows of no issue. While it is set, PDPs keep the policy they last received for the set, if any, so changes to the set do not take effect. Terraform shows it as a warning and does not fail. Permit checks a set shortly after a change, so an issue can first show on the next plan, and one that a change to a parent set fixes can still show until Permit has checked the set again. (see [below for nested schema](#nestedatt--render_issue))
 
 <a id="nestedatt--render_issue"></a>
 ### Nested Schema for `render_issue`
 
 Read-Only:
 
-- `code` (String) What is wrong: `opa_check`, the policy generated from the set is not valid; `unreadable`, the stored conditions of the set or of one of its parent sets cannot be read; `portability`, the conditions cannot be written as a policy that every PDP can load; or `too_large`, the set with the conditions of its parent sets is too large. Permit can add other codes.
+- `code` (String) What is wrong: `opa_check`, the policy generated from the set is not valid; `unreadable`, the stored conditions of the set or of one of its parent sets cannot be read, or hold a condition that Permit does not support; `portability`, the conditions cannot be written as a policy that every PDP can load; or `too_large`, the set with the conditions of its parent sets is too large. Permit can add other codes.
 - `message` (String) What is wrong, in plain text.
 - `since` (String) When Permit first found the issue, as an RFC 3339 time.

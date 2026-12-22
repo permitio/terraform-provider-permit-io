@@ -1778,12 +1778,12 @@
         "render_issue": {
           "type": "single_nested",
           "computed": true,
-          "description": "Why Permit cannot apply this version of the set, or null when it knows of no issue. While it is set, the set has no effect as written: PDPs keep the policy they last received for the set, if any. Terraform shows it as a warning and does not fail. Permit checks a set shortly after a change, so an issue can first show on the next plan."
+          "description": "Why Permit cannot apply this version of the set, or null when it knows of no issue. While it is set, PDPs keep the policy they last received for the set, if any, so changes to the set do not take effect. Terraform shows it as a warning and does not fail. Permit checks a set shortly after a change, so an issue can first show on the next plan, and one that a change to a parent set fixes can still show until Permit has checked the set again."
         },
         "render_issue.code": {
           "type": "string",
           "computed": true,
-          "description": "What is wrong: `opa_check`, the policy generated from the set is not valid; `unreadable`, the stored conditions of the set or of one of its parent sets cannot be read; `portability`, the conditions cannot be written as a policy that every PDP can load; or `too_large`, the set with the conditions of its parent sets is too large. Permit can add other codes."
+          "description": "What is wrong: `opa_check`, the policy generated from the set is not valid; `unreadable`, the stored conditions of the set or of one of its parent sets cannot be read, or hold a condition that Permit does not support; `portability`, the conditions cannot be written as a policy that every PDP can load; or `too_large`, the set with the conditions of its parent sets is too large. Permit can add other codes."
         },
         "render_issue.message": {
           "type": "string",
@@ -2496,12 +2496,12 @@
         "render_issue": {
           "type": "single_nested",
           "computed": true,
-          "description": "Why Permit cannot apply this version of the set, or null when it knows of no issue. While it is set, the set has no effect as written: PDPs keep the policy they last received for the set, if any. Terraform shows it as a warning and does not fail. Permit checks a set shortly after a change, so an issue can first show on the next plan."
+          "description": "Why Permit cannot apply this version of the set, or null when it knows of no issue. While it is set, PDPs keep the policy they last received for the set, if any, so changes to the set do not take effect. Terraform shows it as a warning and does not fail. Permit checks a set shortly after a change, so an issue can first show on the next plan, and one that a change to a parent set fixes can still show until Permit has checked the set again."
         },
         "render_issue.code": {
           "type": "string",
           "computed": true,
-          "description": "What is wrong: `opa_check`, the policy generated from the set is not valid; `unreadable`, the stored conditions of the set or of one of its parent sets cannot be read; `portability`, the conditions cannot be written as a policy that every PDP can load; or `too_large`, the set with the conditions of its parent sets is too large. Permit can add other codes."
+          "description": "What is wrong: `opa_check`, the policy generated from the set is not valid; `unreadable`, the stored conditions of the set or of one of its parent sets cannot be read, or hold a condition that Permit does not support; `portability`, the conditions cannot be written as a policy that every PDP can load; or `too_large`, the set with the conditions of its parent sets is too large. Permit can add other codes."
         },
         "render_issue.message": {
           "type": "string",
@@ -2573,12 +2573,12 @@
         "render_issue": {
           "type": "single_nested",
           "computed": true,
-          "description": "Why Permit cannot apply this version of the set, or null when it knows of no issue. While it is set, the set has no effect as written: PDPs keep the policy they last received for the set, if any. Terraform shows it as a warning and does not fail. Permit checks a set shortly after a change, so an issue can first show on the next plan."
+          "description": "Why Permit cannot apply this version of the set, or null when it knows of no issue. While it is set, PDPs keep the policy they last received for the set, if any, so changes to the set do not take effect. Terraform shows it as a warning and does not fail. Permit checks a set shortly after a change, so an issue can first show on the next plan, and one that a change to a parent set fixes can still show until Permit has checked the set again."
         },
         "render_issue.code": {
           "type": "string",
           "computed": true,
-          "description": "What is wrong: `opa_check`, the policy generated from the set is not valid; `unreadable`, the stored conditions of the set or of one of its parent sets cannot be read; `portability`, the conditions cannot be written as a policy that every PDP can load; or `too_large`, the set with the conditions of its parent sets is too large. Permit can add other codes."
+          "description": "What is wrong: `opa_check`, the policy generated from the set is not valid; `unreadable`, the stored conditions of the set or of one of its parent sets cannot be read, or hold a condition that Permit does not support; `portability`, the conditions cannot be written as a policy that every PDP can load; or `too_large`, the set with the conditions of its parent sets is too large. Permit can add other codes."
         },
         "render_issue.message": {
           "type": "string",
