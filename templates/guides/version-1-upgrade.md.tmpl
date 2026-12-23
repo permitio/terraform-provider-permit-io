@@ -87,6 +87,20 @@ Check the `conditions` of your `permitio_user_set` and `permitio_resource_set` f
 
 The built-in user attributes are `email` and `key`; reference them as `user.email` and `user.key`. Any other user attribute, such as `user.department`, must exist in Permit before a user set uses it: declare it with `permitio_user_attribute`.
 
+## Upgrading from 1.2.x to 1.3.0
+
+1.3.0 adds an attribute, and removes or renames none. A `~> 1.2` constraint selects it on the next `terraform init -upgrade`. A configuration that plans no change on 1.2.x plans none on 1.3.0 either.
+
+1.3.0 adds the read-only `render_issue` attribute to `permitio_user_set`, `permitio_resource_set` and the `permitio_condition_set` data source. It says why Permit cannot generate a policy from the set, and is null when Permit knows of no issue. When a set has an issue, the plan and the apply also print a warning, `Permit cannot apply the user set` or `Permit cannot apply the resource set`, and do not fail.
+
+The first plan on 1.3.0 can print that warning for a set that Permit could not apply before the upgrade either. Until the set is fixed, PDPs keep the policy they last received for it, if any, and changes to the set do not take effect. Change its `conditions`, or those of its parent set, as the warning says, and apply. That apply can still print the warning, because Permit checks the new version shortly after: the next plan shows whether the issue is gone.
+
+1.3.0 also changes:
+
+- A change to the `permissions` of a `permitio_role` fails the apply when the answer has a success status but is not a role, such as a proxy's page. 1.2.x ignores that answer.
+
+A configuration that reads `render_issue` needs 1.3.0 or later. Require it with `version = "~> 1.3"`, so that `terraform init` fails on a lock file that still selects 1.2.x, instead of the plan.
+
 ## Summary
 
 | ID | Change | Plan impact |

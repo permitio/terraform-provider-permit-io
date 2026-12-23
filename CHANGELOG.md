@@ -8,7 +8,62 @@ To upgrade from a 0.x version to 1.0, follow the
 its section
 [Upgrading from 1.0.x to 1.1.0](docs/guides/version-1-upgrade.md#upgrading-from-10x-to-110). To
 upgrade from 1.1.x to 1.2.0, read its section
-[Upgrading from 1.1.x to 1.2.0](docs/guides/version-1-upgrade.md#upgrading-from-11x-to-120).
+[Upgrading from 1.1.x to 1.2.0](docs/guides/version-1-upgrade.md#upgrading-from-11x-to-120). To
+upgrade from 1.2.x to 1.3.0, read its section
+[Upgrading from 1.2.x to 1.3.0](docs/guides/version-1-upgrade.md#upgrading-from-12x-to-130).
+
+## 1.3.0
+
+1.3.0 shows when and why Permit cannot apply a user set or a resource set: as a warning, and in
+the new read-only `render_issue` attribute. Nothing in it is a breaking change: a configuration
+that plans no change on 1.2.x plans none on 1.3.0. The provider still has 29 resource types and 8
+data sources.
+
+### Condition sets that Permit cannot apply
+
+Permit can store a user set or a resource set and then find that it cannot generate a policy from
+its conditions. PDPs then keep the policy they last received for the set, if any, and changes to
+the set do not take effect. `permitio_user_set`, `permitio_resource_set` and the
+`permitio_condition_set` data source now show this:
+
+- `terraform plan` and `terraform apply` print a warning that names the set and says what is
+  wrong. The run does not fail.
+- The read-only `render_issue` attribute holds a `code`, a `message` and a `since` time. It is
+  null when Permit knows of no issue.
+
+Permit checks a set shortly after a change, and the provider does not wait for that check. An
+apply that creates a set with an issue therefore usually prints no warning, and the next plan
+does. In the same way, the apply that fixes a set can still print the old warning, and the next
+plan shows whether the issue is gone.
+
+### Changes
+
+- A change to the `permissions` of a `permitio_role` now fails the apply when the answer has a
+  success status but is not a role, such as a proxy's page. 1.2.0 ignored that answer.
+- Some errors with a long answer from the Permit API showed only the HTTP status. They now show
+  the API's message too.
+- The `permitio_role` documentation says that an environment can already have the top-level roles
+  `admin`, `editor` and `viewer`. Creating a role that already exists in Permit fails: import it
+  instead.
+
+### Upgrading from 1.2.x
+
+A `~> 1.2` constraint selects 1.3.0 on the next `terraform init -upgrade`. A configuration that
+reads `render_issue` should require it with `version = "~> 1.3"`, so that `terraform init` fails
+on a lock file that still selects 1.2.x.
+
+The first plan on 1.3.0 can print a warning for a set that Permit could not apply before the
+upgrade either. Read
+[Upgrading from 1.2.x to 1.3.0](docs/guides/version-1-upgrade.md#upgrading-from-12x-to-130) in
+the version 1 upgrade guide for what to do.
+
+### Compatibility
+
+Terraform 1.5.7 through 1.17 and OpenTofu 1.11 through 1.13, on the platforms 1.2.0 supports.
+Tested offline against a mock of the Permit API and in CI against the Permit API.
+
+**Full changes**:
+https://github.com/permitio/terraform-provider-permit-io/compare/v1.2.0...v1.3.0
 
 ## 1.2.0
 

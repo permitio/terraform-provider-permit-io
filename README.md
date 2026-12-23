@@ -55,6 +55,14 @@ selects it. Read
 [Upgrading from 1.1.x to 1.2.0](docs/guides/version-1-upgrade.md#upgrading-from-11x-to-120) in
 the upgrade guide: it asks you to check user set conditions written with the `subject.` prefix.
 
+## Upgrading from 1.2.x to 1.3.0
+
+1.3.0 adds the read-only `render_issue` attribute to `permitio_user_set`, `permitio_resource_set`
+and the `permitio_condition_set` data source, and prints a warning for a set that Permit cannot
+apply. It removes or renames nothing, and a `~> 1.2` constraint selects it. Read
+[Upgrading from 1.2.x to 1.3.0](docs/guides/version-1-upgrade.md#upgrading-from-12x-to-130) in
+the upgrade guide: it says what to do when the first plan prints that warning.
+
 ## Usage
 
 The [examples directory](./examples) contains a number of examples of how to use the provider.
