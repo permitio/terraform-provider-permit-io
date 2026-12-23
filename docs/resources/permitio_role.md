@@ -3,13 +3,13 @@
 page_title: "permitio_role Resource - terraform-provider-permit-io"
 subcategory: ""
 description: |-
-  Manages a role: a top-level role, or with resource a role on that resource. See the documentation https://api.permit.io/v2/redoc#tag/Roles/operation/create_role for more information about roles.
+  Manages a role: a top-level role, or with resource a role on that resource. An environment can already have the top-level roles admin, editor and viewer: Permit creates them where default roles https://docs.permit.io/manage-your-account/creating-environments/#default-role-creation are turned on. Creating a role that already exists in Permit fails; import the role instead. See the documentation https://api.permit.io/v2/redoc#tag/Roles/operation/create_role for more information about roles.
    You can also read about Resource Roles here https://api.permit.io/v2/redoc#tag/Resource-Roles/operation/create_resource_role.
 ---
 
 # permitio_role (Resource)
 
-Manages a role: a top-level role, or with `resource` a role on that resource. See [the documentation](https://api.permit.io/v2/redoc#tag/Roles/operation/create_role) for more information about roles.
+Manages a role: a top-level role, or with `resource` a role on that resource. An environment can already have the top-level roles `admin`, `editor` and `viewer`: Permit creates them where [default roles](https://docs.permit.io/manage-your-account/creating-environments/#default-role-creation) are turned on. Creating a role that already exists in Permit fails; import the role instead. See [the documentation](https://api.permit.io/v2/redoc#tag/Roles/operation/create_role) for more information about roles.
  You can also read about Resource Roles [here](https://api.permit.io/v2/redoc#tag/Resource-Roles/operation/create_resource_role).
 
 ## Example Usage
@@ -98,7 +98,9 @@ resource "permitio_role" "document_owner" {
 Import is supported using the following syntax:
 
 ```shell
-# Import a top-level role using the format: role_key
+# Import a top-level role using the format: role_key. A role that already exists in
+# Permit, such as a default admin, editor or viewer role, is imported rather than
+# created: creating it fails.
 terraform import permitio_role.admin admin
 
 # Import a resource-level role using the format: resource_key:role_key
