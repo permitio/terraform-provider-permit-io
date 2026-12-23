@@ -27,6 +27,8 @@ The resource types and data sources of the first five areas work in the environm
 
 1.2.0 adds `permitio_tenant_attribute`, `permitio_email_template` and `permitio_email_configuration`, and the `permitio_tenant_attribute` and `permitio_email_template` data sources.
 
+1.3.0 adds the read-only `render_issue` attribute to `permitio_user_set`, `permitio_resource_set` and the `permitio_condition_set` data source.
+
 ## API keys and environments
 
 The provider manages one environment. Which one depends on the level of its API key, set in `api_key` or in the `PERMITIO_API_KEY` environment variable, and on `project` and `environment`, or the `PERMITIO_PROJECT` and `PERMITIO_ENVIRONMENT` environment variables, each the key or ID of a project or an environment:
