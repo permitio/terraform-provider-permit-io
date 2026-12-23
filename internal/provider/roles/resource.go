@@ -108,8 +108,13 @@ func (r *RoleResource) Schema(_ context.Context, _ resource.SchemaRequest, resp 
 	resp.Schema = schema.Schema{
 		Attributes: attributes,
 		MarkdownDescription: "Manages a role: a top-level role, or with `resource` a role on " +
-			"that resource. See [the documentation](https://api.permit.io/v2/redoc#tag/" +
-			"Roles/operation/create_role) for more information about roles.\n You can also " +
+			"that resource. An environment can already have the top-level roles `admin`, " +
+			"`editor` and `viewer`: Permit creates them where [default roles]" +
+			"(https://docs.permit.io/manage-your-account/creating-environments/" +
+			"#default-role-creation) are turned on. Creating a role that already exists in " +
+			"Permit fails; import the role instead. See [the documentation]" +
+			"(https://api.permit.io/v2/redoc#tag/Roles/operation/create_role) for more " +
+			"information about roles.\n You can also " +
 			"read about Resource Roles [here](https://api.permit.io/v2/redoc#tag/" +
 			"Resource-Roles/operation/create_resource_role).",
 	}
