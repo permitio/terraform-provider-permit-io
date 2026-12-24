@@ -35,19 +35,15 @@ var slackSecrets = []string{
 }
 
 // postsOutsideNotify are the steps that post to Slack from another job than notify, by
-// "file job step": where the verified secrets are, which only the job that scanned knows,
-// and the alert of the CI check itself.
+// "file job step": where the verified secrets are, which only the job that scanned knows.
 var postsOutsideNotify = []string{
 	"security.yml trufflehog Post where the verified secrets are to Slack",
-	"test.yml ci Post that the checks failed on main",
 }
 
 // alwaysOutsideNotify lists, by "file job" or "file job step", where always() may stand
-// outside a notify job: the aggregate check, the cleanup steps, and the post that reports a
-// failure or a cancel.
+// outside a notify job: the CI check and the cleanup steps.
 var alwaysOutsideNotify = []string{
 	"test.yml ci",
-	"test.yml ci Post that the checks failed on main",
 	"checks.yml test Delete the project-key test's environment",
 	"checks.yml test Delete the scratch environment",
 }
@@ -406,7 +402,7 @@ func TestSlackMessages(t *testing.T) {
 	}
 	want := []string{
 		"coverage.yml notify", "release.yml notify", "scratch-env-sweep.yml notify",
-		"security.yml notify",
+		"security.yml notify", "test.yml notify",
 	}
 	if !slices.Equal(notify, want) {
 		t.Errorf("the jobs that end with %q are %q, want %q", notPostedStep, notify, want)
@@ -467,6 +463,12 @@ func TestSlackProblemsPlanted(t *testing.T) {
 		"a job that no message reports": {
 			"release.yml", "attest, publish, verify]\n    if: ${{ always() }}",
 			"attest, publish]\n    if: ${{ always() }}", "does not need the job verify",
+		},
+		"a post in the job of the required check": {
+			"test.yml", "        run: .github/scripts/ci-check-needed-jobs.sh\n",
+			"        run: .github/scripts/ci-check-needed-jobs.sh\n" +
+				"      - uses: permitio/actions/slack-notify@v1\n",
+			"test.yml ci : posts to Slack outside a notify job",
 		},
 		"a needed job that the config leaves out": {
 			"release.yml", "                {\"job\": \"attest\", \"title\": \"Attest the release files\"},\n", "",
@@ -564,7 +566,7 @@ func TestWorkflowsReadOnlyTheRepositorySecrets(t *testing.T) {
 }
 
 // always() runs a job or a step after a cancel too, so it stands only where that is the
-// point: notify jobs, the aggregate check, cleanup steps and the alert of the CI check.
+// point: notify jobs, the CI check and cleanup steps.
 func TestAlwaysIsUsedOnlyWhereItIsExpected(t *testing.T) {
 	var found []string
 	for file, content := range workflowFiles(t) {

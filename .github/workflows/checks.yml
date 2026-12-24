@@ -312,6 +312,7 @@ jobs:
           AGGREGATE: aggregate
         run: .github/scripts/ci-check-ci-needs.sh
       # test.yml's CI job gates only the call of this workflow, so it must need that call.
+      # The notify job there needs CI and runs after it, so the check leaves it out.
       - name: Check that the CI job needs the call
         env:
           WORKFLOW: .github/workflows/test.yml

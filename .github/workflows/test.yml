@@ -1,4 +1,4 @@
-# Terraform provider tests. The CI job at the end is the one check to require.
+# Terraform provider tests. The CI job is the one check to require.
 name: Tests
 
 # Pull requests into any branch, pushes to main and manual runs. There is no path
@@ -56,19 +56,31 @@ jobs:
           persist-credentials: false
           sparse-checkout: .github/scripts
       - name: Check the call to the checks
-        id: check
         env:
           NEEDS: ${{ toJSON(needs) }}
           EVENT: ${{ github.event_name }}
           EXPECTED_JOBS: 1
         run: .github/scripts/ci-check-needed-jobs.sh
-      # A push to main whose checks did not pass posts an alert to Slack with
-      # permitio/actions/slack-notify. A pull request, a manual run and a release's tag push
-      # post nothing. The step fails when Slack refuses the post, and logs a warning without
-      # the secret.
+
+  # Posts an alert to Slack with permitio/actions/slack-notify after a push to main whose CI
+  # job did not succeed. A pull request, a manual run and a release's tag push post nothing.
+  # It is not a step of the CI job because GitHub downloads a job's actions before its first
+  # step: the required check would fail whenever this action cannot be downloaded. The job
+  # fails when Slack refuses the post, and logs a warning without the secret.
+  notify:
+    name: Notify Slack
+    needs: [tests, ci]
+    if: >-
+      ${{ always() && needs.ci.result != 'success' &&
+      github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    # About 10 seconds.
+    timeout-minutes: 5
+    permissions: {}
+    steps:
       - name: Post that the checks failed on main
-        if: ${{ always() && steps.check.outcome != 'success' &&
-          github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        id: post
+        if: ${{ always() }}
         uses: permitio/actions/slack-notify@6b18f2be28883bd66ee2efdf44cdf98fa789cc4d  # v1.0.0
         with:
           webhook-url: ${{ secrets.PERMITIO_RND_SLACK_WEBHOOK_URL }}
@@ -79,5 +91,22 @@ jobs:
             {
               "level": "alert",
               "title": "{github.repository}: the checks ${{ needs.tests.result == 'success' && 'passed, but the CI check failed' || needs.tests.result == 'failure' && 'failed' || needs.tests.result == 'cancelled' && 'were cancelled' || 'did not run' }} on main",
-              "text": "After a push by {github.actor}."
+              "text": "After a push by {github.actor}. The CI job {needs.ci.ended}."
             }
+
+      # The action did not start. This posts that, with the bash of every notify job; see
+      # security.yml's.
+      - name: Post that the message was not posted
+        if: ${{ always() && steps.post.outputs.outcome == '' }}
+        shell: bash
+        env:
+          WEBHOOK: ${{ secrets.PERMITIO_RND_SLACK_WEBHOOK_URL }}
+          TEXT: >-
+            :rotating_light: CI alert: the checks on main of ${{ github.repository }} could not
+            post their result. The CI job ended with ${{ needs.ci.result }}.
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          jq -n --arg text "$TEXT <$RUN|View the run>" '{text: $text}' |
+            curl --fail --silent --show-error --proto '=https' --max-time 10 --retry 2 \
+              --header 'Content-Type: application/json' --data-binary @- \
+              --config <(printf 'url = "%s"\n' "$WEBHOOK") >/dev/null

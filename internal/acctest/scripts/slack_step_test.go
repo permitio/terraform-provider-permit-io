@@ -84,12 +84,15 @@ func TestNotifyJobsLastStep(t *testing.T) {
 			repository + " could not post its result. The sweep job ended with cancelled."},
 		"security.yml": {security, ":rotating_light: Security alert: the security scan of " + repository +
 			" could not post its results, so nothing is known about this scan."},
+		"test.yml": {rnd, ":rotating_light: CI alert: the checks on main of " + repository +
+			" could not post their result. The CI job ended with cancelled."},
 	}
 	for file, want := range messages {
 		step := notifyLastStep(t, file, map[string]string{
 			"github.repository":                                  repository,
 			"github.run_id":                                      "42",
 			"github.server_url":                                  "https://github.com",
+			"needs.ci.result":                                    "cancelled",
 			"needs.drift.result":                                 "cancelled",
 			"needs.publish.result":                               "cancelled",
 			"needs.sweep.result":                                 "cancelled",

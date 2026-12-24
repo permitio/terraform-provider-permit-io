@@ -29,6 +29,28 @@ func TestCheckCINeedsEveryOtherJob(t *testing.T) {
 			wantCode:   0,
 			wantOutput: "ci needs every other job: build, lint.",
 		},
+		"a job runs after ci": {
+			workflow: `jobs:
+  build: {runs-on: ubuntu-24.04}
+  ci: {needs: [build]}
+  notify: {needs: [build, ci]}
+  report: {needs: ci}
+`,
+			wantCode: 0,
+			wantOutput: "ci needs every other job: build.\n" +
+				"Left out, since they need ci: notify, report.",
+		},
+		"a job that needs no ci is missing beside one that does": {
+			workflow: `jobs:
+  build: {runs-on: ubuntu-24.04}
+  ci-lint: {runs-on: ubuntu-24.04}
+  docs: {needs: [ci-lint]}
+  ci: {needs: [build]}
+  notify: {needs: [ci]}
+`,
+			wantCode:   1,
+			wantOutput: "< ci-lint\n< docs",
+		},
 		"a job is left out": {
 			workflow: `jobs:
   build: {runs-on: ubuntu-24.04}
