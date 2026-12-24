@@ -34,23 +34,12 @@ const maxShortRun = 5
 // go test step, a step that checks the whole repository with one tool, or release logic
 // with no script test yet (the tag, checksum and artifact steps of release.yml). Move a
 // block into a script under .github/scripts with a Go test, then remove its entry here.
-// The Slack steps are the exception the other way round: each notify job's "Post that
-// the run failed" is the Slack baseline's bash byte for byte, so that it needs nothing
-// from the checkout (run-failed-step.test.ts runs it from each workflow), and the simple
-// notice is one fixed sentence with no script, as the repo standard words it.
 var acceptedLongRuns = map[string]bool{
-	"security.yml source Scan the source":                    true,
-	"security.yml release Download the latest release":       true,
-	"security.yml release Scan the latest release":           true,
-	"security.yml notify Read the open Dependabot alerts":    true,
-	"security.yml notify Read the open code scanning alerts": true,
-	"security.yml notify Post that the run failed":           true,
-	"coverage.yml notify Post that the run failed":           true,
-	"release.yml notify Post that the run failed":            true,
-	"scratch-env-sweep.yml notify Post that the run failed":  true,
+	"security.yml source Scan the source":              true,
+	"security.yml release Download the latest release": true,
+	"security.yml release Scan the latest release":     true,
 	// The baseline's sweep step: the mode, the sweep, and its exit code as an output.
 	"scratch-env-sweep.yml sweep Sweep":                                            true,
-	"test.yml ci Post that the checks failed on main":                              true,
 	"coverage.yml drift Check the live spec":                                       true,
 	"mutation.yml mutation Install Terraform":                                      true,
 	"mutation.yml mutation Install gremlins":                                       true,

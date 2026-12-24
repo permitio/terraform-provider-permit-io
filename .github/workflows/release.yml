@@ -359,10 +359,9 @@ jobs:
             gh attestation verify "$file" --repo "$GITHUB_REPOSITORY"
           done
 
-  # Posts the outcome to Slack once every job has ended, whatever their results
-  # (.github/scripts/release-slack.ts): the announcement, that a published release's
-  # checks failed, or that the release failed. No job needs it, so it cannot stop the
-  # release.
+  # Posts the outcome to Slack once every job has ended, whatever their results, with
+  # permitio/actions/slack-notify: the announcement, that a published release's checks
+  # failed, or that the release failed. No job needs it, so it cannot stop the release.
   notify:
     name: Notify
     needs: [tag, tests, build, scan, artifacts, attest, publish, verify]
@@ -373,16 +372,6 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        if: ${{ always() }}
-        with:
-          persist-credentials: false
-      # Node runs the script as it is; it needs no package (.github/scripts/slack.ts).
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
-        if: ${{ always() }}
-        with:
-          node-version-file: .nvmrc
-          package-manager-cache: false
       # The Latest release's tag, so the announcement says whether this one is it. A
       # failure leaves it empty, and the announcement says it could not be read.
       - name: Read the Latest release
@@ -397,99 +386,51 @@ jobs:
       - name: Post the outcome to Slack
         id: post
         if: ${{ always() }}
-        env:
-          TAG_RESULT: ${{ needs.tag.result }}
-          TESTS_RESULT: ${{ needs.tests.result }}
-          BUILD_RESULT: ${{ needs.build.result }}
-          SCAN_RESULT: ${{ needs.scan.result }}
-          ARTIFACTS_RESULT: ${{ needs.artifacts.result }}
-          ATTEST_RESULT: ${{ needs.attest.result }}
-          PUBLISH_RESULT: ${{ needs.publish.result }}
-          VERIFY_RESULT: ${{ needs.verify.result }}
-          RELEASE_TAG: ${{ github.ref_name }}
-          LATEST_TAG: ${{ steps.latest.outputs.tag }}
-          PERMITIO_RND_SLACK_WEBHOOK_URL: ${{ secrets.PERMITIO_RND_SLACK_WEBHOOK_URL }}
-        run: node .github/scripts/release-slack.ts
+        uses: permitio/actions/slack-notify@6b18f2be28883bd66ee2efdf44cdf98fa789cc4d  # v1.0.0
+        with:
+          webhook-url: ${{ secrets.PERMITIO_RND_SLACK_WEBHOOK_URL }}
+          message: release
+          needs: ${{ toJSON(needs) }}
+          steps: ${{ toJSON(steps) }}
+          config: |
+            {
+              "name": "terraform-provider-permit-io",
+              "branch": "${{ needs.tag.result == 'success' && 'main' || '' }}",
+              "tag-pattern": "v[0-9]+[.][0-9]+[.][0-9]+(-[0-9A-Za-z.-]+)?",
+              "latest": "{steps.latest.outputs.tag}",
+              "publish-job": "publish",
+              "fields": [
+                {
+                  "title": "Terraform Registry",
+                  "text": "[permitio/permit-io {release.version}](https://registry.terraform.io/providers/permitio/permit-io/{release.version})"
+                }
+              ],
+              "jobs": [
+                {"job": "tag", "title": "Check the tag"},
+                {"job": "tests", "title": "Tests"},
+                {"job": "build", "title": "Build"},
+                {"job": "scan", "title": "Scan the binaries"},
+                {"job": "artifacts", "title": "Check the release files"},
+                {"job": "attest", "title": "Attest the release files"},
+                {"job": "publish", "title": "Publish"},
+                {"job": "verify", "title": "Verify the published release"}
+              ],
+              "when-failed": "${{ needs.publish.result == 'success' && 'Check the release before anyone uses it.' || '' }}"
+            }
 
-      # The post above did not succeed: the checkout or Node failed, the script could not
-      # build or post the message, or the run was cancelled. This posts that the run failed,
-      # with its link, from this step alone, so it needs nothing the checkout brings. Its bash
-      # is the same in every notify job (internal/acctest/workflowfacts checks that, and
-      # .github/scripts/run-failed-step.test.ts runs it). Like slack.ts, it
-      # posts only to an https://hooks.slack.com/services/ URL, never prints it, fails
-      # without it on permitio/terraform-provider-permit-io, and logs a notice without it
-      # elsewhere. RESULT_OF and RESULT, when set, add how that job ended, in words. Its
-      # lines are the baseline's byte for byte, so a few run past 100 characters.
-      - name: Post that the run failed
-        if: ${{ always() && steps.post.outcome != 'success' }}
+      # The action did not start. This posts that, with the bash of every notify job; see
+      # security.yml's.
+      - name: Post that the message was not posted
+        if: ${{ always() && steps.post.outputs.outcome == '' }}
         shell: bash
         env:
           WEBHOOK: ${{ secrets.PERMITIO_RND_SLACK_WEBHOOK_URL }}
-          SECRET_NAME: PERMITIO_RND_SLACK_WEBHOOK_URL
-          TITLE: ":x: Release alert: the release workflow failed"
-          DETAIL: >-
-            The release workflow for ${{ github.ref_name }} could not post its result.
-          RESULT_OF: The Publish job
-          RESULT: ${{ needs.publish.result }}
+          TEXT: >-
+            :x: Release alert: the release workflow of ${{ github.repository }} could not post its
+            result. The publish job ended with ${{ needs.publish.result }}.
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          set -euo pipefail
-          run_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
-          webhook=""
-          read -r webhook <<<"${WEBHOOK}" || true
-          not_set="${SECRET_NAME} is not set, so Slack was not told that this run failed."
-          if [[ -z ${webhook} ]]; then
-            if [[ ${GITHUB_REPOSITORY} == "permitio/terraform-provider-permit-io" && ${GITHUB_EVENT_NAME} != pull_request* ]]; then
-              echo "::error title=Slack not configured::${not_set}"
-              exit 1
-            fi
-            echo "::notice title=Slack not configured::${not_set}"
-            exit 0
-          fi
-          if [[ ! ${webhook} =~ ^https://hooks\.slack\.com/services/[A-Za-z0-9_/-]+$ ]]; then
-            echo "::error title=Slack post failed::${SECRET_NAME} is not an https://hooks.slack.com/services/ URL."
-            exit 1
-          fi
-          payload="${RUNNER_TEMP}/slack-run-failed.json"
-          detail=${DETAIL}
-          # RESULT_OF names a job whose result, RESULT, the message gives in words.
-          if [[ -n ${RESULT_OF:-} ]]; then
-            case ${RESULT:-} in
-              success) ended="passed" ;;
-              failure) ended="failed" ;;
-              cancelled) ended="was cancelled" ;;
-              skipped) ended="did not run" ;;
-              *) ended="has no result" ;;
-            esac
-            detail="${detail} ${RESULT_OF} ${ended}."
-          fi
-          # DETAIL can hold a tag or a branch name. As escapeMrkdwn in slack.ts does, it is
-          # kept on one line, and can neither ping, link nor format itself. It is cut after
-          # escaping, to 1400 characters, so it fits in Slack's 3000 even when each
-          # character is an emoji, which counts as two.
-          jq -n --arg title "${TITLE}" --arg detail "${detail}" --arg run "${run_url}" '
-            def inert:
-              gsub("[\t\n\r\u000b\u000c]+"; " ") | gsub("[[:cntrl:]]|\\p{Cf}"; "")
-              | gsub("&"; "&amp;") | gsub("<"; "&lt;") | gsub(">"; "&gt;")
-              | gsub("@(?<m>channel|here|everyone)"; "@" + ([8203] | implode) + .m; "i")
-              | gsub("`"; [8217] | implode) | gsub("\\*"; [8727] | implode)
-              | gsub("_"; [65343] | implode) | gsub("~"; [65374] | implode);
-            def fit:
-              if length > 1400 then (.[:1399] | sub("&[a-z]*$"; "")) + ([8230] | implode)
-              else . end;
-            {
-              text: $title,
-              blocks: [
-                {type: "header", text: {type: "plain_text", text: $title, emoji: true}},
-                {type: "section", text: {type: "mrkdwn", text: ($detail | inert | fit)}},
-                {type: "context", elements: [{type: "mrkdwn", text: "<\($run)|View the run>"}]}
-              ],
-              unfurl_links: false,
-              unfurl_media: false
-            }' >"${payload}"
-          if ! curl --silent --show-error --fail --proto '=https' --max-time 10 --retry 2 \
-            --header 'Content-Type: application/json' --data-binary "@${payload}" \
-            "${webhook}" >/dev/null; then
-            echo "::error title=Slack post failed::Slack did not take the message that this run failed. Check the ${SECRET_NAME} secret."
-            exit 1
-          fi
-          echo "Posted that the run failed to Slack."
+          jq -n --arg text "$TEXT <$RUN|View the run>" '{text: $text}' |
+            curl --fail --silent --show-error --proto '=https' --max-time 10 --retry 2 \
+              --header 'Content-Type: application/json' --data-binary @- \
+              --config <(printf 'url = "%s"\n' "$WEBHOOK") >/dev/null

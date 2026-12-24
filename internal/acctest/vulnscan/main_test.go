@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -589,8 +591,9 @@ func TestBadInputIsAnnotated(t *testing.T) {
 	assertContains(t, found[0], "did not complete", "-mode")
 }
 
-// readJSONReport runs vulnscan with -json and returns its exit code and the report.
-func readJSONReport(t *testing.T, scanner *fakeScanner, args ...string) (int, jsonReport) {
+// readJSONReport runs vulnscan with -json and returns its exit code and the report, with
+// the findings as slack-notify reads them, where a null fix is not a missing one.
+func readJSONReport(t *testing.T, scanner *fakeScanner, args ...string) (int, slackReport) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "report.json")
 	code, _, _ := runSplit(t, scanner, append([]string{"-json", path}, args...)...)
@@ -598,114 +601,132 @@ func readJSONReport(t *testing.T, scanner *fakeScanner, args ...string) (int, js
 	if err != nil {
 		t.Fatalf("read JSON report: %v", err)
 	}
-	var report jsonReport
-	decoder := json.NewDecoder(bytes.NewReader(data))
+	return code, decodeJSONReport(t, string(data))
+}
+
+// slackReport has the keys of slack-notify's findings format. slack-notify refuses a
+// report with another key, as decodeJSONReport does.
+type slackReport struct {
+	Scanned    string           `json:"scanned"`
+	Incomplete []string         `json:"incomplete"`
+	Findings   []map[string]any `json:"findings"`
+}
+
+func decodeJSONReport(t *testing.T, text string) slackReport {
+	t.Helper()
+	var report slackReport
+	decoder := json.NewDecoder(strings.NewReader(text))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&report); err != nil {
-		t.Fatalf("decode JSON report: %v\n%s", err, data)
+		t.Fatalf("decode JSON report: %v\n%s", err, text)
 	}
-	return code, report
+	if report.Incomplete == nil || report.Findings == nil {
+		t.Errorf("a list of the report is null; an empty one is []:\n%s", text)
+	}
+	return report
 }
 
 func TestJSONReportForEachVerdict(t *testing.T) {
 	bins := binaries(t, 1)
+	crypto := map[string]any{
+		"severity": "UNKNOWN", "level": "alert", "ids": []any{"GO-2026-5932"},
+		"url": "https://pkg.go.dev/vuln/GO-2026-5932",
+		"title": "The golang.org/x/crypto/openpgp package is unmaintained, unsafe by design, " +
+			"and has known security issues",
+		"package": "golang.org/x/crypto", "installed": []any{"v0.57.0"}, "fix": nil,
+		"advice": "required, not imported",
+	}
+	accepted := maps.Clone(crypto)
+	accepted["level"] = "notice"
+	accept := acceptFile(t, "GO-2026-5932 source openpgp is not imported by any package")
+	accepted["advice"] = "required, not imported; accepted: openpgp is not imported by any " +
+		"package (" + accept + ")"
+	protobuf := map[string]any{
+		"severity": "UNKNOWN", "level": "alert", "ids": []any{"GO-2024-2611"},
+		"url":     "https://pkg.go.dev/vuln/GO-2024-2611",
+		"title":   "Infinite loop in JSON unmarshaling in google.golang.org/protobuf",
+		"package": "google.golang.org/protobuf", "installed": []any{"v1.31.0"}, "fix": "v1.33.0",
+		"advice": "called",
+	}
+	oauth2 := map[string]any{
+		"severity": "UNKNOWN", "level": "alert", "ids": []any{"GO-2025-3488"},
+		"url":     "https://pkg.go.dev/vuln/GO-2025-3488",
+		"title":   "Unexpected memory consumption during token parsing in golang.org/x/oauth2",
+		"package": "golang.org/x/oauth2", "installed": []any{"v0.14.0"}, "fix": "v0.27.0",
+		"advice": "called",
+	}
+	stale := map[string]any{
+		"severity": "UNKNOWN", "level": "alert", "ids": []any{"GO-2026-5932"},
+		"title": "Stale accept entry: source mode no longer reports it. Remove it from " + accept,
+	}
 	tests := map[string]struct {
-		args     []string
-		results  map[string]result
-		exit     int
-		result   string
-		toFix    int
-		problems int
+		args    []string
+		results map[string]result
+		exit    int
+		want    slackReport
 	}{
 		"passed": {
 			args:    []string{"-mode", "source", "./..."},
 			results: map[string]result{"./...": {stdout: fixture(t, "source-clean.json")}},
 			exit:    exitClean,
-			result:  "pass",
+			want: slackReport{Scanned: "1 of 1 source scans", Incomplete: []string{},
+				Findings: []map[string]any{}},
 		},
-		"findings": {
+		"to fix, with no fixed version": {
+			args:    []string{"-mode", "source", "./..."},
+			results: map[string]result{"./...": {stdout: fixture(t, "source-uncalled.json")}},
+			exit:    exitFindings,
+			want: slackReport{Scanned: "1 of 1 source scans", Incomplete: []string{},
+				Findings: []map[string]any{crypto}},
+		},
+		"to fix, with a fixed version": {
 			args:    []string{"-mode", "binary", "-binaries", "1", bins[0]},
 			results: map[string]result{bins[0]: {stdout: fixture(t, "binary-called.json")}},
 			exit:    exitFindings,
-			result:  "fail",
-			toFix:   2,
+			want: slackReport{Scanned: "1 of 1 binary scans", Incomplete: []string{},
+				Findings: []map[string]any{protobuf, oauth2}},
+		},
+		"accepted": {
+			args:    []string{"-mode", "source", "-accept", accept, "./..."},
+			results: map[string]result{"./...": {stdout: fixture(t, "source-uncalled.json")}},
+			exit:    exitClean,
+			want: slackReport{Scanned: "1 of 1 source scans", Incomplete: []string{},
+				Findings: []map[string]any{accepted}},
+		},
+		"stale accept entry": {
+			args:    []string{"-mode", "source", "-accept", accept, "./..."},
+			results: map[string]result{"./...": {stdout: fixture(t, "source-clean.json")}},
+			exit:    exitFindings,
+			want: slackReport{Scanned: "1 of 1 source scans", Incomplete: []string{},
+				Findings: []map[string]any{stale}},
 		},
 		"did not complete": {
-			args:     []string{"-mode", "source", "./..."},
-			results:  map[string]result{"./...": {stderr: "loading packages: boom", code: 1}},
-			exit:     exitDidNotRun,
-			result:   "did-not-complete",
-			problems: 1,
+			args:    []string{"-mode", "source", "./..."},
+			results: map[string]result{"./...": {stderr: "loading packages: boom", code: 1}},
+			exit:    exitDidNotRun,
+			want: slackReport{Scanned: "0 of 1 source scans",
+				Incomplete: []string{"./...: govulncheck exit 1: loading packages: boom"},
+				Findings:   []map[string]any{}},
+		},
+		"vulnerabilities without a list": {
+			args:    []string{"-mode", "source", "./..."},
+			results: map[string]result{"./...": {stdout: fixture(t, "source-clean.json"), code: 3}},
+			exit:    exitFindings,
+			want: slackReport{Scanned: "1 of 1 source scans",
+				Incomplete: []string{"govulncheck reported vulnerabilities that it did not list"},
+				Findings:   []map[string]any{}},
 		},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
 			code, report := readJSONReport(t, &fakeScanner{results: tt.results}, tt.args...)
-			if code != tt.exit || report.ExitCode != tt.exit {
-				t.Fatalf("exit %d, report's exit_code %d, want %d", code, report.ExitCode, tt.exit)
+			if code != tt.exit {
+				t.Fatalf("exit %d, want %d", code, tt.exit)
 			}
-			if report.Result != tt.result || len(report.ToFix) != tt.toFix ||
-				len(report.Problems) != tt.problems {
-				t.Errorf("report %+v, want result %s, %d to fix, %d problems",
-					report, tt.result, tt.toFix, tt.problems)
-			}
-			if report.ToFix == nil || report.Accepted == nil || report.Stale == nil ||
-				report.Problems == nil {
-				t.Errorf("report %+v has a null list; every list is [] when empty", report)
+			if !reflect.DeepEqual(report, tt.want) {
+				t.Errorf("report\n%#v\nwant\n%#v", report, tt.want)
 			}
 		})
-	}
-}
-
-func TestJSONReportHoldsEachFindingAndTheAcceptReason(t *testing.T) {
-	bins := binaries(t, 1)
-	scanner := &fakeScanner{results: map[string]result{
-		bins[0]: {stdout: fixture(t, "binary-called.json")},
-	}}
-	code, report := readJSONReport(t, scanner, "-mode", "binary", "-binaries", "1", bins[0])
-	if code != exitFindings {
-		t.Fatalf("exit %d, want %d", code, exitFindings)
-	}
-	first := report.ToFix[0]
-	if first.ID != "GO-2024-2611" || first.Level != "called" || first.Module == "" ||
-		first.Version == "" || first.Summary == "" || first.Reason != "" {
-		t.Errorf("first finding %+v, want GO-2024-2611, called, with its module, version "+
-			"and summary, and no reason", first)
-	}
-	if report.Mode != modeBinary || report.ScansComplete != 1 || report.ScansTotal != 1 {
-		t.Errorf("report %+v, want binary mode and 1 of 1 scans complete", report)
-	}
-}
-
-func TestJSONReportListsAcceptedAndStaleEntries(t *testing.T) {
-	r := &report{
-		opts: options{
-			mode:    modeSource,
-			targets: []string{"./..."},
-			accepted: map[string]acceptEntry{
-				"GO-2026-0001": {id: "GO-2026-0001", mode: modeSource, reason: "not reachable"},
-			},
-		},
-		scanned:  1,
-		code:     exitFindings,
-		accepted: []*vuln{{id: "GO-2026-0001", module: "m", version: "v1", level: levelImported}},
-		stale:    []string{"GO-2026-0002"},
-	}
-	text, err := r.json()
-	if err != nil {
-		t.Fatal(err)
-	}
-	var report jsonReport
-	if err := json.Unmarshal([]byte(text), &report); err != nil {
-		t.Fatal(err)
-	}
-	want := jsonVuln{ID: "GO-2026-0001", Module: "m", Version: "v1", Level: "imported",
-		Reason: "not reachable"}
-	if len(report.Accepted) != 1 || report.Accepted[0] != want {
-		t.Errorf("accepted %+v, want [%+v]", report.Accepted, want)
-	}
-	if !slices.Equal(report.Stale, []string{"GO-2026-0002"}) {
-		t.Errorf("stale %v, want [GO-2026-0002]", report.Stale)
 	}
 }
 
@@ -714,31 +735,18 @@ func TestJSONReportKeepsTheDatabaseTextAsItIs(t *testing.T) {
 	r := &report{
 		opts:       options{mode: modeSource, targets: []string{"./..."}},
 		code:       exitFindings,
-		unaccepted: []*vuln{{id: "GO-2026-0001", module: "m", version: "v1", summary: summary}},
+		unaccepted: []*vuln{{id: "GO-2026-0001", module: "m", summary: summary}},
 	}
 	text, err := r.json()
 	if err != nil {
 		t.Fatal(err)
 	}
-	var report jsonReport
-	if err := json.Unmarshal([]byte(text), &report); err != nil {
-		t.Fatal(err)
+	found := decodeJSONReport(t, text).Findings[0]
+	if found["title"] != summary {
+		t.Errorf("title %q, want %q as it is: slack-notify escapes it", found["title"], summary)
 	}
-	if report.ToFix[0].Summary != summary {
-		t.Errorf("summary %q, want %q as it is: the reader escapes it", report.ToFix[0].Summary,
-			summary)
-	}
-}
-
-func TestJSONReportSaysWhenGovulncheckFoundVulnerabilitiesWithoutAList(t *testing.T) {
-	r := &report{opts: options{mode: modeSource, targets: []string{"./..."}}, code: exitFindings,
-		exit3: true}
-	text, err := r.json()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(text, `"unlisted": true`) {
-		t.Errorf("report does not say the findings are unlisted:\n%s", text)
+	if installed, ok := found["installed"]; ok {
+		t.Errorf("installed is %q without a version; slack-notify refuses an empty one", installed)
 	}
 }
 
@@ -872,54 +880,4 @@ func TestCommentMessageKeepsEachProblemOnOneLine(t *testing.T) {
 		problems: []string{"./...: govulncheck exit 1: loading packages:\nboom\r\nagain"},
 	}
 	assertContains(t, r.comment(), "- ./...: govulncheck exit 1: loading packages: boom again\n")
-}
-
-// TestJSONReportMatchesTheSecurityMessageTestData checks that vulnscan still writes the
-// reports .github/scripts/security-slack.test.ts reads. UPDATE_TESTDATA=1 rewrites them.
-func TestJSONReportMatchesTheSecurityMessageTestData(t *testing.T) {
-	dir := filepath.Join("..", "..", "..", ".github", "scripts", "testdata", "security-slack")
-	bins := binaries(t, 1)
-	cases := map[string]struct {
-		results map[string]result
-		args    []string
-	}{
-		"release-to-fix.json": {
-			results: map[string]result{bins[0]: {stdout: fixture(t, "binary-called.json")}},
-			args:    []string{"-mode", "binary", "-binaries", "1", bins[0]},
-		},
-		"source-accepted.json": {
-			results: map[string]result{"./...": {stdout: fixture(t, "source-uncalled.json")}},
-			args: []string{"-mode", "source", "-accept",
-				acceptFile(t, "GO-2026-5932 source openpgp is not imported by any package"), "./..."},
-		},
-		"source-clean.json": {
-			results: map[string]result{"./...": {stdout: fixture(t, "source-clean.json")}},
-			args:    []string{"-mode", "source", "./..."},
-		},
-	}
-	for name, tc := range cases {
-		t.Run(name, func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), name)
-			args := append([]string{"-json", path}, tc.args...)
-			runSplit(t, &fakeScanner{results: tc.results}, args...)
-			got, err := os.ReadFile(path)
-			if err != nil {
-				t.Fatalf("read JSON report: %v", err)
-			}
-			want := filepath.Join(dir, name)
-			if os.Getenv("UPDATE_TESTDATA") == "1" {
-				if err := os.WriteFile(want, got, 0o600); err != nil {
-					t.Fatalf("update test data: %v", err)
-				}
-			}
-			data, err := os.ReadFile(want)
-			if err != nil {
-				t.Fatalf("read test data: %v (UPDATE_TESTDATA=1 writes it)", err)
-			}
-			if !bytes.Equal(got, data) {
-				t.Errorf("%s is out of date; UPDATE_TESTDATA=1 go test ./internal/acctest/vulnscan "+
-					"rewrites it. vulnscan writes:\n%s", want, got)
-			}
-		})
-	}
 }

@@ -1,6 +1,7 @@
 package workflowfacts
 
 import (
+	"encoding/json"
 	"strconv"
 	"strings"
 	"testing"
@@ -23,18 +24,21 @@ type sweepWorkflow struct {
 	} `yaml:"concurrency"`
 	Env  map[string]string `yaml:"env"`
 	Jobs map[string]struct {
+		If      string            `yaml:"if"`
 		Outputs map[string]string `yaml:"outputs"`
 		Steps   []struct {
-			ID  string            `yaml:"id"`
-			Env map[string]string `yaml:"env"`
-			Run string            `yaml:"run"`
+			ID   string            `yaml:"id"`
+			Env  map[string]string `yaml:"env"`
+			Run  string            `yaml:"run"`
+			With map[string]string `yaml:"with"`
 		} `yaml:"steps"`
 	} `yaml:"jobs"`
 }
 
 // TestScratchEnvSweep fails when the daily sweep could delete without being asked, could be
-// cancelled mid-delete, looks at environments a running job may still use, or does not
-// hand the counts scratchenv writes to the Slack message.
+// cancelled mid-delete, looks at environments a running job may still use, does not hand
+// the counts scratchenv writes to the Slack message, or posts nothing about a scheduled
+// sweep that gave no count.
 func TestScratchEnvSweep(t *testing.T) {
 	var workflow sweepWorkflow
 	content := readRepoFile(t, ".github/workflows/scratch-env-sweep.yml")
@@ -72,26 +76,35 @@ func TestScratchEnvSweep(t *testing.T) {
 		t.Errorf("the sweep step runs %q, not scratchenv sweep", run)
 	}
 
-	var post map[string]string
+	var config map[string]string
 	for _, step := range workflow.Jobs["notify"].Steps {
-		if step.ID == "post" {
-			post = step.Env
+		if step.ID != "post" {
+			continue
+		}
+		if err := json.Unmarshal([]byte(step.With["config"]), &config); err != nil {
+			t.Fatalf("the message's config: %v", err)
 		}
 	}
 	handed := map[string]string{
-		"exit": "SWEEP_EXIT", "found": "FOUND", "deleted": "DELETED", "failed": "FAILED",
-		"mode": "MODE",
+		"exit": "exit-code", "found": "found", "deleted": "deleted", "failed": "failed",
+		"mode": "mode",
 	}
-	for output, variable := range handed {
+	for output, option := range handed {
 		if sweep.Outputs[output] != "${{ steps.sweep.outputs."+output+" }}" {
 			t.Errorf("the sweep job's output %s is %q", output, sweep.Outputs[output])
 		}
-		if post[variable] != "${{ needs.sweep.outputs."+output+" }}" {
-			t.Errorf("the post step's %s is %q, want the sweep's %s", variable, post[variable],
+		if config[option] != "{needs.sweep.outputs."+output+"}" {
+			t.Errorf("the message's %s is %q, want the sweep's %s", option, config[option],
 				output)
 		}
 	}
-	if post["SWEEP_RESULT"] != "${{ needs.sweep.result }}" {
-		t.Errorf("the post step's SWEEP_RESULT is %q", post["SWEEP_RESULT"])
+	if config["job"] != "sweep" || config["max-age-hours"] != "{env.MAX_AGE_HOURS}" {
+		t.Errorf("the message's job is %q and its max-age-hours %q", config["job"],
+			config["max-age-hours"])
+	}
+	// An output that was not set is null, and GitHub's null != '0' is false.
+	if gate := workflow.Jobs["notify"].If; !strings.Contains(gate,
+		"needs.sweep.outputs.found == '' || needs.sweep.outputs.found != '0'") {
+		t.Errorf("the notify job's if %q does not hold for a sweep without a count", gate)
 	}
 }
