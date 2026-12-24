@@ -3,5 +3,5 @@
 // test that runs it. A workflow that runs a script nothing tests, or a script that was
 // renamed in one place only, fails here instead of on a runner.
 // It also checks that Dependabot updates no package files in a directory where GitHub
-// refuses its pull requests.
+// refuses its pull requests, and that the workflows post to Slack as slack_test.go says.
 package workflowfacts

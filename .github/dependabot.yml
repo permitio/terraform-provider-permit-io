@@ -1,8 +1,9 @@
 # See GitHub's documentation for more information on this file:
 # https://docs.github.com/en/code-security/supply-chain-security/keeping-your-dependencies-updated-automatically/configuration-options-for-dependency-updates
 #
-# Every ecosystem waits 7 days after a release before proposing it, and groups its
-# minor and patch updates into one pull request; each major update gets its own.
+# Every ecosystem waits 7 days after a release before proposing it, except for Permit's
+# own actions, and groups its minor and patch updates into one pull request; each major
+# update gets its own.
 # Go modules wait 14 days for a major update. Dependabot supports a separate wait
 # for majors (semver-major-days) only for Go modules, not for GitHub Actions or
 # pre-commit, where majors wait the default 7 days.
@@ -85,13 +86,16 @@ updates:
         versions:
           - ">= 2.0.0"
   # The actions are pinned by commit SHA with the release in a comment; Dependabot
-  # updates both.
+  # updates both. Permit's own actions don't wait: the wait is for releases that others
+  # publish.
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
       interval: "weekly"
     cooldown:
       default-days: 7
+      exclude:
+        - "permitio/actions*"
     commit-message:
       prefix: "deps"
     groups:
@@ -102,30 +106,6 @@ updates:
           - "minor"
           - "patch"
       github-actions-security:
-        applies-to: security-updates
-        patterns:
-          - "*"
-
-  # The Slack scripts' dev packages (package.json): TypeScript, the Node types, oxlint and
-  # oxfmt. pnpm-workspace.yaml holds versions under 7 days old back too. The scripts are in
-  # .github/scripts, but their package files cannot be: GitHub refuses a Dependabot pull
-  # request that changes files under .github, unless it updates GitHub Actions.
-  - package-ecosystem: "npm"
-    directory: "/"
-    schedule:
-      interval: "weekly"
-    cooldown:
-      default-days: 7
-    commit-message:
-      prefix: "deps"
-    groups:
-      slack-scripts:
-        patterns:
-          - "*"
-        update-types:
-          - "minor"
-          - "patch"
-      slack-scripts-security:
         applies-to: security-updates
         patterns:
           - "*"

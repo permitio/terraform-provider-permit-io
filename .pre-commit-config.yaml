@@ -46,8 +46,8 @@ repos:
       # every commit. The offline tests run Terraform from TF_ACC_TERRAFORM_PATH, or from PATH
       # without it; the prek job sets it to the Terraform that checks.yml pins. Besides Go files,
       # the tests read testdata directories, examples/, mutationgate's CLAUDE.md, the
-      # workflows, scripts and dependabot.yml under .github, and package.json: add any other
-      # file a test reads to `files`.
+      # workflows, scripts and dependabot.yml under .github, and the pages that the Slack
+      # messages link to: add any other file a test reads to `files`.
       - id: go-test
         name: go test
         entry: env -u TF_ACC go test ./...
@@ -55,8 +55,8 @@ repos:
         files: |
           (?x)
           (^|/)go\.(mod|sum)$ | \.go$ | (^|/)testdata/ | ^examples/
-          | ^CLAUDE\.md$ | ^\.github/(workflows|scripts)/ | ^\.github/dependabot\.yml$
-          | (^|/)package\.json$
+          | ^(CLAUDE|CONTRIBUTING|SECURITY)\.md$
+          | ^\.github/(workflows|scripts)/ | ^\.github/dependabot\.yml$
         pass_filenames: false
 
       # vulnscan (internal/acctest/vulnscan) runs govulncheck, the version in go.mod's tool

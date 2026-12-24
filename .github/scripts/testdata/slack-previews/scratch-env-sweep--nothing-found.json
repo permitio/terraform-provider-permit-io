@@ -1,7 +1,0 @@
-{
-  "message": "scratch-env-sweep",
-  "case": "nothing-found",
-  "channel": "rnd",
-  "when": "A scheduled sweep found no leftover, so the notify job does not run.",
-  "payload": null
-}

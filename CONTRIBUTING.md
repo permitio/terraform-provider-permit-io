@@ -145,6 +145,34 @@ What to do:
   of the event that started the run: after adding the label, push again, or close and reopen the
   pull request.
 
+## Slack messages
+
+The workflows post to Slack with the action `permitio/actions/slack-notify`, which words each
+message and decides whether there is something to post. The step's `message` says which kind it
+is, and its `config` holds the titles and texts and names the reports and job outputs that it
+reads. [The action's README](https://github.com/permitio/actions/blob/main/slack-notify/README.md)
+lists the kinds and their settings.
+
+To change a text, change `config` in the workflow. The findings, counts and states come from a
+report or a job output, so change those in what writes them: `internal/acctest/vulnscan` for the
+vulnerabilities, or a step or script of the job. The tests in `internal/acctest/workflowfacts`
+check that each `config` is JSON and that the jobs, steps, outputs, files and pages it names
+exist.
+
+To try a message without posting it, add `dry-run: true` to the step's inputs on a branch, and
+start the workflow there by hand:
+
+```shell
+gh workflow run coverage.yml --ref <branch>
+```
+
+The step fails when Slack would not take the message, and its output `payload` is the message as
+JSON, which a next step can print. Don't print that of security.yml: it holds every finding, and
+the logs are public. Remove `dry-run` before the merge; the tests fail on it.
+
+The last step of each `notify` job posts with curl when the action did not start. Keep its bash the
+same in every workflow: the tests compare the copies and run each.
+
 ## Releases
 
 A maintainer releases from `main`:
