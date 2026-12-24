@@ -39,6 +39,3 @@ credentials*
 
 # Built binary for local testing
 terraform-provider-permit-io
-
-# The Slack scripts' packages (package.json), which pnpm installs.
-node_modules/

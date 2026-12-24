@@ -726,48 +726,6 @@ jobs:
           PERMITIO_PROJECT_API_KEY: ${{ secrets.PERMITIO_SDK_CI_PROJECT_API_KEY }}
         run: '"$RUNNER_TEMP/scratchenv" delete'
 
-  # The Slack scripts (.github/scripts/*.ts): type check, lint, format, and their tests,
-  # which also check that testdata/slack-previews holds what each script posts today and
-  # run each notify job's "Post that the run failed" step from its workflow.
-  slack:
-    name: Slack scripts
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
-        with:
-          node-version-file: .nvmrc
-          package-manager-cache: false
-      # The version is packageManager's in package.json.
-      - name: Install pnpm
-        env:
-          PNPM_VERSION: 12.27.0
-          PNPM_SHA256: 6b0aafd6ce9018203dc8121818f011f74a822dbc55c172f96061f67f9e0d2e0a
-        run: |
-          .github/scripts/report-install-tool.sh \
-            "https://github.com/pnpm/pnpm/releases/download/v${PNPM_VERSION}/pnpm-linux-x64.tar.gz" \
-            "$PNPM_SHA256" pnpm "$RUNNER_TEMP/pnpm"
-          echo "$RUNNER_TEMP/pnpm" >>"$GITHUB_PATH"
-      # pnpm-workspace.yaml holds packages under 7 days old back and runs no install
-      # scripts.
-      - name: Install the packages
-        run: pnpm install --frozen-lockfile
-      - name: Type-check
-        run: pnpm exec tsc -p .github/scripts
-      - name: Lint
-        run: pnpm exec oxlint --deny-warnings -c .github/scripts/.oxlintrc.json .github/scripts
-      - name: Check the formatting
-        run: >-
-          pnpm exec oxfmt --check -c .github/scripts/.oxfmtrc.json .github/scripts package.json
-          pnpm-workspace.yaml
-      - name: Test
-        run: node --test .github/scripts/*.test.ts
-
   # The migration skill's tests (skill.yml), on every event like the other jobs, so the
   # aggregate job gates them, and a release runs them through its call of this workflow.
   skill:
@@ -789,7 +747,7 @@ jobs:
     name: Aggregate
     if: ${{ !cancelled() }}
     needs: [build, coverage, dependency-review, generate, goreleaser, offline, prek,
-      secrets, skill, slack, test]
+      secrets, skill, test]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -803,5 +761,5 @@ jobs:
         env:
           NEEDS: ${{ toJSON(needs) }}
           EVENT: ${{ github.event_name }}
-          EXPECTED_JOBS: 11
+          EXPECTED_JOBS: 10
         run: .github/scripts/ci-check-needed-jobs.sh

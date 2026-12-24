@@ -2,9 +2,7 @@ package workflowfacts
 
 import (
 	"fmt"
-	"os"
 	"path"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -66,24 +64,6 @@ func refusedUpdates(t *testing.T, content string) []string {
 func TestDependabotUpdatesNoPackageFilesUnderGitHub(t *testing.T) {
 	for _, problem := range refusedUpdates(t, readRepoFile(t, ".github/dependabot.yml")) {
 		t.Error(problem)
-	}
-}
-
-func TestDependabotUpdatesTheSlackScriptsPackages(t *testing.T) {
-	var directories []string
-	for _, update := range dependabotUpdates(t, readRepoFile(t, ".github/dependabot.yml")) {
-		if update.Ecosystem == "npm" {
-			directories = append(directories, update.paths()...)
-		}
-	}
-	if len(directories) == 0 {
-		t.Fatal("dependabot.yml has no npm entry")
-	}
-	for _, directory := range directories {
-		manifest := filepath.Join(root, filepath.FromSlash(directory), "package.json")
-		if _, err := os.Stat(manifest); err != nil {
-			t.Errorf("dependabot.yml: the npm entry updates %s: %v", directory, err)
-		}
 	}
 }
 
