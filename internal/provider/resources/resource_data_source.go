@@ -87,6 +87,7 @@ type ResourceModel struct {
 	Description    types.String            `tfsdk:"description"`
 	Actions        map[string]actionsModel `tfsdk:"actions"`
 	Attributes     attributesModel         `tfsdk:"attributes"`
+	TypeAttributes jsontypes.Normalized    `tfsdk:"type_attributes"`
 }
 
 func (d *ResourceDataSource) Configure(ctx context.Context, request datasource.ConfigureRequest, response *datasource.ConfigureResponse) {
@@ -206,6 +207,14 @@ func (d *ResourceDataSource) Schema(_ context.Context, _ datasource.SchemaReques
 				},
 				Optional: true,
 				Computed: true,
+			},
+			"type_attributes": schema.StringAttribute{
+				Optional:   true,
+				Computed:   true,
+				CustomType: jsontypes.NormalizedType{},
+				MarkdownDescription: "The key and value pairs of the resource type itself " +
+					"as a JSON object, or null when it has none. " +
+					common.LookupOnlyInputNote,
 			},
 		},
 	}

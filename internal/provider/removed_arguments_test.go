@@ -531,6 +531,15 @@ resource "permitio_resource" "this" {
 			kept:      "A document",
 		},
 		{
+			argument:  "permitio_resource.type_attributes",
+			routes:    documentRoutes,
+			config:    resourceConfig,
+			set:       `type_attributes = jsonencode({ tier = "gold" })`,
+			keep:      "its description: leaving it out keeps the type attributes Permit holds",
+			attribute: "type_attributes",
+			kept:      `{"tier":"gold"}`,
+		},
+		{
 			argument:  "permitio_resource.urn",
 			routes:    documentRoutes,
 			config:    resourceConfig,

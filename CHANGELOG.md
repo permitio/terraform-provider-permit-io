@@ -10,7 +10,48 @@ its section
 upgrade from 1.1.x to 1.2.0, read its section
 [Upgrading from 1.1.x to 1.2.0](docs/guides/version-1-upgrade.md#upgrading-from-11x-to-120). To
 upgrade from 1.2.x to 1.3.0, read its section
-[Upgrading from 1.2.x to 1.3.0](docs/guides/version-1-upgrade.md#upgrading-from-12x-to-130).
+[Upgrading from 1.2.x to 1.3.0](docs/guides/version-1-upgrade.md#upgrading-from-12x-to-130). To
+upgrade from 1.3.x to 1.4.0, read its section
+[Upgrading from 1.3.x to 1.4.0](docs/guides/version-1-upgrade.md#upgrading-from-13x-to-140).
+
+## 1.4.0
+
+1.4.0 adds the `type_attributes` argument to `permitio_resource`. Nothing in it is a breaking
+change: a configuration that plans no change on 1.3.x plans none on 1.4.0. The provider still has
+29 resource types and 8 data sources.
+
+### Type attributes of a resource
+
+`type_attributes` holds key and value pairs of the resource type itself, such as the team that owns
+it, and the Permit API can filter resources by them. `attributes` is something else: it defines the
+typed attributes that each object of the type has.
+
+```terraform
+resource "permitio_resource" "document" {
+  key             = "document"
+  name            = "Document"
+  actions         = { read = { name = "Read" } }
+  type_attributes = jsonencode({ team = "docs", tier = "internal" })
+}
+```
+
+It works as `attributes` does on `permitio_role` and on the actions of `permitio_resource`:
+
+- It is a JSON object, whose values can be nested. Differences in whitespace and key order do not
+  show as changes.
+- Leaving the argument out, or removing it, keeps the type attributes the resource has in Permit,
+  including ones set outside Terraform. The state shows them, and the plan is empty.
+- `type_attributes = jsonencode({})` clears them.
+
+The `permitio_resource` data source returns `type_attributes` too.
+
+### Upgrading from 1.3.x
+
+A `~> 1.3` constraint selects 1.4.0 on the next `terraform init -upgrade`. A configuration that
+uses `type_attributes` should require it with `version = "~> 1.4"`, so that `terraform init` fails
+on a lock file that still selects 1.3.x. Read
+[Upgrading from 1.3.x to 1.4.0](docs/guides/version-1-upgrade.md#upgrading-from-13x-to-140) in
+the version 1 upgrade guide for resources that already have type attributes in Permit.
 
 ## 1.3.0
 

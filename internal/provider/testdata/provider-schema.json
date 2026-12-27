@@ -1410,6 +1410,19 @@
             "stringplanmodifier.useNonNullStateForUnknown: Once set to a non-null value, the value of this attribute in state will not change."
           ]
         },
+        "type_attributes": {
+          "type": "string",
+          "custom_type": "jsontypes.NormalizedType",
+          "optional": true,
+          "computed": true,
+          "description": "Arbitrary key and value pairs of the resource type itself in JSON format, by which the Permit API can filter resources. `attributes` defines what each object of this type has instead. A JSON object, such as `jsonencode({ team = \"docs\" })`. Differences in whitespace and key order from the object Permit returns do not show as changes. Leaving the argument out keeps the type attributes the resource has in Permit, including ones set outside Terraform; set it to `jsonencode({})` to clear them.",
+          "plan_modifiers": [
+            "stringplanmodifier.useStateForUnknownModifier: Once set, the value of this attribute in state will not change."
+          ],
+          "validators": [
+            "common.jsonObjectValidator: value must be a JSON object"
+          ]
+        },
         "updated_at": {
           "type": "string",
           "computed": true,
@@ -2791,6 +2804,13 @@
           "type": "string",
           "computed": true,
           "description": "The ID of the project the resource belongs to."
+        },
+        "type_attributes": {
+          "type": "string",
+          "custom_type": "jsontypes.NormalizedType",
+          "optional": true,
+          "computed": true,
+          "description": "The key and value pairs of the resource type itself as a JSON object, or null when it has none. Setting it does not filter the lookup: Permit's value replaces it."
         },
         "updated_at": {
           "type": "string",

@@ -191,6 +191,27 @@ func (r *ResourceResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 				},
 				Optional: true,
 			},
+			"type_attributes": schema.StringAttribute{
+				Optional:   true,
+				Computed:   true,
+				CustomType: jsontypes.NormalizedType{},
+				MarkdownDescription: "Arbitrary key and value pairs of the resource type " +
+					"itself in JSON format, by which the Permit API can filter resources. " +
+					"`attributes` defines what each object of this type has instead. A " +
+					"JSON object, such as `jsonencode({ team = \"docs\" })`. Differences " +
+					"in whitespace and key order from the object Permit returns do not " +
+					"show as changes. Leaving the argument out keeps the type attributes " +
+					"the resource has in Permit, including ones set outside Terraform; " +
+					"set it to `jsonencode({})` to clear them.",
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
+				Validators: []validator.String{common.JSONObject(
+					"Invalid resource type attributes",
+					"type_attributes must be a JSON object, such as jsonencode({ "+
+						"team = \"docs\" }) returns, not %s. Set jsonencode({}) to clear "+
+						"the resource's type attributes.")},
+			},
 		},
 	}
 }

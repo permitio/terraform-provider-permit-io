@@ -1,0 +1,1 @@
+main.tf:13: Invalid resource type attributes: type_attributes must be a JSON object, such as jsonencode({ team = "docs" }) returns, not an array

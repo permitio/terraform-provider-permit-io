@@ -55,6 +55,8 @@ resource "permitio_resource" "document" {
       description = "The users who approved the document, each with their role"
     }
   }
+  # Key and value pairs of the document type itself, not of each document.
+  type_attributes = jsonencode({ team = "docs", tier = "internal" })
 }
 ```
 
@@ -71,6 +73,7 @@ resource "permitio_resource" "document" {
 
 - `attributes` (Attributes Map) Attributes that each resource of this type defines, and can be used in your ABAC policies. Leaving the argument out clears the resource's attributes in Permit, and leaving an attribute out removes it from Permit. Removing an attribute also makes Permit delete the resource sets whose conditions reference it. (see [below for nested schema](#nestedatt--attributes))
 - `description` (String) An optional longer description of what this resource represents in your system. Leaving it out keeps the description the resource has in Permit.
+- `type_attributes` (String) Arbitrary key and value pairs of the resource type itself in JSON format, by which the Permit API can filter resources. `attributes` defines what each object of this type has instead. A JSON object, such as `jsonencode({ team = "docs" })`. Differences in whitespace and key order from the object Permit returns do not show as changes. Leaving the argument out keeps the type attributes the resource has in Permit, including ones set outside Terraform; set it to `jsonencode({})` to clear them.
 - `urn` (String) The URN (Uniform Resource Name) of the resource
 
 ### Read-Only

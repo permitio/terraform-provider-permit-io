@@ -33,8 +33,9 @@ func TestAccResources(t *testing.T) {
 		derivation  = "permitio_role_derivation.folderFileAdmin"
 	)
 	// documentWithAdmin is the configuration of the steps that update the document
-	// and the admin role, with the HCL value of the write action's attributes.
-	documentWithAdmin := func(writeAttributes string) string {
+	// and the admin role, with the HCL values of the write action's attributes and
+	// of the document's type attributes.
+	documentWithAdmin := func(writeAttributes, typeAttributes string) string {
 		return providerConfig + fmt.Sprintf(`resource "permitio_resource" "document" {
 						key		 = "%[1]s-document"
 						name	 = "%[1]s-document"
@@ -71,6 +72,7 @@ func TestAccResources(t *testing.T) {
 								"type" = "object"
 							}
 						}
+						type_attributes = %[3]s
 					}
 					resource "permitio_role" "admin" {
 							  key         = "%[1]s-admin"
@@ -85,7 +87,7 @@ func TestAccResources(t *testing.T) {
 								depends_on = [
 								"permitio_resource.document"
 							  ]
-							  }`, testID, writeAttributes)
+							  }`, testID, writeAttributes, typeAttributes)
 	}
 	// filesAndFolders is the configuration of the steps with the file and folder
 	// resources, their roles and a derivation, with the HCL line of the file admin
@@ -213,6 +215,7 @@ func TestAccResources(t *testing.T) {
 								"type" = "object_array"
 							}
 						}
+						type_attributes = jsonencode({ team = "docs", owner = { id = 7 } })
 					}
 					resource "permitio_role" "admin" {
 						  key         = "%s-admin"
@@ -256,6 +259,8 @@ func TestAccResources(t *testing.T) {
 						"who wrote the document"),
 					resource.TestCheckResourceAttr(doc, "attributes.history.type",
 						"object_array"),
+					resource.TestCheckResourceAttr(doc, "type_attributes",
+						`{"owner":{"id":7},"team":"docs"}`),
 					// Admin Role tests
 					resource.TestCheckResourceAttr(admin, "key", testID+"-admin"),
 					resource.TestCheckResourceAttr(admin, "name", "admin"),
@@ -273,9 +278,11 @@ func TestAccResources(t *testing.T) {
 				),
 			},
 			{
-				// Clears the read action's attributes, sets the write action's and
-				// creates the delete action with attributes.
-				Config: documentWithAdmin(`jsonencode({ risk = "medium" })`),
+				// Clears the read action's attributes, sets the write action's,
+				// creates the delete action with attributes and changes the type
+				// attributes.
+				Config: documentWithAdmin(`jsonencode({ risk = "medium" })`,
+					`jsonencode({ team = "platform" })`),
 				ConfigPlanChecks: resource.ConfigPlanChecks{
 					PostApplyPostRefresh: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
 				},
@@ -299,6 +306,8 @@ func TestAccResources(t *testing.T) {
 					resource.TestCheckResourceAttr(doc, "attributes.author.type",
 						"object_array"),
 					resource.TestCheckResourceAttr(doc, "attributes.history.type", "object"),
+					resource.TestCheckResourceAttr(doc, "type_attributes",
+						`{"team":"platform"}`),
 					// Admin Role tests
 					resource.TestCheckResourceAttr(admin, "key", testID+"-admin"),
 					resource.TestCheckResourceAttr(admin, "permissions.#", "3"),
@@ -307,7 +316,9 @@ func TestAccResources(t *testing.T) {
 				),
 			},
 			{
-				Config: documentWithAdmin(`jsonencode({ risk = "high", audited = true })`),
+				// Clears the type attributes.
+				Config: documentWithAdmin(`jsonencode({ risk = "high", audited = true })`,
+					`jsonencode({})`),
 				ConfigPlanChecks: resource.ConfigPlanChecks{
 					PostApplyPostRefresh: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
 				},
@@ -317,6 +328,7 @@ func TestAccResources(t *testing.T) {
 						`{"audited":true,"risk":"high"}`),
 					resource.TestCheckResourceAttr(doc, "actions.delete.attributes",
 						`{"risk":"high"}`),
+					resource.TestCheckResourceAttr(doc, "type_attributes", `{}`),
 				),
 			},
 			{

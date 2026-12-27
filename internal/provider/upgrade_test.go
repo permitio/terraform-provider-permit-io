@@ -175,7 +175,8 @@ func TestUpgradeFromV0027(t *testing.T) {
 // mock Permit API to this build, as TestUpgradeFromV0027 does from v0.0.27. The
 // upgrade guide says that a configuration that plans nothing on 1.0.x plans nothing
 // on 1.1.0 either: the first subtest checks that, and the second that roles and
-// actions whose attributes were set outside Terraform also plan nothing (B16).
+// actions whose attributes, and resources whose type attributes, were set outside
+// Terraform also plan nothing (B16).
 func TestUpgradeFromV101(t *testing.T) {
 	checkUpgradeExpectations(t)
 	useUpgradeMirror(t, upgradeFromV101)
@@ -277,10 +278,10 @@ resource "permitio_role" "reader" {
 `
 
 // testUpgradeAttributesSetOutside applies upgradeAttributesConfig with v1.0.1, then
-// sets attributes on its objects outside Terraform, which v1.0.1 neither reads nor
-// sends, so it still plans nothing. This build must plan nothing too, as B16
-// describes: it reads the attributes into the state and keeps them in Permit, so
-// its apply sends no update.
+// sets attributes on its objects, and type attributes on its resource, outside
+// Terraform. v1.0.1 neither reads nor sends them, so it still plans nothing. This
+// build must plan nothing too, as B16 describes: it reads the attributes into the
+// state and keeps them in Permit, so its apply sends no update.
 func testUpgradeAttributesSetOutside(t *testing.T) {
 	m := mockpermit.New(t, mockpermit.Resources, mockpermit.Roles, mockpermit.ResourceRoles)
 	resource.UnitTest(t, resource.TestCase{
@@ -297,7 +298,8 @@ func testUpgradeAttributesSetOutside(t *testing.T) {
 					sendToMock(t, m, http.MethodPatch, "/resources/document/roles/reader",
 						`{"attributes": {"team": 7}}`)
 					sendToMock(t, m, http.MethodPatch, "/resources/document",
-						`{"actions": {"read": {"name": "Read", "attributes": {"risk": "high"}}}}`)
+						`{"actions": {"read": {"name": "Read", "attributes": {"risk": "high"}}},
+						  "type_attributes": {"owner": "docs"}}`)
 				},
 				ExternalProviders: upgradeFromProvider(upgradeFromV101),
 				Config:            upgradeTerraformBlock(upgradeFromV101) + upgradeAttributesConfig,
@@ -319,7 +321,10 @@ func testUpgradeAttributesSetOutside(t *testing.T) {
 					m.CheckRequests(http.MethodPatch, mockSchema+"/resources/document/roles/reader",
 						`{"attributes": {"team": 7}}`),
 					m.CheckRequests(http.MethodPatch, mockSchema+"/resources/document",
-						`{"actions": {"read": {"name": "Read", "attributes": {"risk": "high"}}}}`),
+						`{"actions": {"read": {"name": "Read", "attributes": {"risk": "high"}}},
+						  "type_attributes": {"owner": "docs"}}`),
+					resource.TestCheckResourceAttr("permitio_resource.document",
+						"type_attributes", `{"owner":"docs"}`),
 				),
 			},
 		},
