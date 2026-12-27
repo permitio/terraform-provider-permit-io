@@ -23,6 +23,7 @@ resource "permitio_resource" "document" {
     }
     revisions = { type = "object_array" }
   }
+  type_attributes = jsonencode({ team = "docs", labels = ["internal"] })
 }
 
 resource "permitio_resource" "folder" {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -88,15 +89,16 @@ func TestResourceReadNamesAnUnnamedActionByItsKey(t *testing.T) {
 
 // TestResourceAnswerGivesTheSameModelToEveryOperation answers Create, Update and
 // Read with the same resource and checks that each turns it into the same model for
-// the same prior: every field comes from the answer, the name included, and an
-// action keeps the prior's way of writing attributes that the API holds unchanged.
+// the same prior: every field comes from the answer, the name included, and the
+// resource and its action keep the prior's way of writing attributes that the API
+// holds unchanged.
 func TestResourceAnswerGivesTheSameModelToEveryOperation(t *testing.T) {
 	client := serveResource(t, `{"key": "document", "id": "res-1", `+
 		`"organization_id": "org-1", "project_id": "proj-1", "environment_id": "env-1", `+
 		`"created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-01-02T00:00:00Z", `+
 		`"name": "Document (renamed)", "urn": "prn:document", "description": "Docs", `+
 		`"actions": {"read": {"id": "act-1", "attributes": {"risk": "low"}}}, `+
-		`"attributes": {}}`)
+		`"attributes": {}, "type_attributes": {"tier": "gold", "level": 3}}`)
 	prior := ResourceModel{
 		Key:  types.StringValue("document"),
 		Name: types.StringValue("Document"),
@@ -105,6 +107,7 @@ func TestResourceAnswerGivesTheSameModelToEveryOperation(t *testing.T) {
 			Name:       types.StringValue("read"),
 			Attributes: jsontypes.NewNormalizedValue(`{ "risk" : "low" }`),
 		}},
+		TypeAttributes: jsontypes.NewNormalizedValue(`{ "tier": "gold", "level": 3 }`),
 	}
 	want := ResourceModel{
 		Id:             types.StringValue("res-1"),
@@ -123,6 +126,7 @@ func TestResourceAnswerGivesTheSameModelToEveryOperation(t *testing.T) {
 			Description: types.StringNull(),
 			Attributes:  jsontypes.NewNormalizedValue(`{ "risk" : "low" }`),
 		}},
+		TypeAttributes: jsontypes.NewNormalizedValue(`{ "tier": "gold", "level": 3 }`),
 	}
 
 	created := prior
@@ -184,6 +188,44 @@ func TestResourceUpdateFailsWhenTheAnswerHasNoActions(t *testing.T) {
 
 	if err == nil || !strings.Contains(err.Error(), `update of resource "document" with no actions`) {
 		t.Errorf("ResourceUpdate = %v, want an error that the answer has no actions", err)
+	}
+}
+
+// TestResourceTypeAttributesNotAnObjectSendsNoRequest checks that Create and
+// Update fail before they send a request when the type attributes are not a JSON
+// object, which the schema's validator rejects first in a configuration.
+func TestResourceTypeAttributesNotAnObjectSendsNoRequest(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		t.Errorf("the client sent %s %s", r.Method, r.URL.Path)
+	}))
+	t.Cleanup(server.Close)
+	client := testClient(server.URL)
+	plan := ResourceModel{
+		Key:            types.StringValue("document"),
+		Name:           types.StringValue("Document"),
+		TypeAttributes: jsontypes.NewNormalizedValue(`[]`),
+	}
+
+	for name, err := range map[string]error{
+		"Create": client.ResourceCreate(t.Context(), &plan),
+		"Update": client.ResourceUpdate(t.Context(), &plan, ResourceModel{}),
+	} {
+		if err == nil || !strings.Contains(err.Error(), "the type attributes: ") {
+			t.Errorf("%s = %v, want an error that names the type attributes", name, err)
+		}
+	}
+}
+
+// TestResourceTypeAttributesEncodingFailure checks that type attributes that JSON
+// cannot hold fail the conversion of an answer instead of leaving the state
+// without them.
+func TestResourceTypeAttributesEncodingFailure(t *testing.T) {
+	read := ResourceRead{TypeAttributes: map[string]any{"score": math.Inf(1)}}
+
+	_, err := read.toModel(ResourceModel{})
+
+	if err == nil || !strings.Contains(err.Error(), "encoding the type attributes") {
+		t.Errorf("toModel = %v, want an error encoding the type attributes", err)
 	}
 }
 

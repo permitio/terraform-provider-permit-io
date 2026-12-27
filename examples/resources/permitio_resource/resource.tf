@@ -40,4 +40,6 @@ resource "permitio_resource" "document" {
       description = "The users who approved the document, each with their role"
     }
   }
+  # Key and value pairs of the document type itself, not of each document.
+  type_attributes = jsonencode({ team = "docs", tier = "internal" })
 }

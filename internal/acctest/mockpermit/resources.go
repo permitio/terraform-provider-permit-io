@@ -127,7 +127,7 @@ func (s *Server) createResource(w http.ResponseWriter, r *http.Request) {
 	body, ok := s.decodeObject(w, r)
 	if !ok || !s.knownFieldsOnly(w, body, append([]string{"key"}, resourceFields...)...) ||
 		!s.unmodelledFieldsUnset(w, r, body, "roles", "relations") ||
-		!s.objectIfGiven(w, body, "type_attributes") {
+		!s.objectOrNullIfGiven(w, body, "type_attributes") {
 		return
 	}
 	key := str(body, "key")
@@ -180,7 +180,7 @@ func (s *Server) updateResource(w http.ResponseWriter, r *http.Request) {
 	body, ok := s.decodeObject(w, r)
 	if !ok || !s.knownFieldsOnly(w, body, resourceFields...) ||
 		!s.unmodelledFieldsUnset(w, r, body, "roles", "relations") ||
-		!s.objectIfGiven(w, body, "type_attributes") {
+		!s.objectOrNullIfGiven(w, body, "type_attributes") {
 		return
 	}
 	actionsValue, patchesActions := body["actions"]

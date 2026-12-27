@@ -101,6 +101,16 @@ The first plan on 1.3.0 can print that warning for a set that Permit could not a
 
 A configuration that reads `render_issue` needs 1.3.0 or later. Require it with `version = "~> 1.3"`, so that `terraform init` fails on a lock file that still selects 1.2.x, instead of the plan.
 
+## Upgrading from 1.3.x to 1.4.0
+
+1.4.0 adds an argument, and removes or renames none. A `~> 1.3` constraint selects it on the next `terraform init -upgrade`. A configuration that plans no change on 1.3.x plans none on 1.4.0 either.
+
+1.4.0 adds the optional `type_attributes` argument to `permitio_resource`, and the `permitio_resource` data source returns it. It is a JSON object of key and value pairs of the resource type itself, by which the Permit API can filter resources. 1.3.x neither reads nor sends it.
+
+A resource can already have type attributes in Permit, set through the API. Leaving `type_attributes` out of the configuration keeps them, as [B16](#b16-role-and-action-attributes-left-out-of-the-configuration-are-kept) does for the `attributes` of roles and actions: the first refresh on 1.4.0 reads them into the state, and the plan changes nothing. Removing the argument from a configuration that set it keeps them too. To clear them, set `type_attributes = jsonencode({})`.
+
+A configuration that uses `type_attributes` needs 1.4.0 or later. Require it with `version = "~> 1.4"`, so that `terraform init` fails on a lock file that still selects 1.3.x, instead of the plan.
+
 ## Summary
 
 | ID | Change | Plan impact |

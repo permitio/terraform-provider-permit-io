@@ -34,12 +34,13 @@ func (d *ResourceClient) ResourceRead(ctx context.Context, data ResourceModel) (
 // the configuration leaves out is sent as a nil pointer, which the request omits,
 // and one set to the empty string is sent as "".
 type resourceCreate struct {
-	Key         string                           `json:"key"`
-	Name        string                           `json:"name"`
-	Urn         *string                          `json:"urn,omitempty"`
-	Description *string                          `json:"description,omitempty"`
-	Actions     map[string]actionBlockCreate     `json:"actions"`
-	Attributes  *map[string]attributeBlockCreate `json:"attributes,omitempty"`
+	Key            string                           `json:"key"`
+	Name           string                           `json:"name"`
+	Urn            *string                          `json:"urn,omitempty"`
+	Description    *string                          `json:"description,omitempty"`
+	Actions        map[string]actionBlockCreate     `json:"actions"`
+	Attributes     *map[string]attributeBlockCreate `json:"attributes,omitempty"`
+	TypeAttributes map[string]any                   `json:"type_attributes,omitempty"`
 }
 
 // actionBlockCreate is an action of a resource create.
@@ -69,16 +70,21 @@ func (r *ResourceClient) ResourceCreate(ctx context.Context, resourcePlan *Resou
 			Attributes:  actionAttributes,
 		}
 	}
+	typeAttributes, err := common.OptionalJSONObject(resourcePlan.TypeAttributes)
+	if err != nil {
+		return fmt.Errorf("the type attributes: %w", err)
+	}
 	body := resourceCreate{
-		Key:         resourcePlan.Key.ValueString(),
-		Name:        resourcePlan.Name.ValueString(),
-		Urn:         common.KnownStringPointer(resourcePlan.Urn),
-		Description: common.KnownStringPointer(resourcePlan.Description),
-		Actions:     actions,
-		Attributes:  &attributes,
+		Key:            resourcePlan.Key.ValueString(),
+		Name:           resourcePlan.Name.ValueString(),
+		Urn:            common.KnownStringPointer(resourcePlan.Urn),
+		Description:    common.KnownStringPointer(resourcePlan.Description),
+		Actions:        actions,
+		Attributes:     &attributes,
+		TypeAttributes: typeAttributes,
 	}
 	var resourceRead ResourceRead
-	err := r.api.Do(ctx, http.MethodPost, r.api.SchemaURL("resources"), body,
+	err = r.api.Do(ctx, http.MethodPost, r.api.SchemaURL("resources"), body,
 		&resourceRead)
 	if err != nil {
 		return err
@@ -98,11 +104,12 @@ func (r *ResourceClient) ResourceCreate(ctx context.Context, resourcePlan *Resou
 // resourceUpdate is the body of a resource update. It sends the description of an
 // action or an attribute as null, which the API reads as "clear it".
 type resourceUpdate struct {
-	Name        string                          `json:"name"`
-	Urn         *string                         `json:"urn,omitempty"`
-	Description *string                         `json:"description,omitempty"`
-	Actions     map[string]actionBlockUpdate    `json:"actions"`
-	Attributes  map[string]attributeBlockUpdate `json:"attributes"`
+	Name           string                          `json:"name"`
+	Urn            *string                         `json:"urn,omitempty"`
+	Description    *string                         `json:"description,omitempty"`
+	Actions        map[string]actionBlockUpdate    `json:"actions"`
+	Attributes     map[string]attributeBlockUpdate `json:"attributes"`
+	TypeAttributes common.ClearableJSONObject      `json:"type_attributes,omitzero"`
 }
 
 // actionBlockUpdate is an action of a resource update.
@@ -137,9 +144,10 @@ func blockDescription(planned, prior types.String) common.ClearableString {
 // ResourceUpdate sends the plan's resource. prior is the prior state. The API keeps
 // the attributes when the request nulls them and deletes them all for an empty
 // object, so when the plan has no attributes and the prior state has some, it
-// sends {} to delete them. The attributes of an action are sent as planned: an
-// empty object as null, which clears them, and null or unknown ones, which the
-// configuration leaves out, are left out (see common.ClearableJSONObjectOf).
+// sends {} to delete them. The type attributes and the attributes of an action are
+// sent as planned: an empty object as null, which clears them, and null or unknown
+// ones, which the configuration leaves out, are left out (see
+// common.ClearableJSONObjectOf).
 func (r *ResourceClient) ResourceUpdate(ctx context.Context, resourcePlan *ResourceModel,
 	prior ResourceModel,
 ) error {
@@ -168,15 +176,20 @@ func (r *ResourceClient) ResourceUpdate(ctx context.Context, resourcePlan *Resou
 				prior.Attributes[attributeKey].Description),
 		}
 	}
+	typeAttributes, err := common.ClearableJSONObjectOf(resourcePlan.TypeAttributes)
+	if err != nil {
+		return fmt.Errorf("the type attributes: %w", err)
+	}
 	body := resourceUpdate{
-		Name:        resourcePlan.Name.ValueString(),
-		Urn:         common.KnownStringPointer(resourcePlan.Urn),
-		Description: common.KnownStringPointer(resourcePlan.Description),
-		Actions:     actions,
-		Attributes:  attributes,
+		Name:           resourcePlan.Name.ValueString(),
+		Urn:            common.KnownStringPointer(resourcePlan.Urn),
+		Description:    common.KnownStringPointer(resourcePlan.Description),
+		Actions:        actions,
+		Attributes:     attributes,
+		TypeAttributes: typeAttributes,
 	}
 	var resourceRead ResourceRead
-	err := r.api.Do(ctx, http.MethodPatch, r.api.SchemaURL("resources",
+	err = r.api.Do(ctx, http.MethodPatch, r.api.SchemaURL("resources",
 		resourcePlan.Key.ValueString()), body, &resourceRead)
 	if err != nil {
 		return err
@@ -195,8 +208,9 @@ func (r *ResourceClient) ResourceUpdate(ctx context.Context, resourcePlan *Resou
 
 // toModel returns the model of the resource the API answered with. prior is the
 // plan, the prior state or the data source's configuration, from which the model
-// takes what the API's answer leaves open: see actionsFromAPI and
-// newAttributesModelsWithPlan. The actions are nil when the answer has none.
+// takes what the API's answer leaves open: see actionsFromAPI,
+// newAttributesModelsWithPlan and, for the type attributes,
+// common.OptionalJSONObjectValue. The actions are nil when the answer has none.
 func (r ResourceRead) toModel(prior ResourceModel) (ResourceModel, error) {
 	var actions map[string]actionsModel
 	if r.Actions != nil {
@@ -205,6 +219,11 @@ func (r ResourceRead) toModel(prior ResourceModel) (ResourceModel, error) {
 		if err != nil {
 			return ResourceModel{}, err
 		}
+	}
+	typeAttributes, err := common.OptionalJSONObjectValue(r.TypeAttributes,
+		prior.TypeAttributes)
+	if err != nil {
+		return ResourceModel{}, fmt.Errorf("encoding the type attributes: %w", err)
 	}
 	return ResourceModel{
 		Id:             types.StringValue(r.ID),
@@ -219,6 +238,7 @@ func (r ResourceRead) toModel(prior ResourceModel) (ResourceModel, error) {
 		Description:    types.StringPointerValue(r.Description),
 		Actions:        actions,
 		Attributes:     newAttributesModelsWithPlan(r.Attributes, prior.Attributes),
+		TypeAttributes: typeAttributes,
 	}, nil
 }
 

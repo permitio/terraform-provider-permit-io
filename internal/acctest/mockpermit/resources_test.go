@@ -196,6 +196,34 @@ func TestResourceActionAttributes(t *testing.T) {
 		`{"actions": {"read": {"id": "`+ObjectID(2)+`", "key": "read", "name": "Reading"}}}`)
 }
 
+// TestResourceTypeAttributes checks that the type attributes of a resource are
+// stored as given, numbers as written, that a PATCH which leaves them out keeps
+// them, that one which sends them replaces them, and that null clears them.
+func TestResourceTypeAttributes(t *testing.T) {
+	m := New(t, Resources)
+	wantTypeAttributes := func(want string) {
+		t.Helper()
+		wantFields(t, send(t, m, http.MethodGet, resourcesPath+"/document", "",
+			http.StatusOK), `{"type_attributes": `+want+`}`)
+	}
+	send(t, m, http.MethodPost, resourcesPath, `{"key": "document", "name": "Document",
+		"actions": {}, "type_attributes": {"tier": "gold", "quota": 9007199254740993}}`,
+		http.StatusOK)
+	wantTypeAttributes(`{"tier": "gold", "quota": 9007199254740993}`)
+
+	send(t, m, http.MethodPatch, resourcesPath+"/document", `{"name": "Documents"}`,
+		http.StatusOK)
+	wantTypeAttributes(`{"tier": "gold", "quota": 9007199254740993}`)
+
+	send(t, m, http.MethodPatch, resourcesPath+"/document",
+		`{"type_attributes": {"owner": {"team": "docs"}}}`, http.StatusOK)
+	wantTypeAttributes(`{"owner": {"team": "docs"}}`)
+
+	send(t, m, http.MethodPatch, resourcesPath+"/document", `{"type_attributes": null}`,
+		http.StatusOK)
+	wantTypeAttributes(`null`)
+}
+
 func TestResourceDeleteKeepsOtherResourcesAttributes(t *testing.T) {
 	m := New(t, Resources, ResourceAttributes)
 	for _, key := range []string{"document", "folder"} {

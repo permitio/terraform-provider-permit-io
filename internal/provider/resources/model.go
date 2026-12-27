@@ -21,6 +21,8 @@ type ResourceRead struct {
 	// Attributes is nil when the answer has no attributes, and empty when it has an
 	// empty object.
 	Attributes map[string]AttributeBlockRead `json:"attributes"`
+	// TypeAttributes is nil when the resource has no type attributes or null.
+	TypeAttributes map[string]any `json:"type_attributes"`
 }
 
 // ActionBlockRead is an action of a resource as the API returns it.

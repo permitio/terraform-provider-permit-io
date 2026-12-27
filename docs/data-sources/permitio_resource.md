@@ -49,6 +49,7 @@ resource "permitio_role" "document_admin" {
 - `attributes` (Attributes Map) The attributes of the resource, by attribute key. Setting it does not filter the lookup: Permit's value replaces it. (see [below for nested schema](#nestedatt--attributes))
 - `description` (String) The description of the resource, or null when it has none. Setting it does not filter the lookup: Permit's value replaces it.
 - `name` (String) The name of the resource. Setting it does not filter the lookup: Permit's value replaces it.
+- `type_attributes` (String) The key and value pairs of the resource type itself as a JSON object, or null when it has none. Setting it does not filter the lookup: Permit's value replaces it.
 - `urn` (String) The URN of the resource, or null when it has none. Setting it does not filter the lookup: Permit's value replaces it.
 
 ### Read-Only

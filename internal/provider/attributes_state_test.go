@@ -19,9 +19,10 @@ import (
 	"github.com/permitio/terraform-provider-permit-io/internal/provider"
 )
 
-// stateWithoutAttributesCases are states that 1.0 wrote, which have no attributes
-// of a role or of an action, by resource type, with the path of the attributes the
-// state lacks and the path, under the mock's schema, that a refresh reads.
+// stateWithoutAttributesCases are states that an earlier release wrote: 1.0, which
+// has no attributes of a role or of an action, and 1.3, which has no type
+// attributes of a resource. Each has the path of the attributes the state lacks
+// and the path, under the mock's schema, that a refresh reads.
 var stateWithoutAttributesCases = []struct {
 	name, typeName, state, readPath string
 	attributes                      *tftypes.AttributePath
@@ -55,12 +56,24 @@ var stateWithoutAttributesCases = []struct {
 			WithElementKeyString("read").WithAttributeName("attributes"),
 		readPath: "/resources/document",
 	},
+	{
+		name: "resource type attributes", typeName: "permitio_resource",
+		state: `{"id": "` + mockpermit.ObjectID(4) + `", "key": "folder", "name": "Folder",
+			"urn": null, "description": null, "attributes": null,
+			"actions": {"read": {"id": "a", "name": "Read", "description": null,
+				"attributes": null}},
+			"organization_id": "o", "project_id": "p", "environment_id": "e",
+			"created_at": "c", "updated_at": "u"}`,
+		attributes: tftypes.NewAttributePath().WithAttributeName("type_attributes"),
+		readPath:   "/resources/folder",
+	},
 }
 
-// TestStateWithoutAttributes upgrades states that 1.0 wrote, without the
-// attributes of a role or an action, and refreshes them from the mock Permit API,
-// where the objects have no attributes. The attributes must be null after both, as
-// they are for a configuration that leaves them out, so the next plan is empty.
+// TestStateWithoutAttributes upgrades states that an earlier release wrote,
+// without the attributes of a role, an action or a resource type, and refreshes
+// them from the mock Permit API, where the objects have no attributes. The
+// attributes must be null after both, as they are for a configuration that leaves
+// them out, so the next plan is empty.
 func TestStateWithoutAttributes(t *testing.T) {
 	m := mockpermit.New(t, mockpermit.Resources, mockpermit.Roles, mockpermit.ResourceRoles)
 	sendToMock(t, m, http.MethodPost, "/resources", `{"key": "document", "name": "Document",
@@ -68,6 +81,8 @@ func TestStateWithoutAttributes(t *testing.T) {
 	sendToMock(t, m, http.MethodPost, "/roles", `{"key": "auditor", "name": "Auditor"}`)
 	sendToMock(t, m, http.MethodPost, "/resources/document/roles",
 		`{"key": "reader", "name": "Reader"}`)
+	sendToMock(t, m, http.MethodPost, "/resources", `{"key": "folder", "name": "Folder",
+		"actions": {"read": {"name": "Read"}}}`)
 
 	server, err := providerserver.NewProtocol6WithError(provider.New("test")())()
 	if err != nil {
@@ -108,13 +123,15 @@ func TestStateWithoutAttributes(t *testing.T) {
 
 // attributesSetOutsideConfig is a top-level role, a resource role and a resource
 // with an action, none of which sets attributes, as a 1.0 configuration does.
-// attributes, an HCL line that may be empty, goes into each role and the action.
-func attributesSetOutsideConfig(attributes string) string {
+// attributes, an HCL line that may be empty, goes into each role and the action,
+// and typeAttributes, another one, into the resource.
+func attributesSetOutsideConfig(attributes, typeAttributes string) string {
 	return fmt.Sprintf(`
 resource "permitio_resource" "document" {
   key     = "document"
   name    = "Document"
   actions = { read = { name = "Read", %[1]s } }
+  %[2]s
 }
 
 resource "permitio_role" "auditor" {
@@ -129,15 +146,16 @@ resource "permitio_role" "reader" {
   resource = permitio_resource.document.key
   %[1]s
 }
-`, attributes)
+`, attributes, typeAttributes)
 }
 
 // TestAttributesSetOutsideTerraform covers what upgrade guide entry B16 describes:
 // a role, a resource role and an action that have attributes in Permit while the
-// configuration has none. 1.0 neither read nor sent them. From 1.1.0, leaving the
-// argument out keeps them: the refresh reads them into the state and the plan is
-// empty. Setting jsonencode({}) plans an update whose apply sends null for each,
-// which clears them.
+// configuration has none, and a resource that has type attributes. 1.0 neither
+// read nor sent the former, and 1.3 the latter. Now leaving the argument out keeps
+// them: the refresh reads them into the state and the plan is empty. Setting
+// jsonencode({}) plans an update whose apply sends null for each, which clears
+// them.
 func TestAttributesSetOutsideTerraform(t *testing.T) {
 	m := mockpermit.New(t, mockpermit.Resources, mockpermit.Roles, mockpermit.ResourceRoles)
 	const (
@@ -147,20 +165,22 @@ func TestAttributesSetOutsideTerraform(t *testing.T) {
 	)
 	actionAttributes := tfjsonpath.New("actions").AtMapKey("read").AtMapKey("attributes")
 	roleAttributes := tfjsonpath.New("attributes")
+	typeAttributes := tfjsonpath.New("type_attributes")
 	factories := map[string]func() (tfprotov6.ProviderServer, error){
 		"permitio": providerserver.NewProtocol6WithError(provider.New("test")()),
 	}
 	setOutside := []string{
 		`{"attributes": {"tier": "gold"}}`,
 		`{"attributes": {"team": 7}}`,
-		`{"actions": {"read": {"name": "Read", "attributes": {"risk": "high"}}}}`,
+		`{"actions": {"read": {"name": "Read", "attributes": {"risk": "high"}}},
+		  "type_attributes": {"owner": "docs"}}`,
 	}
 
 	resource.UnitTest(t, resource.TestCase{
 		ProtoV6ProviderFactories: factories,
 		CheckDestroy:             m.CheckEmpty,
 		Steps: []resource.TestStep{
-			{Config: attributesSetOutsideConfig("")},
+			{Config: attributesSetOutsideConfig("", "")},
 			{
 				PreConfig: func() {
 					sendToMock(t, m, http.MethodPatch, "/roles/auditor", setOutside[0])
@@ -168,13 +188,15 @@ func TestAttributesSetOutsideTerraform(t *testing.T) {
 						setOutside[1])
 					sendToMock(t, m, http.MethodPatch, "/resources/document", setOutside[2])
 				},
-				Config: attributesSetOutsideConfig(""),
+				Config: attributesSetOutsideConfig("", ""),
 				ConfigPlanChecks: resource.ConfigPlanChecks{
 					PreApply: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
 				},
 				ConfigStateChecks: []statecheck.StateCheck{
 					statecheck.ExpectKnownValue(document, actionAttributes,
 						knownvalue.StringExact(`{"risk":"high"}`)),
+					statecheck.ExpectKnownValue(document, typeAttributes,
+						knownvalue.StringExact(`{"owner":"docs"}`)),
 					statecheck.ExpectKnownValue(auditor, roleAttributes,
 						knownvalue.StringExact(`{"tier":"gold"}`)),
 					statecheck.ExpectKnownValue(reader, roleAttributes,
@@ -182,7 +204,8 @@ func TestAttributesSetOutsideTerraform(t *testing.T) {
 				},
 			},
 			{
-				Config: attributesSetOutsideConfig("attributes = jsonencode({})"),
+				Config: attributesSetOutsideConfig("attributes = jsonencode({})",
+					"type_attributes = jsonencode({})"),
 				ConfigPlanChecks: resource.ConfigPlanChecks{
 					PreApply: []plancheck.PlanCheck{
 						plancheck.ExpectResourceAction(document, plancheck.ResourceActionUpdate),
@@ -199,7 +222,8 @@ func TestAttributesSetOutsideTerraform(t *testing.T) {
 					m.CheckRequests(http.MethodPatch, mockSchema+"/resources/document",
 						setOutside[2],
 						`{"name": "Document", "attributes": null, "actions": {
-						    "read": {"name": "Read", "attributes": null}}}`),
+						    "read": {"name": "Read", "attributes": null}},
+						  "type_attributes": null}`),
 				),
 			},
 		},
