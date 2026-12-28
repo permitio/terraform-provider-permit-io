@@ -4458,7 +4458,14 @@
           "POLICY_GUARD_PROTECTED",
           "KEY_SCOPE",
           "NOT_PROVISIONED",
-          "POLICY_BUILD_NOT_RECORDED"
+          "POLICY_BUILD_NOT_RECORDED",
+          "ATTRIBUTE_USED_BY_FLAGS",
+          "FLAGS_EXIST",
+          "ATTRIBUTE_USED_BY_CONDITION_SETS",
+          "CONDITION_SETS_WITHOUT_CEL",
+          "FLAGS_DECIDE_USE",
+          "USE_THE_FLAGS_API",
+          "FLAGS_NOT_COPIED"
         ],
         "type": "string"
       },
@@ -8129,6 +8136,90 @@
           "key",
           "name",
           "resource_id"
+        ],
+        "type": "object"
+      },
+      "PolicyBuildStatusRead": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "commit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "failure_class": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "generation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "published",
+              "noop",
+              "stale_rejected",
+              "failed",
+              "unknown"
+            ],
+            "type": "string"
+          },
+          "recorded_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "step": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "outcome",
+          "message"
         ],
         "type": "object"
       },
@@ -19409,6 +19500,7 @@
             }
           },
           "403": {},
+          "409": {},
           "422": {
             "content": {
               "application/json": {
@@ -19417,7 +19509,8 @@
                 }
               }
             }
-          }
+          },
+          "503": {}
         },
         "security": [
           {
@@ -19594,7 +19687,8 @@
                 }
               }
             }
-          }
+          },
+          "503": {}
         },
         "security": [
           {
@@ -27049,6 +27143,59 @@
         ]
       }
     },
+    "/v2/projects/{proj_id}/envs/{env_id}/policy-build": {
+      "get": {
+        "operationId": "get_policy_build_status",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "proj_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "env_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyBuildStatusRead"
+                }
+              }
+            }
+          },
+          "404": {},
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "503": {}
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "tags": [
+          "Environments"
+        ]
+      }
+    },
     "/v2/projects/{proj_id}/envs/{env_id}/stats": {
       "get": {
         "operationId": "stats_environments",
@@ -27962,7 +28109,8 @@
                 }
               }
             }
-          }
+          },
+          "503": {}
         },
         "security": [
           {
@@ -28137,7 +28285,8 @@
                 }
               }
             }
-          }
+          },
+          "503": {}
         },
         "security": [
           {
@@ -29680,7 +29829,8 @@
                 }
               }
             }
-          }
+          },
+          "503": {}
         },
         "security": [
           {
@@ -29847,6 +29997,7 @@
               }
             }
           },
+          "409": {},
           "422": {
             "content": {
               "application/json": {
@@ -29855,7 +30006,8 @@
                 }
               }
             }
-          }
+          },
+          "503": {}
         },
         "security": [
           {
@@ -29914,6 +30066,7 @@
               }
             }
           },
+          "409": {},
           "422": {
             "content": {
               "application/json": {
@@ -29922,7 +30075,8 @@
                 }
               }
             }
-          }
+          },
+          "503": {}
         },
         "security": [
           {
@@ -30762,6 +30916,7 @@
               }
             }
           },
+          "409": {},
           "422": {
             "content": {
               "application/json": {
@@ -30770,7 +30925,8 @@
                 }
               }
             }
-          }
+          },
+          "503": {}
         },
         "security": [
           {
@@ -30961,6 +31117,7 @@
               }
             }
           },
+          "409": {},
           "422": {
             "content": {
               "application/json": {
@@ -30969,7 +31126,8 @@
                 }
               }
             }
-          }
+          },
+          "503": {}
         },
         "security": [
           {
@@ -32263,7 +32421,8 @@
                 }
               }
             }
-          }
+          },
+          "503": {}
         },
         "security": [
           {
@@ -32836,6 +32995,7 @@
               }
             }
           },
+          "409": {},
           "422": {
             "content": {
               "application/json": {
@@ -32844,7 +33004,8 @@
                 }
               }
             }
-          }
+          },
+          "503": {}
         },
         "security": [
           {
@@ -33038,6 +33199,7 @@
               }
             }
           },
+          "409": {},
           "422": {
             "content": {
               "application/json": {
@@ -33046,7 +33208,8 @@
                 }
               }
             }
-          }
+          },
+          "503": {}
         },
         "security": [
           {
