@@ -73,6 +73,7 @@ operations:
   delete_project: {status: covered, surface: [permitio_project], calls: ["projects.delete (HTTP)"]}
   update_project: {status: covered, surface: [permitio_project], calls: ["projects.update (HTTP)"]}
   # Environments
+  get_policy_build_status: {status: excluded, reason: read-only}
   stats_environments: {status: excluded, reason: read-only}
   list_environments: {status: equivalent, surface: [permitio_environment], reason: list-variant}
   create_environment: {status: covered, surface: [permitio_environment], calls: ["environments.create (HTTP)"]}

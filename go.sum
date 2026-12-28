@@ -170,8 +170,8 @@ github.com/mitchellh/reflectwalk v1.0.2 h1:G2LzWKi524PWgd3mLHV8Y5k7s6XUvT0Gef6zx
 github.com/mitchellh/reflectwalk v1.0.2/go.mod h1:mSTlrgnPZtwu0c4WaC2kGObEpuNDbx0jmZXqmk4esnw=
 github.com/oklog/run v1.2.0 h1:O8x3yXwah4A73hJdlrwo/2X6J62gE5qTMusH0dvz60E=
 github.com/oklog/run v1.2.0/go.mod h1:mgDbKRSwPhJfesJ4PntqFUbKQRZ50NgmZTSPlFA0YFk=
-github.com/permitio/permit-golang/v2 v2.0.0 h1:chJwuOS7ASG9U4rxrGiozAh7C/SxlyUnD+qxWlK1nJE=
-github.com/permitio/permit-golang/v2 v2.0.0/go.mod h1:0Jface3u8YYr2zHLChe1i4PVfJCBBFBJ61g0m2j+e1U=
+github.com/permitio/permit-golang/v2 v2.0.1 h1:kcYVI7aPTegXfohkyRJFh8lY5L+rDgu2r73SFHNzDNU=
+github.com/permitio/permit-golang/v2 v2.0.1/go.mod h1:0Jface3u8YYr2zHLChe1i4PVfJCBBFBJ61g0m2j+e1U=
 github.com/pjbgf/sha1cd v0.7.0 h1:ZRNPKHj+gfkLBf0KJv/p1Hmz+7bqCT5o311YX0nq+DA=
 github.com/pjbgf/sha1cd v0.7.0/go.mod h1:pKR5Li+qTCo+ebqITZfwPlJGoCFCvSO00qxjbNtTUFQ=
 github.com/pmezard/go-difflib v1.0.0/go.mod h1:iKH77koFhYxTK1pcRnkKkqfTogsbg7gZNVY4sRDYZ/4=

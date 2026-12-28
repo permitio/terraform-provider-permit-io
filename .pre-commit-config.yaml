@@ -105,7 +105,7 @@ repos:
 
   # The shell scripts; actionlint checks the workflows' `run:` blocks.
   - repo: https://github.com/shellcheck-py/shellcheck-py
-    rev: a6564f5d57444e123433a5c9af733e3975c77229  # frozen: v0.11.0.1-1
+    rev: 8dc88d495a00d8777322d609d3bbeb32fe16bfda  # frozen: v0.12.0.1-1
     hooks:
       - id: shellcheck
 
@@ -120,7 +120,7 @@ repos:
   # every rule, the S (Bandit) security rules included; ruff-format formats it, and the Python
   # code blocks in Markdown files.
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: 38633d9dcfcefeec97cfd6ca7d3466f08dd696d4  # frozen: v0.17.7
+    rev: 580f4ecf88124e8226fb96231fe92f115d14b339  # frozen: v0.17.8
     hooks:
       - id: ruff-check
       - id: ruff-format
@@ -130,7 +130,7 @@ repos:
   # ty and, when none is found, a Python; --isolated keeps it from writing a uv.lock or a
   # .venv into the repo.
   - repo: https://github.com/astral-sh/ty-pre-commit
-    rev: ea59141dc67af79cd17c920e5f145b706af5442e  # frozen: v1.4.0
+    rev: f9a43c7988c5e69c3889462b567eafc3524a8f23  # frozen: v1.5.0
     hooks:
       - id: ty
         args: [--isolated]
