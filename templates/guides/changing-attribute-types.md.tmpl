@@ -11,8 +11,10 @@ description: |-
 
 The Permit API checks the conditions of a user set or resource set against the types of the attributes they read, each time the set is saved. It also refuses a new attribute type that would stop a set that uses the attribute from fitting. So when the conditions have to change with the type, one `terraform apply` fails in either order:
 
-- If Terraform changes the attribute first, the API answers `409 Conflict` with the error code `ATTRIBUTE_USED_BY_CONDITION_SETS`. The error of the apply gives the API's message, which names the condition sets.
+- If Terraform changes the attribute first, the API answers `409 Conflict` with the error code `ATTRIBUTE_USED_BY_CONDITION_SETS`. The error of the apply gives the API's message, which names up to five of the condition sets and says how many more there are. Change the conditions of every set that uses the attribute.
 - If Terraform changes the condition set first, the API answers `422 Unprocessable Entity`, because the new conditions don't fit the old type.
+
+The API also answers this `409` when you create an attribute that a condition set already uses with conditions that don't fit its type.
 
 A refused request changes nothing. This applies to the `type` of a `permitio_user_attribute` or a `permitio_tenant_attribute`, and of an attribute in the `attributes` of a `permitio_resource`.
 
@@ -51,6 +53,27 @@ For example, to change a user attribute from `string` to `number` while a user s
    }
    ```
 
+## Stored values keep their form
+
+A new type doesn't convert the values that users and resources already have. In the example, a user whose `level` is still the text `"7"` stops matching `equals = 7` as soon as the second apply saves the condition, and a condition inside `not` starts to match. To avoid that, let the condition accept both forms in the second apply:
+
+```terraform
+conditions = jsonencode({
+  anyOf = [
+    { "user.level" = { equals = "7" } },
+    { "user.level" = { equals = 7 } },
+  ]
+})
+```
+
+Then update the stored values and the values passed in checks, remove the `"7"` condition, apply, and go on to the third apply. The third apply is refused while the `"7"` condition is still there.
+
+## Conditions that compare two attributes
+
 If a condition compares the attribute with another attribute through `ref`, set the other one to `json` in the first apply too, and set its type again in the third.
+
+The exception is `array_contains` with a `ref` between two attributes of the same user or resource. The API saves it only while they are `array` and `string`, so leave it out of the second apply and add it in one more apply after the third. Until then, the set matches everyone who meets its other conditions. If that grants more than you want, remove the set's `permitio_condition_set_rule` resources and apply before the second apply, and add them back with the comparison.
+
+## Don't delete the attribute
 
 Don't remove or replace the attribute to get past the error. Deleting an attribute isn't refused for this, but it can delete the condition sets that use it, along with their condition set rules.
