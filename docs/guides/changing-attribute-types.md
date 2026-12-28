@@ -20,9 +20,11 @@ A refused request changes nothing. This applies to the `type` of a `permitio_use
 
 ## Change the type in three applies
 
-For example, to change a user attribute from `string` to `number` while a user set compares it with `"7"`:
+For example, to change a user attribute from `string` to `number` while a user set compares it with `"7"`.
 
-1. Set the attribute's type to `json`, and apply. A `json` attribute fits any condition.
+Before you start, read [Stored values keep their form](#stored-values-keep-their-form), because some conditions need more applies.
+
+1. Set the attribute's type to `json`, and apply. A `json` attribute fits any condition with a fixed value. If a condition compares it with another attribute through `ref`, set that one to `json` too, unless it is built in, such as `user.key`.
 
    ```terraform
    resource "permitio_user_attribute" "level" {
@@ -55,11 +57,16 @@ For example, to change a user attribute from `string` to `number` while a user s
 
 ## Stored values keep their form
 
-A new type doesn't convert the values that users and resources already have. In the example, a user whose `level` is still the text `"7"` stops matching `equals = 7` as soon as the second apply saves the condition, and a condition inside `not` starts to match.
+A new type doesn't convert the values that users and resources already have, or the values that your application passes in checks. In the example, a user whose `level` is still the text `"7"` stops matching `equals = 7` as soon as the second apply saves the condition, and starts to match `not-equals = 7`, or `equals = 7` inside `not`. So users can lose access, or get access that they shouldn't have.
 
-If the condition uses another operator than `equals`, or compares two attributes through `ref`, update the stored values before the second apply. Until that apply, the old condition doesn't match the updated values, so users can lose access, or gain it through a condition inside `not`.
+The way to prevent such a change in access depends on the condition:
 
-For `equals` with a fixed value, let the condition accept both forms in the second apply instead. For a condition outside `not`:
+- When the condition compares the attribute with a fixed value through `equals`, or through `not-equals` outside `not`, and keeps that operator, [accept both forms](#accept-both-forms).
+- For every other condition, including one with a `ref`, [remove the rules first](#remove-the-rules-first).
+
+### Accept both forms
+
+In the second apply, let the condition accept the old and the new form of the value. For `equals` outside `not`:
 
 ```terraform
 conditions = jsonencode({
@@ -70,7 +77,7 @@ conditions = jsonencode({
 })
 ```
 
-For a condition inside `not`, don't put the `anyOf` inside the `not`. Write one `not` for each form, inside `allOf`:
+For `equals` inside `not`, don't put the `anyOf` inside the `not`. Write one `not` for each form, inside `allOf`:
 
 ```terraform
 conditions = jsonencode({
@@ -83,17 +90,28 @@ conditions = jsonencode({
 
 Put each `not` around a single condition, never around a group.
 
-Then update the stored values and the values passed in checks, remove the `"7"` condition, apply, and go on to the third apply. The third apply is refused while the `"7"` condition is still there.
+For `not-equals`, use `allOf` too:
 
-## Conditions that compare two attributes
+```terraform
+conditions = jsonencode({
+  allOf = [
+    { "user.level" = { not-equals = "7" } },
+    { "user.level" = { not-equals = 7 } },
+  ]
+})
+```
 
-If a condition compares the attribute with another attribute through `ref`, set the other one to `json` in the first apply too, and set its type again in the third.
+Then update the stored values and the values your application passes in checks, remove the condition with the old form, apply, and go on to the third apply. The third apply is refused while the old form is still there.
 
-A condition that uses `array_contains` with a `ref` needs more applies. This covers a comparison of two attributes of the same user or the same resource, and in a user set also a `ref` to a `tenant.` or `role.` attribute. The API saves such a comparison only while the attributes are `array` and `string`:
+### Remove the rules first
 
-1. Before the second apply, remove the `permitio_condition_set_rule` resources of the set and of every set below it, and apply. Users lose the access that these rules give until you add the rules back.
-2. In the second apply, leave the comparison out.
-3. After the third apply, add the comparison again and apply. Then add the rules back and apply.
+Users lose the access that the removed rules give until you add those rules back.
+
+1. Before you change the type, remove the `permitio_condition_set_rule` resources of every set that uses the attribute and of every set below it, and apply. Keep their configuration, to add them back.
+2. Do the first and the second apply. If the API answers `400` to a comparison with a `ref`, leave the comparison out. The API can give this answer for `array_contains`, and when the other attribute is built in, such as `user.key`. If the set has no other condition, use a temporary one, for example `{ "user.key" = { equals = "nobody" } }` in a user set.
+3. Update the stored values and the values your application passes in checks.
+4. Do the third apply, and then add each comparison that you left out, and apply.
+5. When every value has its new form, add the rules back and apply.
 
 ## Don't delete the attribute
 
