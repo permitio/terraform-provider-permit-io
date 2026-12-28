@@ -21,6 +21,8 @@ description: |-
 | Applications | `permitio_proxy_config`, `permitio_elements_config` (early access), `permitio_email_configuration`, `permitio_email_template` | `permitio_email_template` |
 | Projects and environments | `permitio_project`, `permitio_environment`, `permitio_api_key`, `permitio_policy_repo` | `permitio_environment_api_key` |
 
+To change the type of an attribute that user sets or resource sets use, follow [Changing the type of an attribute that condition sets use](https://registry.terraform.io/providers/permitio/permit-io/latest/docs/guides/changing-attribute-types).
+
 The resource types and data sources of the first five areas work in the environment the provider manages. Those of projects and environments work outside it, and each page says which API key it needs: creating a project needs an organization-level key, creating an environment and managing a policy repository a project-level or organization-level key, and creating an API key an admin key whose scope covers the new key.
 
 1.1.0 adds `permitio_user`, `permitio_group`, `permitio_group_member`, `permitio_group_nesting`, `permitio_relationship_tuple`, `permitio_resource_action_group`, `permitio_role_derivation_conditions`, `permitio_elements_config`, `permitio_project`, `permitio_environment`, `permitio_api_key` and `permitio_policy_repo`, and the `permitio_environment_api_key` data source.
