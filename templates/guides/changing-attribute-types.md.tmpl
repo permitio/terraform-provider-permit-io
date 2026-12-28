@@ -20,7 +20,7 @@ A refused request changes nothing. This applies to the `type` of a `permitio_use
 
 ## Change the type in three applies
 
-For example, to change a user attribute from `string` to `number` while a user set compares it with `"7"`.
+The example changes a user attribute from `string` to `number` while a user set compares it with `"7"`.
 
 Before you start, read [Stored values keep their form](#stored-values-keep-their-form), because some conditions need more applies.
 
@@ -46,7 +46,7 @@ Before you start, read [Stored values keep their form](#stored-values-keep-their
    }
    ```
 
-3. Set the attribute to its new type, and apply.
+3. Set the attribute to its new type, and any other attribute from the first apply to its type, and apply.
 
    ```terraform
    resource "permitio_user_attribute" "level" {
@@ -107,7 +107,7 @@ Then update the stored values and the values your application passes in checks, 
 
 Users lose the access that the removed rules give until you add those rules back.
 
-1. Before you change the type, remove the `permitio_condition_set_rule` resources of every set that uses the attribute and of every set below it, and apply. Keep their configuration, to add them back.
+1. Before you change the type, take the `permitio_condition_set_rule` blocks of every set that uses the attribute, and of every set below it, out of the configuration, and apply. Keep a copy of the blocks, to add them back.
 2. Do the first and the second apply. If the API answers `400` to a comparison with a `ref`, leave the comparison out. The API can give this answer for `array_contains`, and when the other attribute is built in, such as `user.key`. If the set has no other condition, use a temporary one, for example `{ "user.key" = { equals = "nobody" } }` in a user set.
 3. Update the stored values and the values your application passes in checks.
 4. Do the third apply, and then add each comparison that you left out, and apply.
