@@ -55,7 +55,11 @@ For example, to change a user attribute from `string` to `number` while a user s
 
 ## Stored values keep their form
 
-A new type doesn't convert the values that users and resources already have. In the example, a user whose `level` is still the text `"7"` stops matching `equals = 7` as soon as the second apply saves the condition, and a condition inside `not` starts to match. To avoid that, let the condition accept both forms in the second apply:
+A new type doesn't convert the values that users and resources already have. In the example, a user whose `level` is still the text `"7"` stops matching `equals = 7` as soon as the second apply saves the condition, and a condition inside `not` starts to match.
+
+If the condition uses another operator than `equals`, or compares two attributes through `ref`, update the stored values before the second apply. Until that apply, the old condition doesn't match the updated values, so users can lose access, or gain it through a condition inside `not`.
+
+For `equals` with a fixed value, let the condition accept both forms in the second apply instead. For a condition outside `not`:
 
 ```terraform
 conditions = jsonencode({
@@ -66,13 +70,30 @@ conditions = jsonencode({
 })
 ```
 
+For a condition inside `not`, don't put the `anyOf` inside the `not`. Write one `not` for each form, inside `allOf`:
+
+```terraform
+conditions = jsonencode({
+  allOf = [
+    { not = { "user.level" = { equals = "7" } } },
+    { not = { "user.level" = { equals = 7 } } },
+  ]
+})
+```
+
+Put each `not` around a single condition, never around a group.
+
 Then update the stored values and the values passed in checks, remove the `"7"` condition, apply, and go on to the third apply. The third apply is refused while the `"7"` condition is still there.
 
 ## Conditions that compare two attributes
 
 If a condition compares the attribute with another attribute through `ref`, set the other one to `json` in the first apply too, and set its type again in the third.
 
-The exception is `array_contains` with a `ref` between two attributes of the same user or resource. The API saves it only while they are `array` and `string`, so leave it out of the second apply and add it in one more apply after the third. Until then, the set matches everyone who meets its other conditions. If that grants more than you want, remove the set's `permitio_condition_set_rule` resources and apply before the second apply, and add them back with the comparison.
+A condition that uses `array_contains` with a `ref` needs more applies. This covers a comparison of two attributes of the same user or the same resource, and in a user set also a `ref` to a `tenant.` or `role.` attribute. The API saves such a comparison only while the attributes are `array` and `string`:
+
+1. Before the second apply, remove the `permitio_condition_set_rule` resources of the set and of every set below it, and apply. Users lose the access that these rules give until you add the rules back.
+2. In the second apply, leave the comparison out.
+3. After the third apply, add the comparison again and apply. Then add the rules back and apply.
 
 ## Don't delete the attribute
 
